@@ -1,0 +1,22 @@
+[package]
+name = "cryptiom-group-keys"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-account-keys = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-guild-state = { workspace = true }
+cryptiom-wire = { workspace = true }
+openmls = { workspace = true }
+openmls_basic_credential = { workspace = true }
+openmls_rust_crypto = { workspace = true }
+openmls_traits = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }

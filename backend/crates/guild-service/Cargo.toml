@@ -1,0 +1,32 @@
+[package]
+name = "cryptiom-guild-service"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-account-keys = { workspace = true }
+cryptiom-attachments = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-delivery = { workspace = true }
+cryptiom-eventing = { workspace = true }
+cryptiom-group-keys = { workspace = true }
+cryptiom-guild-state = { workspace = true }
+cryptiom-messaging = { workspace = true }
+cryptiom-pings = { workspace = true }
+cryptiom-rate-limit = { workspace = true }
+cryptiom-server-trust = { workspace = true }
+cryptiom-storage = { workspace = true }
+cryptiom-voice = { workspace = true }
+cryptiom-wire = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+cryptiom-adapter-sqlite = { workspace = true }
+cryptiom-adapter-local-eventing = { workspace = true }
+cryptiom-invites = { workspace = true }

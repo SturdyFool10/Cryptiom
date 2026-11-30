@@ -1,0 +1,27 @@
+[package]
+name = "cryptiom-client-passkey"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+authenticator = { workspace = true }
+base64 = { workspace = true }
+cryptiom-client = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-wire = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+webauthn-authenticator-rs = { workspace = true }
+
+[dev-dependencies]
+cryptiom-auth-passkey = { workspace = true }
+# A software authenticator, for tests of the bridge.
+webauthn-authenticator-rs = { workspace = true, features = ["softpasskey"] }

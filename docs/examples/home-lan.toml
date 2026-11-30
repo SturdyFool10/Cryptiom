@@ -1,0 +1,28 @@
+# A Cryptiom server at home: port forwarded for friends outside, and used directly from the home network.
+# One process runs the Identity Server, the Guild Server and the voice relay.
+# Start it with:  cryptiom-all-in-one home-lan.toml     (see docs/lan-hosting.md)
+profile = "small-community"
+data_dir = "/var/lib/cryptiom"
+
+[tls]
+mode = "private"
+# Every name people will use to reach this machine, the local one first. Each one goes into the links the server
+# prints, and the client uses the first that answers: the local address from the home network, the public one from
+# outside. Use a fixed address for the machine (a DHCP reservation on the router) and a dynamic DNS name for the
+# public side, so neither changes under the links you have shared.
+hosts = ["192.168.1.10", "home.example.org"]
+
+# Listen on every interface (not just 127.0.0.1), or nobody else can connect.
+[identity]
+listen = "0.0.0.0:7442"
+# People you invite register with a code you make:  cryptiom-all-in-one admin identity invite <code> <days> <uses>
+registration = { policy = "invite-only" }
+
+[guild]
+listen = "0.0.0.0:7443"
+# Accept people from any realm (other people's own servers included) except the ones named here.
+realms = { policy = "open", denied = [] }
+
+# Voice. Forward this one as UDP.
+[relay]
+listen = "0.0.0.0:7444"

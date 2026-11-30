@@ -1,0 +1,36 @@
+[package]
+name = "cryptiom-server-runtime"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cryptiom-adapter-local-eventing = { workspace = true }
+cryptiom-adapter-sqlite = { workspace = true }
+cryptiom-auth-passkey = { workspace = true }
+cryptiom-configuration = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-delivery = { workspace = true }
+cryptiom-gateway = { workspace = true }
+cryptiom-guild-service = { workspace = true }
+cryptiom-identity-service = { workspace = true }
+cryptiom-pings = { workspace = true }
+cryptiom-observability = { workspace = true }
+cryptiom-pinned-tls = { workspace = true }
+cryptiom-server-pki = { workspace = true }
+cryptiom-server-trust = { workspace = true }
+cryptiom-storage = { workspace = true }
+cryptiom-voice = { workspace = true }
+rustls = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+cryptiom-core = { workspace = true }
+tempfile = { workspace = true }

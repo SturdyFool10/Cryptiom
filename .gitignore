@@ -1,0 +1,57 @@
+# Build output (Cargo). The project's own helper scripts build into ~/.cache instead, but a plain `cargo build` lands here.
+/target/
+**/target/
+# Alternative target directories people set up (see deploy/ and .zed/tasks.json)
+/.cargo-target/
+
+# Shader cache the engine writes at run time (Shaders/.cache/*.sr, *.sc)
+/Shaders/
+
+# Generated test, run and profiling output
+*.log
+*.profraw
+*.profdata
+perf.data*
+flamegraph*.svg
+callgrind.out.*
+*.tmp
+*.swp
+*.swo
+*~
+core
+core.[0-9]*
+
+# Local state that must never be committed: accounts, keys, databases, TLS material, config with secrets
+.env
+.env.*
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+/data/
+/run/
+/state/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+/.zed/settings.json
+/.zed/debug.json
+
+# Python (tools/gen-emoji.py)
+__pycache__/
+*.pyc
+/tools/.cache/
+/tools/*.txt
+/tools/*.xml
+
+# Notes between assistant sessions; not part of the project
+/agent_collaboration.md
+/.claude/

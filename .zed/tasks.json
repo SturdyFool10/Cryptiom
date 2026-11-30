@@ -1,0 +1,155 @@
+// Project tasks for Zed (command palette: "task: spawn"). Builds go to ~/.cache/cryptiom-ui, because /tmp is a small tmpfs.
+// Variables are set with env(1) in the command, so this works in fish, zsh and bash alike.
+[
+  {
+    "label": "Build client (release)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Test realm: show links",
+    "command": "cat $HOME/.cache/cryptiom-testrealm/LINKS.txt",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Clippy (whole workspace)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets -- -D warnings",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Test (whole workspace)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo test --workspace",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Debug: build client",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Debug: show test realm server logs",
+    "command": "tail -n 80 -F $HOME/.cache/cryptiom-testrealm/identity/log $HOME/.cache/cryptiom-testrealm/guild/log $HOME/.cache/cryptiom-testrealm/relay/log",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Debug: test workspace (test output shown, full backtraces)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 RUST_BACKTRACE=full cargo test --workspace -- --nocapture",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Stop servers (identity, guild host, relay, all-in-one)",
+    "command": "pkill -x cryptiom-identi; pkill -x cryptiom-guild-; pkill -x cryptiom-voice-; pkill -x cryptiom-all-in; sleep 1; pgrep -a -x 'cryptiom-identi|cryptiom-guild-|cryptiom-voice-|cryptiom-all-in' || echo 'No Cryptiom servers are running.'",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Stop client",
+    "command": "pkill -x cryptiom-app; sleep 1; pgrep -a -x cryptiom-app || echo 'The client is not running.'",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Stop everything (servers and client)",
+    "command": "pkill -x cryptiom-identi; pkill -x cryptiom-guild-; pkill -x cryptiom-voice-; pkill -x cryptiom-all-in; pkill -x cryptiom-app; sleep 1; pgrep -a -x 'cryptiom-identi|cryptiom-guild-|cryptiom-voice-|cryptiom-all-in|cryptiom-app' || echo 'Nothing of Cryptiom is running.'",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Servers: status",
+    "command": "pgrep -a -x 'cryptiom-identi|cryptiom-guild-|cryptiom-voice-|cryptiom-all-in|cryptiom-app' || echo 'Nothing of Cryptiom is running.'",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "All-in-one server: show links",
+    "command": "cat $HOME/.cache/cryptiom-allinone/log | grep -E 'enroll|Registration code'",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Run client (builds first)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/run-client.sh",
+    "reveal": "always",
+    "use_new_terminal": true
+  },
+  {
+    "label": "Debug: run client (builds first; logs at debug, backtraces on)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=debug RUST_LOG=debug RUST_BACKTRACE=full deploy/run-client.sh",
+    "reveal": "always",
+    "use_new_terminal": true
+  },
+  {
+    "label": "Debug: run release client with debug logs (builds first)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui RUST_LOG=debug RUST_BACKTRACE=full deploy/run-client.sh",
+    "reveal": "always",
+    "use_new_terminal": true
+  },
+  {
+    "label": "Build test realm servers (release)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Test realm: start (builds identity, guild host, relay first)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/test-realm.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Test realm: start fresh (builds first; new links)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_TEST_FRESH=1 deploy/test-realm.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Debug: build test realm servers",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay",
+    "reveal": "always",
+    "use_new_terminal": false
+  },
+  {
+    "label": "Debug: test realm (builds first; debug binaries, server logs at debug)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=debug RUST_LOG=debug RUST_BACKTRACE=full deploy/test-realm.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "All-in-one server: start (builds first)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-all-in-one && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/all-in-one.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "All-in-one server: start fresh (builds first; wipes its data, new links)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-all-in-one && rm -rf $HOME/.cache/cryptiom-allinone/data && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/all-in-one.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "All-in-one server: start debug (builds first; debug logs)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-all-in-one && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=debug RUST_LOG=debug RUST_BACKTRACE=full deploy/all-in-one.sh",
+    "reveal": "always",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Standalone check (builds first; 3 processes)",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-client --example smoke && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/standalone-check.sh",
+    "reveal": "always",
+    "use_new_terminal": false
+  }
+]

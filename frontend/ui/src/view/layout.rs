@@ -1,0 +1,269 @@
+//! The frame around the content: the top bar, resizable side panels, animated rail buttons, status badges and the home tabs.
+
+
+use cryptiom_client_model::app::{CardSnap, MemberSnap, Status};
+
+use super::*;
+
+pub(super) const HANDLE_W: f32 = 6.0;
+/// Half the height it had.
+pub(super) const TOP_BAR_H: f32 = 20.0;
+pub(super) const PANEL_MIN: f32 = 180.0;
+pub(super) const PANEL_MAX: f32 = 440.0;
+
+/// Which side panel a drag is resizing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Panel {
+    Sidebar,
+    Members,
+}
+
+/// A resize in progress: which panel, where the pointer was, and how wide the panel was.
+pub(super) struct Resize {
+    panel: Panel,
+    start_x: f32,
+    start_w: f32,
+}
+
+/// What the home sidebar shows.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum HomeTab {
+    #[default]
+    Dms,
+    Friends,
+}
+
+/// How long a value glides to its target, in seconds (the engine's tween, eased in and out).
+pub(super) const GLIDE_SECONDS: f32 = 0.25;
+
+/// The value of the glide `id` this frame, moving toward `target`. The engine keeps the state; the first call returns `target` itself.
+pub(super) fn glide(ui: &Ui<'_>, id: &str, target: f32) -> f32 {
+    ui.tween(id, target, GLIDE_SECONDS, sturdy::widgets::Easing::CubicInOut)
+}
+
+/// A small icon button for the top bar.
+pub(super) fn bar_button(ui: &mut Ui<'_>, t: &Theme, icons: &mut Icons, id: &str, icon: Icon, active: bool) -> bool {
+    let hot = ui.hovered(id);
+    let (bg, fg) = if active { (t.accent, t.accent_text) } else if hot { (t.hover, t.text) } else { (Rgba::default(), t.text_muted) };
+    {
+        let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fixed(TOP_BAR_H - 2.0)).height(Sizing::Fixed(TOP_BAR_H - 2.0)).background(c(bg)).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::center()).cursor(HAND));
+        icons.draw(ui, &format!("{id}.icon"), icon, fg, 13.0);
+    }
+    ui.clicked(id)
+}
+
+/// The color of a status dot.
+pub(super) fn status_color(t: &Theme, status: Status) -> Rgba {
+    match status {
+        Status::Online => t.success,
+        Status::Idle => [0.94, 0.70, 0.19, 1.0],
+        Status::DoNotDisturb => t.danger,
+        Status::Invisible => t.text_muted,
+    }
+}
+
+impl ClientView {
+    /// Whether the channel/direct-message panel is shown: not on Settings or the Inbox, which have nothing to put in it.
+    pub(super) fn sidebar_visible(&self) -> bool {
+        !matches!(self.shell.here, Destination::Settings(_) | Destination::Profile | Destination::Inbox)
+    }
+
+    /// Whether a server is open (the user-list toggle and top bar belong to it).
+    pub(super) fn in_server(&self) -> bool {
+        matches!(self.shell.here, Destination::Server(_) | Destination::Channel { .. })
+    }
+
+    /// The bar under the window controls. It exists only when it has something to show, which today is the member-list toggle
+    /// in a server.
+    pub(super) fn top_bar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        if !self.in_server() {
+            return;
+        }
+        let _bar = ui.element(&ElementDesc::new().id("topbar".into()).width(Sizing::Grow).height(Sizing::Fixed(TOP_BAR_H)).direction(Direction::LeftToRight).padding(Padding::symmetric(8, 1)).child_gap(4).background(c(t.surface)).border(Border { color: c(t.divider), bottom: 1, ..Border::default() }).align(ChildAlignment::new(AlignX::Right, AlignY::Center)));
+        if bar_button(ui, t, &mut self.icons, "topbar.members", Icon::User, self.show_members) {
+            self.show_members = !self.show_members;
+        }
+    }
+
+    /// Dragging a panel's edge resizes it. Called once a frame, before the panels are drawn.
+    pub(super) fn resize_logic(&mut self, ui: &mut Ui<'_>) {
+        let (down, position) = (ui.pointer_down(), ui.pointer_position());
+        let pressed = ui.pointer_state().pressed_this_frame;
+        if pressed && self.resizing.is_none() {
+            if ui.hovered("resize.sidebar") {
+                self.resizing = Some(Resize { panel: Panel::Sidebar, start_x: position.x, start_w: self.sidebar_w });
+            } else if ui.hovered("resize.members") {
+                self.resizing = Some(Resize { panel: Panel::Members, start_x: position.x, start_w: self.members_w });
+            }
+        }
+        let Some(r) = &self.resizing else { return };
+        if !down {
+            self.resizing = None;
+            return;
+        }
+        let dx = position.x - r.start_x;
+        match r.panel {
+            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(PANEL_MIN, PANEL_MAX),
+            Panel::Members => self.members_w = (r.start_w - dx).clamp(PANEL_MIN, PANEL_MAX),
+        }
+    }
+
+    /// The thin strip between panels that can be dragged.
+    pub(super) fn resize_handle(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str) {
+        let active = self.resizing.as_ref().is_some_and(|r| (id == "resize.sidebar") == (r.panel == Panel::Sidebar));
+        let hot = ui.hovered(id) || active;
+        let _h = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fixed(HANDLE_W)).height(Sizing::Grow).background(c(if hot { t.accent } else { Rgba::default() })).cursor(sturdy::ui::Cursor::ResizeHorizontal));
+    }
+
+    /// A round picture with a status dot cut into its lower right: green online, orange AFK, red do not disturb. `ring` is the
+    /// color of what is behind it, so the dot looks cut out of the picture. `None` for status draws no dot (offline).
+    /// The dot takes no room: the picture is exactly `size`, wherever it is placed.
+    #[allow(clippy::too_many_arguments)] // one call site per list; a struct would only move the arguments
+    pub(super) fn avatar_with_status(&self, ui: &mut Ui<'_>, t: &Theme, id: &str, account: &str, name: &str, card: Option<&CardSnap>, size: f32, status: Option<Status>, ring: Rgba, radius: f32, z: i16) {
+        self.avatar_box(ui, id, account, name, card, size, radius);
+        status_dot(ui, t, id, size, status, ring, z);
+    }
+
+    /// The picture alone, inside a box of exactly its size (the thing a [`status_dot`] attaches to).
+    #[allow(clippy::too_many_arguments)] // a picture, who it is of, and its shape
+    pub(super) fn avatar_box(&self, ui: &mut Ui<'_>, id: &str, account: &str, name: &str, card: Option<&CardSnap>, size: f32, radius: f32) {
+        let _box = ui.element(&ElementDesc::new().id(format!("{id}.box")).width(Sizing::Fixed(size)).height(Sizing::Fixed(size)));
+        self.avatar_shaped(ui, id, account, name, card, size, radius);
+    }
+
+    /// The person in the member lists with this account, from any server you share (for a name, picture and status in
+    /// places that only know an account).
+    pub(super) fn find_member(&self, account: &str) -> Option<&MemberSnap> {
+        self.snapshot.guilds.iter().flat_map(|g| &g.members).find(|m| m.account == account)
+    }
+
+    /// DMs and Friends: two equal buttons at the top of the home panel.
+    pub(super) fn home_tabs(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        let _row = ui.element(&ElementDesc::new().id("home.tabs".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
+        for (tab, id, label) in [(HomeTab::Dms, "home.tab.dms", "DMs"), (HomeTab::Friends, "home.tab.friends", "Friends")] {
+            let active = self.home_tab == tab;
+            let hot = ui.hovered(id);
+            {
+                let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(32.0)).background(c(if active { t.accent } else if hot { t.hover } else { t.raised })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
+                ui.text(label, &TextStyle { color: c(if active { t.accent_text } else { t.text }), font_size: 14, ..TextStyle::default() });
+            }
+            if ui.clicked(id) {
+                self.home_tab = tab;
+            }
+        }
+    }
+
+    /// The Friends tab: the people you have accepted conversations with, and requests waiting for you.
+    pub(super) fn friends_list(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        let (accepted, requests): (Vec<_>, Vec<_>) = self.snapshot.dms.clone().into_iter().partition(|d| d.accepted);
+        ui.text(&format!("FRIENDS - {}", accepted.len()), &text(t, 12, true));
+        if accepted.is_empty() {
+            ui.text("Nobody yet. Message someone from a server's member list to start.", &text(t, 13, true));
+        }
+        for d in &accepted {
+            self.person_row(ui, t, &format!("friend.{}", d.peer), &d.peer, &d.name, true);
+        }
+        if !requests.is_empty() {
+            ui.text(&format!("REQUESTS - {}", requests.len()), &text(t, 12, true));
+            for d in &requests {
+                self.person_row(ui, t, &format!("friend.req.{}", d.peer), &d.peer, &d.name, false);
+            }
+        }
+    }
+
+    /// A row with someone's picture, status and name; clicking opens the conversation.
+    fn person_row(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, account: &str, name: &str, friend: bool) {
+        let shown = if name.is_empty() { short(account) } else { name.to_owned() };
+        let member = self.find_member(account).cloned();
+        let hot = ui.hovered(id);
+        {
+            let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(40.0)).direction(Direction::LeftToRight).padding(Padding::symmetric(6, 4)).child_gap(10).background(c(if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
+            let status = member.as_ref().and_then(|m| m.status);
+            self.avatar_with_status(ui, t, &format!("{id}.avatar"), account, &shown, member.as_ref().and_then(|m| m.card.as_ref()), 30.0, status, if hot { t.hover } else { t.sidebar }, 15.0, 50);
+            let _col = ui.element(&ElementDesc::new().id(format!("{id}.text")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).clip(Clip::horizontal()));
+            ui.text(&shown, &text(t, 14, false));
+            let sub = if !friend { "Wants to message you".to_owned() } else { member.as_ref().and_then(|m| m.card.as_ref()).map(|c| c.status_text.clone()).filter(|s| !s.is_empty()).or_else(|| status.map(|s| s.label().to_owned())).unwrap_or_else(|| "Offline".into()) };
+            ui.text(&sub, &text(t, 11, true));
+        }
+        if ui.clicked(id) {
+            self.act(Action::Go(Destination::Conversation(account.to_owned())));
+        }
+        if let Some(at) = self.right_click(ui, id) {
+            let entries = self.person_entries(account);
+            self.open_menu(at, entries);
+        }
+    }
+}
+
+/// A small explanation box under `target`, hanging to the left of its right edge. Draw it only while the target is hovered.
+pub(super) fn tooltip(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str) {
+    tooltip_at(ui, t, target, head, body, false);
+}
+
+/// Like [`tooltip`], above the target when `above`, for things at the bottom of the window.
+pub(super) fn tooltip_at(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str, above: bool) {
+    tooltip_tinted(ui, t, target, head, body, above, None);
+}
+
+/// Like [`tooltip_at`], with the heading in a color (green or red for how far something can be trusted).
+pub(super) fn tooltip_tinted(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str, above: bool, tint: Option<Rgba>) {
+    let mut f = Floating::new(FloatTarget::Element(target.to_owned()));
+    f.element_attach_point = if above { AttachPoint::RightBottom } else { AttachPoint::RightTop };
+    f.parent_attach_point = if above { AttachPoint::RightTop } else { AttachPoint::RightBottom };
+    f.offset = Vec2::new(0.0, if above { -4.0 } else { 4.0 });
+    f.z_index = UiLayer::Tooltip.z(0);
+    f.capture_pointer = false;
+    let _tip = ui.element(&ElementDesc::new().id(format!("{target}.tip")).width(Sizing::Fixed(270.0)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(4).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).floating(Some(f)));
+    ui.text(head, &TextStyle { color: c(tint.unwrap_or(t.text)), font_size: 14, ..TextStyle::default() });
+    ui.text(body, &text(t, 12, true));
+}
+
+/// The size of a status dot and of the ring around it for a picture of `size`: whole, even pixels, so the circles have a pixel
+/// at their centre and their edges fall on the pixel grid (fractional sizes blur one edge and make it look clipped).
+pub(super) fn dot_metrics(size: f32) -> (f32, f32) {
+    let dot = ((size * 0.30) / 2.0).round().max(4.0) * 2.0;
+    (dot, dot + 6.0)
+}
+
+/// The status dot of the picture drawn by [`ClientView::avatar_box`] with the same `id`: a ring in `ring`'s color with the dot
+/// in it, hanging 3 px past the picture's lower right so it overlaps the circle's edge. It is declared next to the picture's
+/// box, not inside it, so it is not part of anything that picture is clipped to, and it takes no room, so it cannot move the
+/// picture. Call it after the box (and anything the box sits in that clips) has closed.
+pub(super) fn status_dot(ui: &mut Ui<'_>, t: &Theme, id: &str, size: f32, status: Option<Status>, ring: Rgba, z: i16) {
+    let Some(status) = status.filter(|s| *s != Status::Invisible) else { return };
+    let (dot, cut) = dot_metrics(size);
+    let mut f = Floating::new(FloatTarget::Element(format!("{id}.box")));
+    f.element_attach_point = AttachPoint::RightBottom;
+    f.parent_attach_point = AttachPoint::RightBottom;
+    f.offset = Vec2::new(3.0, 3.0);
+    // Above whatever it sits in: a card is itself a floating layer, and the dot is drawn behind it if its own layer is lower.
+    f.z_index = z;
+    f.capture_pointer = false;
+    let _ring = ui.element(&ElementDesc::new().id(format!("{id}.cut")).width(Sizing::Fixed(cut)).height(Sizing::Fixed(cut)).background(c(ring)).corner_radius(CornerRadius::all(cut / 2.0)).align(ChildAlignment::center()).floating(Some(f)));
+    let _dot = ui.element(&ElementDesc::new().id(format!("{id}.dot")).width(Sizing::Fixed(dot)).height(Sizing::Fixed(dot)).background(c(status_color(t, status))).corner_radius(CornerRadius::all(dot / 2.0)));
+}
+
+/// A floating element whose top-left corner sits at `at` in the window, attached to the root so no ancestor clips or scrolls it.
+pub(super) fn root_float(at: Vec2, z: i16) -> Floating {
+    let mut f = Floating::new(FloatTarget::Root);
+    f.element_attach_point = AttachPoint::LeftTop;
+    f.parent_attach_point = AttachPoint::LeftTop;
+    f.offset = at;
+    f.z_index = z;
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dot_metrics;
+
+    #[test]
+    fn status_dots_are_whole_even_pixels_and_their_ring_hangs_three_pixels_either_side() {
+        for size in [30.0_f32, 32.0, 38.0, 48.0, 64.0, 72.0] {
+            let (dot, cut) = dot_metrics(size);
+            assert_eq!(dot % 2.0, 0.0, "{size}");
+            assert_eq!(cut - dot, 6.0, "{size}");
+            assert!(dot >= 8.0 && cut < size / 2.0 + 6.0, "{size}: dot {dot}, ring {cut}");
+        }
+    }
+}

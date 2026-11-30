@@ -1,0 +1,17 @@
+[package]
+name = "cryptiom-auth-passkey"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+ed25519-dalek = { workspace = true }
+p256 = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

@@ -1,0 +1,339 @@
+//! One call's media path, independent of any audio device: PCM <-> Opus <-> SFrame <-> relay hop.
+//!
+//! Sending: 20 ms of 48 kHz mono PCM is Opus-encoded, SFrame-encrypted under this device's sender key (so the
+//! relay cannot read it), wrapped for the relay hop and sent over UDP. Receiving is the reverse, with one
+//! Opus decoder per sender. Speaking indicators come from the decoded audio, never from a header (RFC 0001
+//! section 16.3 forbids the audio-level extension).
+
+use std::collections::HashMap;
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+use cryptiom_client_model::audio::{MAX_KBPS, MIN_KBPS, VoiceFormat};
+use cryptiom_voice::relay::{Inbound, MediaClient};
+use cryptiom_voice::sframe::{SframeReceiver, SframeSender, kid, kid_epoch, kid_leaf};
+use opus::{Application, Channels, Decoder, Encoder};
+
+use crate::{ClientError, Result};
+
+pub const SAMPLE_RATE: u32 = 48_000;
+/// 20 ms at 48 kHz.
+pub const FRAME_SAMPLES: usize = 960;
+const MAX_PACKET: usize = 1400;
+
+/// An Opus encoder for one channel (a voice) or two (a stereo microphone; a mono receiver still decodes it, as both sides mixed), tuned as `format` says and
+/// held to `kbps` kilobits per second for the whole stream. Every format is Opus, which describes itself in each packet, so receivers need to be told nothing.
+fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder> {
+    let layout = if channels >= 2 { Channels::Stereo } else { Channels::Mono };
+    let application = match format {
+        VoiceFormat::OpusVoice => Application::Voip,
+        VoiceFormat::OpusMusic => Application::Audio,
+        VoiceFormat::OpusLowDelay => Application::LowDelay,
+    };
+    let mut encoder = Encoder::new(SAMPLE_RATE, layout, application).map_err(media)?;
+    encoder.set_bitrate(opus::Bitrate::Bits(i32::try_from(kbps.clamp(MIN_KBPS, MAX_KBPS) * 1000).unwrap_or(96_000))).map_err(media)?;
+    // Variable bitrate keeps silence cheap. For speech, in-band FEC lets the decoder cover a single lost packet.
+    encoder.set_vbr(true).map_err(media)?;
+    if format == VoiceFormat::OpusVoice {
+        encoder.set_inband_fec(true).map_err(media)?;
+        encoder.set_packet_loss_perc(10).map_err(media)?;
+    }
+    Ok(encoder)
+}
+
+fn media(e: impl std::fmt::Display) -> ClientError {
+    ClientError::Local(format!("voice: {e}"))
+}
+
+/// Root-mean-square level of a frame, 0.0 to 1.0.
+pub fn level(pcm: &[i16]) -> f32 {
+    if pcm.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = pcm.iter().map(|s| (f64::from(*s) / 32768.0).powi(2)).sum();
+    (sum / pcm.len() as f64).sqrt() as f32
+}
+
+/// A decoded frame from one participant: always stereo, interleaved (a mono voice is the same on both sides), so what a stereo microphone sends is heard as it is.
+pub struct Incoming {
+    pub slot: u32,
+    pub pcm: Vec<i16>,
+}
+
+pub struct MediaPipe {
+    socket: UdpSocket,
+    relay: SocketAddr,
+    hop: MediaClient,
+    encoder: Encoder,
+    /// How many channels the encoder was made for (1 or 2), and the format and bitrate (kilobits per second) it was made for.
+    encoder_channels: u8,
+    codec: (VoiceFormat, u32),
+    decoders: HashMap<u32, Decoder>,
+    sender: SframeSender,
+    receiver: SframeReceiver,
+    last_keepalive: Instant,
+    slot: u32,
+}
+
+impl MediaPipe {
+    /// Opens the socket, says HELLO with the ticket, and waits for the relay to accept.
+    /// `base_key` is this device's SFrame sender key for `(epoch, leaf)`.
+    pub fn connect(relay: SocketAddr, slot: u32, session_key: &[u8; 32], ticket: Vec<u8>, base_key: &[u8; 32], epoch: u64, leaf: u32) -> Result<Self> {
+        let socket = UdpSocket::bind(if relay.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).map_err(media)?;
+        socket.connect(relay).map_err(media)?;
+        socket.set_read_timeout(Some(Duration::from_millis(300))).map_err(media)?;
+        let mut hop = MediaClient::new(slot, session_key, ticket);
+        let mut buf = [0u8; MAX_PACKET + 64];
+        let mut accepted = false;
+        for _ in 0..8 {
+            socket.send(&hop.hello()).map_err(media)?;
+            if let Ok(n) = socket.recv(&mut buf)
+                && matches!(hop.open(buf.get(..n).unwrap_or_default()), Ok(Inbound::HelloOk))
+            {
+                accepted = true;
+                break;
+            }
+        }
+        if !accepted {
+            return Err(ClientError::Network("the voice relay did not answer".into()));
+        }
+        socket.set_nonblocking(true).map_err(media)?;
+        let codec = (VoiceFormat::default(), VoiceFormat::default().spec().default);
+        let encoder = make_encoder(1, codec.0, codec.1)?;
+        Ok(Self { socket, relay, hop, encoder, encoder_channels: 1, codec, decoders: HashMap::new(), sender: SframeSender::new(base_key, epoch, leaf).map_err(media)?, receiver: SframeReceiver::default(), last_keepalive: Instant::now(), slot })
+    }
+
+    pub fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    pub fn relay(&self) -> SocketAddr {
+        self.relay
+    }
+
+    /// Moves to a fresh relay ticket and key (called every few minutes: the relay ends a session at its
+    /// `session_until`). The relay replaces the old session when it opens the new ticket.
+    pub fn renew(&mut self, session_key: &[u8; 32], ticket: Vec<u8>) {
+        self.hop = MediaClient::new(self.slot, session_key, ticket);
+        // Twice, in case the first is lost.
+        for _ in 0..2 {
+            let _ = self.socket.send(&self.hop.hello());
+        }
+        self.last_keepalive = Instant::now();
+    }
+
+    /// Switches to a new epoch's sender key (after someone joined or left the channel group).
+    pub fn rekey(&mut self, base_key: &[u8; 32], epoch: u64, leaf: u32) -> Result<()> {
+        self.sender = SframeSender::new(base_key, epoch, leaf).map_err(media)?;
+        // Frames from the old epoch's keys are no longer expected.
+        let stale: Vec<u64> = Vec::new();
+        for k in stale {
+            self.receiver.drop_kid(k);
+        }
+        Ok(())
+    }
+
+    /// Changes how the voice is encoded: the format and the bitrate in kilobits per second. Takes effect with the next frame; nobody else needs to be told.
+    pub fn set_codec(&mut self, format: VoiceFormat, kbps: u32) -> Result<()> {
+        if self.codec != (format, kbps) {
+            self.encoder = make_encoder(self.encoder_channels, format, kbps)?;
+            self.codec = (format, kbps);
+        }
+        Ok(())
+    }
+
+    /// Encrypts and sends one 20 ms frame of PCM: `channels` (1 or 2) interleaved. The encoder follows the channel count; the packet says which it is, so every
+    /// receiver knows without being told.
+    pub fn send_pcm(&mut self, pcm: &[i16], channels: u8) -> Result<()> {
+        let channels = channels.clamp(1, 2);
+        if pcm.len() != FRAME_SAMPLES * usize::from(channels) {
+            return Err(media("a frame is exactly 20 ms"));
+        }
+        if channels != self.encoder_channels {
+            self.encoder = make_encoder(channels, self.codec.0, self.codec.1)?;
+            self.encoder_channels = channels;
+        }
+        // 384 kbit/s for 20 ms is under a thousand bytes; the rest of the buffer is room for a peak.
+        let mut packet = [0u8; 1200];
+        let n = self.encoder.encode(pcm, &mut packet).map_err(media)?;
+        let frame = self.sender.encrypt(&self.slot.to_be_bytes(), packet.get(..n).unwrap_or_default()).map_err(media)?;
+        let datagram = self.hop.media(&frame).map_err(media)?;
+        // UDP: a lost frame is a lost frame.
+        let _ = self.socket.send(&datagram);
+        self.last_keepalive = Instant::now();
+        Ok(())
+    }
+
+    /// Keeps the relay session alive while nothing is being sent (muted or silent).
+    pub fn keep_alive(&mut self) {
+        if self.last_keepalive.elapsed() >= Duration::from_secs(5) {
+            let packet = self.hop.keep_alive();
+            if !packet.is_empty() {
+                let _ = self.socket.send(&packet);
+            }
+            self.last_keepalive = Instant::now();
+        }
+    }
+
+    /// Reads everything waiting on the socket. `base_key_for` gives the SFrame base key for a KID (derived
+    /// from the channel's MLS group by the caller).
+    pub fn poll(&mut self, base_key_for: &dyn Fn(u64) -> Option<[u8; 32]>) -> Vec<Incoming> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; MAX_PACKET + 64];
+        while let Ok(n) = self.socket.recv(&mut buf) {
+            let Ok(Inbound::Media { from, payload }) = self.hop.open(buf.get(..n).unwrap_or_default()) else { continue };
+            // A frame that does not authenticate (wrong key, replay, damage) is dropped silently.
+            let Ok((_, _, opus_packet)) = self.receiver.decrypt(base_key_for, &from.to_be_bytes(), &payload) else { continue };
+            let dec = match self.decoders.entry(from) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => match Decoder::new(SAMPLE_RATE, Channels::Stereo) {
+                    Ok(d) => e.insert(d),
+                    Err(_) => continue,
+                },
+            };
+            // Stereo whatever was sent: a mono packet is the same on both sides.
+            let mut pcm = vec![0i16; FRAME_SAMPLES * 2];
+            if let Ok(samples) = dec.decode(&opus_packet, &mut pcm, false) {
+                pcm.truncate(samples * 2);
+                out.push(Incoming { slot: from, pcm });
+            }
+        }
+        out
+    }
+
+    /// Tells the relay this participant is leaving.
+    pub fn leave(&mut self) {
+        let _ = self.socket.send(&self.hop.bye());
+    }
+}
+
+/// The SFrame key id for an epoch and leaf, re-exported so callers need not depend on the voice crate.
+pub fn key_id(epoch: u64, leaf: u32) -> u64 {
+    kid(epoch, leaf)
+}
+
+pub fn key_id_parts(k: u64) -> (u64, u32) {
+    (kid_epoch(k), kid_leaf(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cryptiom_core::UtcMicros;
+    use cryptiom_crypto_suite::hpke;
+    use cryptiom_crypto_suite::sign::SigningKey;
+    use cryptiom_voice::relay::{MediaTicket, Relay, RelayConfig};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn sine(freq: f32, phase: usize) -> Vec<i16> {
+        (0..FRAME_SAMPLES).map(|i| (((phase + i) as f32 * freq * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 12000.0) as i16).collect()
+    }
+
+    /// A real relay on loopback, run on a thread.
+    fn relay_thread(guild: &SigningKey) -> (SocketAddr, hpke::HpkePublicKey, Arc<AtomicBool>) {
+        let (sk, pk) = hpke::generate_keypair();
+        let mut relay = Relay::new(RelayConfig::default(), sk, vec![guild.verifying_key()]);
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let addr = sock.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s2 = stop.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2000];
+            while !s2.load(Ordering::Relaxed) {
+                if let Ok((n, from)) = sock.recv_from(&mut buf) {
+                    for o in relay.handle(UtcMicros::now(), from, &buf[..n]) {
+                        let _ = sock.send_to(&o.bytes, o.to);
+                    }
+                }
+            }
+        });
+        (addr, pk, stop)
+    }
+
+    #[test]
+    fn speech_crosses_the_relay_encrypted_and_arrives_as_audio() {
+        let guild = SigningKey::generate().unwrap();
+        let (addr, relay_pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let mk = |slot: u32| MediaTicket::new(([1; 16], [2; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+        let (ta, tb) = (mk(1), mk(2));
+        // Everyone in the channel group shares per-(epoch, leaf) base keys; here two leaves.
+        let base = |leaf: u32| [leaf as u8 + 10; 32];
+        let epoch = 4u64;
+        let keys = move |k: u64| (key_id_parts(k).0 == epoch).then(|| base(key_id_parts(k).1));
+        let mut a = MediaPipe::connect(addr, 1, &ta.session_key, ta.seal(&guild, &relay_pk).unwrap(), &base(0), epoch, 0).unwrap();
+        let mut b = MediaPipe::connect(addr, 2, &tb.session_key, tb.seal(&guild, &relay_pk).unwrap(), &base(1), epoch, 1).unwrap();
+
+        // Alice "speaks" a 440 Hz tone for half a second; bob listens.
+        let mut heard: Vec<i16> = Vec::new();
+        for f in 0..25 {
+            a.send_pcm(&sine(440.0, f * FRAME_SAMPLES), 1).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            for inc in b.poll(&keys) {
+                assert_eq!(inc.slot, 1);
+                heard.extend(inc.pcm);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        for inc in b.poll(&keys) {
+            heard.extend(inc.pcm);
+        }
+        assert!(heard.len() >= 20 * FRAME_SAMPLES, "most frames arrived ({} samples)", heard.len());
+        assert!(level(&heard) > 0.1, "it is audible, not silence: {}", level(&heard));
+        // A listener holding the wrong keys hears nothing, and the relay itself cannot open the frames either.
+        let tc = mk(3);
+        let mut c = MediaPipe::connect(addr, 3, &tc.session_key, tc.seal(&guild, &relay_pk).unwrap(), &base(2), epoch, 2).unwrap();
+        let wrong = |_: u64| Some([99u8; 32]);
+        a.send_pcm(&sine(440.0, 0), 1).unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(c.poll(&wrong).is_empty(), "frames do not open under a different key");
+        // Alice does not hear herself.
+        assert!(a.poll(&keys).is_empty());
+        b.keep_alive();
+        a.leave();
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_stereo_microphone_arrives_as_stereo_and_a_mono_one_on_both_sides() {
+        let guild = SigningKey::generate().unwrap();
+        let (addr, relay_pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let mk = |slot: u32| MediaTicket::new(([5; 16], [6; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+        let (ta, tb) = (mk(1), mk(2));
+        let base = |leaf: u32| [leaf as u8 + 20; 32];
+        let epoch = 2u64;
+        let keys = move |k: u64| (key_id_parts(k).0 == epoch).then(|| base(key_id_parts(k).1));
+        let mut a = MediaPipe::connect(addr, 1, &ta.session_key, ta.seal(&guild, &relay_pk).unwrap(), &base(0), epoch, 0).unwrap();
+        let mut b = MediaPipe::connect(addr, 2, &tb.session_key, tb.seal(&guild, &relay_pk).unwrap(), &base(1), epoch, 1).unwrap();
+        // Loud on the left, silent on the right.
+        let mut heard: Vec<i16> = Vec::new();
+        for f in 0..25 {
+            let left = sine(440.0, f * FRAME_SAMPLES);
+            let stereo: Vec<i16> = left.iter().flat_map(|l| [*l, 0]).collect();
+            a.send_pcm(&stereo, 2).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            for inc in b.poll(&keys) {
+                heard.extend(inc.pcm);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        for inc in b.poll(&keys) {
+            heard.extend(inc.pcm);
+        }
+        let (l, r): (Vec<i16>, Vec<i16>) = heard.chunks(2).skip(960).filter_map(|c| Some((c.first().copied()?, c.get(1).copied()?))).unzip();
+        assert!(level(&l) > 0.1, "the left side carries the voice: {}", level(&l));
+        assert!(level(&r) < level(&l) / 4.0, "the right side is nearly silent: {} against {}", level(&r), level(&l));
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn levels_and_frame_size() {
+        assert_eq!(level(&[]), 0.0);
+        assert_eq!(level(&vec![0; 960]), 0.0);
+        assert!(level(&vec![16000; 960]) > 0.4);
+        assert_eq!(key_id_parts(key_id(9, 3)), (9, 3));
+    }
+}

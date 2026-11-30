@@ -1,0 +1,23 @@
+# A single-machine setup for trying Cryptiom: one process runs the Identity Server and the Guild Server.
+# Start it with:  cryptiom-all-in-one docs/examples/dev.toml
+# It prints two "enroll" links. Paste the identity one into the app when creating an account, and the
+# guild one when creating a server. Make a realm invite code first:
+#   cryptiom-all-in-one admin identity invite welcome-code 7 25      (CRYPTIOM_CONFIG=docs/examples/dev.toml)
+profile = "personal"
+data_dir = "./dev-data"
+
+[tls]
+mode = "private"
+hosts = ["127.0.0.1"]
+
+[identity]
+listen = "127.0.0.1:7442"
+registration = { policy = "invite-only" }
+
+[guild]
+listen = "127.0.0.1:7443"
+realms = { policy = "open", denied = [] }
+
+# Voice: run the media relay inside this same process. Its trusted guild is this server.
+[relay]
+listen = "127.0.0.1:7444"

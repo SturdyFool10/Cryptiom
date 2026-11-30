@@ -1,0 +1,8 @@
+# Leave two of the machine's threads free: with every thread busy, audio and video stutter.
+[build]
+# A negative number is "all of the machine's threads, minus this many".
+jobs = -2
+
+# Tests: the harness has no "all but two" setting, so this runs each test binary through a script that works it out.
+[target.'cfg(all())']
+runner = "scripts/leave-two-threads.sh"

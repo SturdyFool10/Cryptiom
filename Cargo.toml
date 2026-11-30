@@ -1,0 +1,215 @@
+[workspace]
+resolver = "3"
+members = ["frontend/*", "shared/crates/*", "backend/crates/*", "backend/adapters/*", "backend/applications/*"]
+# The engine writes `.cache` and `Shaders` folders into whatever directory the app was started from; they are not crates.
+exclude = ["frontend/.cache", "frontend/Shaders", "backend/applications/.cache", "backend/applications/Shaders", "shared/crates/.cache", "shared/crates/Shaders", "backend/crates/.cache", "backend/crates/Shaders", ".cache", "Shaders"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+
+# The workspace root is the single source of truth for dependencies. Member crates must declare
+# dependencies as `foo = { workspace = true }` and never pin a version or source themselves.
+
+# Internal crates: members depend on each other through these entries.
+[workspace.dependencies]
+cryptiom-account-keys = { path = "shared/crates/account-keys" }
+cryptiom-account-vault = { path = "shared/crates/account-vault" }
+cryptiom-adapter-distributed-eventing = { path = "backend/adapters/distributed-eventing" }
+cryptiom-adapter-fs-storage = { path = "backend/adapters/fs-storage" }
+cryptiom-adapter-local-eventing = { path = "backend/adapters/local-eventing" }
+cryptiom-adapter-object-storage = { path = "backend/adapters/object-storage" }
+cryptiom-adapter-postgres = { path = "backend/adapters/postgres" }
+cryptiom-adapter-sqlite = { path = "backend/adapters/sqlite" }
+cryptiom-all-in-one = { path = "backend/applications/all-in-one" }
+cryptiom-attachments = { path = "shared/crates/attachments" }
+cryptiom-auth-native = { path = "shared/crates/auth-native" }
+cryptiom-auth-passkey = { path = "backend/crates/auth-passkey" }
+cryptiom-auth-password = { path = "backend/crates/auth-password" }
+cryptiom-auth-recovery = { path = "shared/crates/auth-recovery" }
+cryptiom-auth-totp = { path = "backend/crates/auth-totp" }
+cryptiom-configuration = { path = "backend/crates/configuration" }
+cryptiom-client = { path = "frontend/client" }
+cryptiom-client-model = { path = "frontend/model" }
+cryptiom-eula = { path = "shared/crates/eula" }
+cryptiom-detect = { path = "frontend/detect" }
+cryptiom-client-passkey = { path = "frontend/passkey" }
+cryptiom-client-qr = { path = "frontend/qr" }
+cryptiom-core = { path = "shared/crates/core" }
+cryptiom-crypto-suite = { path = "shared/crates/crypto-suite" }
+cryptiom-delivery = { path = "backend/crates/delivery" }
+cryptiom-eventing = { path = "backend/crates/eventing" }
+cryptiom-gateway = { path = "backend/crates/gateway" }
+cryptiom-group-keys = { path = "shared/crates/group-keys" }
+cryptiom-guild-server = { path = "backend/applications/guild-server" }
+cryptiom-guild-service = { path = "backend/crates/guild-service" }
+cryptiom-guild-state = { path = "shared/crates/guild-state" }
+cryptiom-history = { path = "shared/crates/history" }
+cryptiom-identity-core = { path = "backend/crates/identity-core" }
+cryptiom-identity-server = { path = "backend/applications/identity-server" }
+cryptiom-identity-service = { path = "backend/crates/identity-service" }
+cryptiom-icons = { path = "shared/crates/icons" }
+cryptiom-invites = { path = "shared/crates/invites" }
+cryptiom-messaging = { path = "shared/crates/messaging" }
+cryptiom-moderation = { path = "shared/crates/moderation" }
+cryptiom-observability = { path = "backend/crates/observability" }
+cryptiom-rate-limit = { path = "backend/crates/rate-limit" }
+cryptiom-server-pki = { path = "backend/crates/server-pki" }
+cryptiom-server-runtime = { path = "backend/crates/server-runtime" }
+cryptiom-server-trust = { path = "shared/crates/server-trust" }
+cryptiom-testsuite = { path = "backend/crates/testsuite" }
+cryptiom-sessions = { path = "shared/crates/sessions" }
+cryptiom-pings = { path = "shared/crates/pings" }
+cryptiom-pinned-tls = { path = "shared/crates/pinned-tls" }
+cryptiom-storage = { path = "backend/crates/storage" }
+cryptiom-shared = { path = "shared/crates/shared" }
+cryptiom-ui = { path = "frontend/ui" }
+cryptiom-voice = { path = "shared/crates/voice" }
+cryptiom-dm = { path = "shared/crates/dm" }
+cryptiom-voice-relay = { path = "backend/applications/voice-relay" }
+cryptiom-wire = { path = "shared/crates/wire" }
+cryptiom-worker = { path = "backend/applications/worker" }
+
+# UI / engine: SturdyEngine 5, pinned to an exact commit (latest HEAD of the default branch when added).
+# The engine already provides math (glam), async tasks, time, networking, files and ECS, so none of
+# those are listed here.
+# NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
+# <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "1af75d9fabd35f98a9affc7f973bb41dc938090a" }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+# Errors
+anyhow = "1"
+thiserror = "2"
+
+# The on-device image check (frontend/detect): decode a picture, run the detection model, download the model once.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+tract-onnx = "0.21"
+ureq = "3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "wav", "aac", "isomp4", "pcm", "adpcm", "mkv"] }
+
+# Logging
+tracing = "0.1"
+regex = "1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Cryptography (RFC 0001 section 5.5, suite 0x0001). One RustCrypto generation (digest 0.11) throughout.
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+hkdf = "0.13"
+getrandom = "0.4"
+hmac = "0.13"
+hpke = "0.15"
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2"
+zeroize = { version = "1", features = ["derive"] }
+
+# MLS (RFC 9420) and account login credentials
+opaque-ke = "5.0.0-pre.0"
+openmls = "0.9"
+openmls_basic_credential = "0.6"
+openmls_rust_crypto = "0.6"
+openmls_traits = "0.6"
+p256 = { version = "0.13", features = ["ecdsa"] }
+base64 = "0.22"
+# Voice: libopus bindings (the codec RFC 0001 section 16.1 requires) and cross-platform audio devices.
+opus = "0.4"
+# Video: FFmpeg, built from source and linked in (LGPL parts only), so playback does not depend on what the operating system has. Needs git, make, a C compiler,
+# libclang and nasm to build.
+ffmpeg-next = { version = "9.1", default-features = false, features = ["build", "codec", "format", "filter", "software-resampling", "software-scaling"] }
+# The same FFmpeg, with dav1d built in (AV1 on the processor; a static library that `scripts/build-dav1d.sh` makes, run by the patched build script below, first)
+# and with Vulkan on: its AV1 decoder works only on the graphics card (through Vulkan video decode), and this switches it on. Building that needs the Vulkan
+# headers and pkg-config on the machine that builds (`vulkan-headers`, `vulkan-icd-loader`, `pkgconf` on Arch; `libvulkan-dev` and `pkg-config` on Debian); running it needs the Vulkan
+# loader the engine already needs.
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["build-vulkan", "build-lib-dav1d"] }
+cryptiom-video = { path = "frontend/video" }
+cryptiom-audio = { path = "frontend/audio" }
+cpal = { version = "0.18", features = ["pulseaudio"] }
+# Mozilla's CTAP/WebAuthn client library (what Firefox uses for security keys). Pure-Rust crypto so it needs neither NSS nor OpenSSL.
+authenticator = { version = "0.5", default-features = false, features = ["crypto_rust"] }
+# Passkeys on a phone: the FIDO hybrid transport (QR code, Bluetooth proximity check, encrypted tunnel). The phone's
+# own passkey manager makes and holds the passkey.
+webauthn-authenticator-rs = { version = "0.6.2", default-features = false, features = ["bluetooth", "cable", "ctap2"] }
+
+# TLS 1.3 only (no `tls12` feature); installation-key pinning is done by a custom verifier.
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+rustls-native-certs = "0.8"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+
+# Servers only: the backend has no access to the engine, so it brings its own runtime.
+axum = { version = "0.8", features = ["http2", "ws"] }
+bytes = "1"
+futures-util = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+# QR codes drawn with rounded modules (frontend/qr).
+qrcode = { version = "0.14", default-features = false }
+tiny-skia = "0.11"
+png = "0.17"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = "0.29"
+tokio-util = "0.7"
+tower = { version = "0.5", features = ["util"] }
+
+# Persistence (RFC 0001 section 19)
+deadpool-postgres = "0.14"
+object_store = { version = "0.14", features = ["aws"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+tokio-postgres = "0.7"
+
+# Test-only
+tempfile = "3"
+
+# Device pairing (RFC 9382)
+spake2 = "0.4"
+
+# Misc
+time = "0.3"
+data-encoding = "2"
+metrics = "0.24"
+
+# Utilities
+bitflags = "2"
+indexmap = { version = "2", features = ["serde"] }
+itertools = "0.15"
+parking_lot = "0.12"
+rand = "0.10"
+smallvec = { version = "1", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+# Protocol crates forbid `unsafe`; they opt in with `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# Nothing in this repository may panic on its own account. A program stops only when it cannot continue at all (out of
+# memory, storage full), and says exactly what happened. Everything else returns an error that names the cause, so the
+# person or operator can fix it. Tests are exempt (see clippy.toml).
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# ffmpeg-sys-next 9.1.1 with one change (marked CRYPTIOM in its build.rs): with `build-lib-dav1d` it first runs `scripts/build-dav1d.sh`, so one `cargo build` from a
+# fresh clone builds dav1d, then FFmpeg, then the rest.
+[patch.crates-io]
+ffmpeg-sys-next = { path = "third_party/ffmpeg-sys-next" }

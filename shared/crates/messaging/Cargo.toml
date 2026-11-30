@@ -1,0 +1,19 @@
+[package]
+name = "cryptiom-messaging"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-account-keys = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-group-keys = { workspace = true }
+cryptiom-invites = { workspace = true }
+cryptiom-guild-state = { workspace = true }
+cryptiom-wire = { workspace = true }
+thiserror = { workspace = true }

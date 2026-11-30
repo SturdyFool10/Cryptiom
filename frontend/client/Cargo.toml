@@ -1,0 +1,41 @@
+[package]
+name = "cryptiom-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-account-keys = { workspace = true }
+cryptiom-account-vault = { workspace = true }
+cryptiom-attachments = { workspace = true }
+cryptiom-client-model = { workspace = true }
+cryptiom-auth-native = { workspace = true }
+cryptiom-auth-recovery = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-eula = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-dm = { workspace = true }
+cryptiom-group-keys = { workspace = true }
+cryptiom-invites = { workspace = true }
+cryptiom-guild-state = { workspace = true }
+cryptiom-messaging = { workspace = true }
+cryptiom-moderation = { workspace = true }
+cryptiom-pings = { workspace = true }
+cryptiom-pinned-tls = { workspace = true }
+cryptiom-server-trust = { workspace = true }
+cryptiom-sessions = { workspace = true }
+base64 = { workspace = true }
+cryptiom-audio = { workspace = true }
+opus = { workspace = true }
+symphonia = { workspace = true }
+cryptiom-voice = { workspace = true }
+cryptiom-wire = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

@@ -1,0 +1,16 @@
+[package]
+name = "cryptiom-auth-recovery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-wire = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }

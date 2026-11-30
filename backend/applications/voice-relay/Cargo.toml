@@ -1,0 +1,15 @@
+[package]
+name = "cryptiom-voice-relay"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cryptiom-configuration = { workspace = true }
+cryptiom-server-runtime = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,22 @@
+[package]
+name = "cryptiom-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cryptiom-configuration = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-delivery = { workspace = true }
+cryptiom-eventing = { workspace = true }
+cryptiom-history = { workspace = true }
+cryptiom-observability = { workspace = true }
+cryptiom-shared = { workspace = true }
+cryptiom-storage = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

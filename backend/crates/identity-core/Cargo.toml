@@ -1,0 +1,15 @@
+[package]
+name = "cryptiom-identity-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-account-keys = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-storage = { workspace = true }
+cryptiom-wire = { workspace = true }

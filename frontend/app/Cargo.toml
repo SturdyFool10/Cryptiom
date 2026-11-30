@@ -1,0 +1,26 @@
+[package]
+name = "cryptiom-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cryptiom-client = { workspace = true }
+cryptiom-client-model = { workspace = true }
+cryptiom-client-passkey = { workspace = true }
+cryptiom-core = { workspace = true }
+cryptiom-crypto-suite = { workspace = true }
+cryptiom-detect = { workspace = true }
+cryptiom-pings = { workspace = true }
+cryptiom-shared = { workspace = true }
+cryptiom-ui = { workspace = true }
+serde_json = { workspace = true }
+sturdy = { workspace = true }
+tracing = { workspace = true }
+ureq = { workspace = true }
+tracing-subscriber = { workspace = true }
