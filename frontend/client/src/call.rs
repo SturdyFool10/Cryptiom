@@ -14,12 +14,16 @@ use std::time::{Duration, Instant};
 
 use crate::audio::AudioBackend;
 use cryptiom_client_model::audio::Audio;
-use crate::media::{FRAME_SAMPLES, MediaPipe, level};
+use crate::media::{MediaPipe, level};
 use crate::{ClientError, Result};
 
 /// Frames quieter than this are not sent (voice activity detection), after a short hangover.
 const VAD_LEVEL: f32 = 0.008;
-const HANGOVER_FRAMES: u32 = 15;
+/// How long the microphone stays open after the last loud frame, so the end of a word is not cut off (counted in frames of whatever size the format uses).
+const HANGOVER: Duration = Duration::from_millis(300);
+/// How often the call looks for work: sound captured, packets arrived. A packet that arrives waits at most this long to be played, and a frame this long to be sent, so
+/// it is small (the sound system's own buffers are about as big).
+const TICK: Duration = Duration::from_millis(5);
 /// A participant counts as speaking for this long after their last audible frame.
 pub const SPEAKING_FOR: Duration = Duration::from_millis(400);
 
@@ -61,6 +65,9 @@ pub struct CallStatus {
     pub last_heard: HashMap<u32, Instant>,
     pub my_level: f32,
     pub error: Option<String>,
+    /// How the connections are doing (see `media::LinkQuality`), and whether this computer is too slow to keep the call going on time.
+    pub link: crate::media::LinkQuality,
+    pub computer_behind: bool,
 }
 
 impl CallStatus {
@@ -68,6 +75,9 @@ impl CallStatus {
         self.last_heard.iter().filter(|(_, t)| t.elapsed() < SPEAKING_FOR).map(|(s, _)| *s).collect()
     }
 }
+
+/// A tick of the call loop this much behind is late: the computer is not keeping up with the work.
+const LATE: Duration = Duration::from_millis(40);
 
 enum Cmd {
     Mute(bool),
@@ -212,11 +222,11 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
     // A sound being played into the call, and how far along it is.
     let mut sound: Option<(Vec<i16>, usize)> = None;
     // `channels` is how many the frame has (a stereo microphone makes two); the sound is mono, and goes into every channel.
-    let mix = |frame: &mut Vec<i16>, channels: usize, sound: &mut Option<(Vec<i16>, usize)>, audio: &mut Box<dyn AudioBackend>, deafened: bool| {
+    let mix = |frame: &mut Vec<i16>, channels: usize, frame_samples: usize, sound: &mut Option<(Vec<i16>, usize)>, audio: &mut Box<dyn AudioBackend>, deafened: bool| {
         let Some((pcm, at)) = sound.as_mut() else { return };
-        let end = (*at + FRAME_SAMPLES).min(pcm.len());
+        let end = (*at + frame_samples).min(pcm.len());
         let chunk: Vec<i16> = pcm.get(*at..end).unwrap_or_default().to_vec();
-        frame.resize(FRAME_SAMPLES * channels, 0);
+        frame.resize(frame_samples * channels, 0);
         for (i, s) in chunk.iter().enumerate() {
             for c in 0..channels {
                 if let Some(f) = frame.get_mut(i * channels + c) {
@@ -235,8 +245,13 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
         }
     };
     let mut hangover = 0u32;
-    let tick = Duration::from_millis(20);
+    // Whether this computer keeps up: ticks of the 20 ms loop that came late, and the sound output's own count of buffers it was late with, over a few seconds.
+    let (mut late, mut behind, mut window, mut looked) = (0u32, false, Instant::now(), Instant::now());
+    let tick = TICK;
     let mut next = Instant::now() + tick;
+    // How much of each channel one frame holds (the format being sent decides), and when the next frame of a sound played into the call is due.
+    let mut frame_samples = cryptiom_client_model::audio::VoiceFormat::default().frame_samples();
+    let mut sound_due = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
@@ -255,6 +270,7 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 Cmd::People(slots) => audio.set_people(&slots),
                 Cmd::Configure(settings) => {
                     audio.configure(&settings);
+                    frame_samples = settings.voice_format.frame_samples();
                     if let Err(e) = pipe.set_codec(settings.voice_format, settings.voice_bitrate()) {
                         tracing::warn!(error = %e, "the voice could not be set to the chosen format");
                     }
@@ -277,7 +293,7 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
         // Send everything captured since the last tick (normally one frame), unless muted or silent. A sound that is playing is mixed in
         // and sent whether or not anyone is talking.
         let mut sound_sent = false;
-        while let Some(mut frame) = audio.capture_frame() {
+        while let Some(mut frame) = audio.capture_frame(frame_samples) {
             let channels = usize::from(audio.capture_channels().clamp(1, 2));
             let l = level(&frame);
             status.lock_or_recover().my_level = l;
@@ -286,11 +302,11 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             }
             let had_sound = sound.is_some() && !sound_sent;
             if had_sound {
-                mix(&mut frame, channels, &mut sound, &mut audio, deafened);
+                mix(&mut frame, channels, frame_samples, &mut sound, &mut audio, deafened);
                 sound_sent = true;
             }
             if l >= VAD_LEVEL {
-                hangover = HANGOVER_FRAMES;
+                hangover = (HANGOVER.as_micros() / (frame_samples as u128 * 1_000_000 / u128::from(crate::media::SAMPLE_RATE)).max(1)) as u32;
             }
             if hangover > 0 || had_sound {
                 hangover = hangover.saturating_sub(1);
@@ -299,10 +315,11 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 }
             }
         }
-        if sound.is_some() && !sound_sent {
-            // No microphone frame came this tick: the sound goes by itself.
+        if sound.is_some() && !sound_sent && Instant::now() >= sound_due {
+            // No microphone frame came: the sound goes by itself, a frame at a time at the pace of the format.
+            sound_due = Instant::now() + Duration::from_micros(frame_samples as u64 * 1_000_000 / u64::from(crate::media::SAMPLE_RATE));
             let mut frame = Vec::new();
-            mix(&mut frame, 1, &mut sound, &mut audio, deafened);
+            mix(&mut frame, 1, frame_samples, &mut sound, &mut audio, deafened);
             let _ = pipe.send_pcm(&frame, 1);
         }
         for mut inc in pipe.poll(&lookup(&keys)) {
@@ -325,9 +342,23 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             }
         }
         pipe.keep_alive();
+        // How the call is doing, for the warnings next to names.
+        if looked.elapsed() >= Duration::from_millis(500) {
+            looked = Instant::now();
+            let link = pipe.link();
+            let mut st = status.lock_or_recover();
+            st.link = link;
+            st.computer_behind = behind;
+        }
         let now = Instant::now();
         if next > now {
             std::thread::sleep(next - now);
+        } else if now.duration_since(next) > LATE {
+            late += 1;
+        }
+        if window.elapsed() >= Duration::from_secs(4) {
+            behind = late >= 6 || audio.behind();
+            (late, window) = (0, Instant::now());
         }
         next += tick;
         // If we fell far behind (a stalled machine), do not try to catch up with a burst.

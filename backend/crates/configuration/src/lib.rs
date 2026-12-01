@@ -489,12 +489,12 @@ log_ip_prefixes = true
     }
 
     #[test]
-    fn the_example_configs_in_the_docs_are_valid() {
-        for (name, text) in [("dev", include_str!("../../../../docs/examples/dev.toml")), ("home-lan", include_str!("../../../../docs/examples/home-lan.toml"))] {
+    fn the_example_configs_are_valid() {
+        for (name, text) in [("dev", include_str!("../../../../deploy/examples/dev.toml")), ("home-lan", include_str!("../../../../deploy/examples/home-lan.toml"))] {
             let c = Config::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(c.validate().is_ok(), "{name}");
         }
-        let home = Config::parse(include_str!("../../../../docs/examples/home-lan.toml")).unwrap();
+        let home = Config::parse(include_str!("../../../../deploy/examples/home-lan.toml")).unwrap();
         assert!(matches!(&home.tls, Tls::Private { hosts } if hosts.len() == 2), "a home server advertises its local and public names");
     }
 

@@ -25,8 +25,9 @@ use crate::{ClientError, Result};
 
 /// What the call loop needs from an audio system.
 pub trait AudioBackend {
-    /// The next 20 ms of microphone audio, if a whole frame is ready: [`capture_channels`](Self::capture_channels) channels, interleaved.
-    fn capture_frame(&mut self) -> Option<Vec<i16>>;
+    /// The next `samples` samples (of each channel; 960 is 20 ms) of microphone audio, if a whole frame is ready: [`capture_channels`](Self::capture_channels)
+    /// channels, interleaved. The size follows the format being sent, so a word is not held back waiting for more than the format needs.
+    fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>>;
     /// How many channels `capture_frame` gives (1 or 2).
     fn capture_channels(&self) -> u8 {
         1
@@ -42,6 +43,10 @@ pub trait AudioBackend {
     fn set_people(&mut self, _slots: &[u32]) {}
     /// The devices, the speaker layout, which microphone channels are used, and whether voices are placed around the listener.
     fn configure(&mut self, _audio: &Audio) {}
+    /// Whether the sound output has been late with its buffers lately (this computer is too slow); asking starts the count again.
+    fn behind(&mut self) -> bool {
+        false
+    }
     /// A problem the person should be told about (no microphone found, say) while the call carries on.
     fn notice(&self) -> Option<String> {
         None
@@ -61,14 +66,31 @@ struct Playback {
     /// Where each person is, and the speaker gains for it.
     spots: HashMap<u32, (f32, [f32; MAX_CHANNELS])>,
     binaural: HashMap<u32, Binaural>,
+    /// How much each person's buffer has grown to, and when it last ran dry.
+    jitter: HashMap<u32, Jitter>,
     layout: Speakers,
     channels: usize,
     spatial: bool,
+    /// Buffers the output callback took most of the time it had to fill (or more): a computer that is not keeping up.
+    overruns: u32,
 }
 
-/// A little buffering absorbs network jitter; more would add delay. (Counted in samples of the interleaved stereo.)
-const PRIME_SAMPLES: usize = FRAME_SAMPLES * 2 * 3;
-const MAX_QUEUE: usize = FRAME_SAMPLES * 2 * 20;
+/// The buffer that smooths the arrival of packets, in interleaved samples of stereo (so 1920 is 20 ms). Playing starts when a person's queue holds two packets (but
+/// never less than 20 ms): the least that survives packets arriving a little unevenly. Each time the queue runs dry (the packets were later than that) the
+/// buffer grows by 10 ms, up to 120 ms; after ten seconds without that it shrinks by 5 ms, back down to the least. The delay the buffer adds is therefore
+/// what this connection needs, not a fixed amount: a steady one plays almost at once, an uneven one pays only for as long as it is uneven.
+const MIN_PRIME: usize = FRAME_SAMPLES * 2;
+const MAX_EXTRA: usize = FRAME_SAMPLES * 2 * 6;
+const GROW: usize = FRAME_SAMPLES;
+const SHRINK: usize = FRAME_SAMPLES / 2;
+const SHRINK_AFTER: Duration = Duration::from_secs(10);
+/// The biggest piece counted as a packet (20 ms): a push of more is several.
+const MAX_CHUNK: usize = FRAME_SAMPLES * 2;
+/// The hard limit of what is kept for one person (250 ms).
+const MAX_QUEUE: usize = FRAME_SAMPLES * 2 * 12;
+/// What a queue starts with before it has been through a hiccup, for the tests: two packets of 20 ms.
+#[cfg(test)]
+const PRIME_SAMPLES: usize = FRAME_SAMPLES * 2 * 2;
 /// How long to leave a device alone after it failed to open.
 const RETRY_AFTER: Duration = Duration::from_secs(5);
 
@@ -81,18 +103,45 @@ fn effective(requested: Speakers, got: u16) -> Speakers {
     }
 }
 
+/// One person's jitter buffer: the size of their packets, and the extra the connection has needed.
+struct Jitter {
+    chunk: usize,
+    extra: usize,
+    since_dry: Instant,
+}
+
+impl Jitter {
+    fn target(&self) -> usize {
+        (self.chunk * 2).max(MIN_PRIME) + self.extra
+    }
+}
+
 impl Playback {
     fn new(layout: Speakers, channels: usize, spatial: bool) -> Self {
-        Self { queues: HashMap::new(), primed: HashMap::new(), gains: HashMap::new(), spots: HashMap::new(), binaural: HashMap::new(), layout, channels, spatial }
+        Self { queues: HashMap::new(), primed: HashMap::new(), gains: HashMap::new(), spots: HashMap::new(), binaural: HashMap::new(), jitter: HashMap::new(), layout, channels, spatial, overruns: 0 }
     }
 
     fn push(&mut self, slot: u32, pcm: &[i16]) {
+        let jitter = self.jitter.entry(slot).or_insert_with(|| Jitter { chunk: MAX_CHUNK, extra: 0, since_dry: Instant::now() });
+        jitter.chunk = pcm.len().clamp(2, MAX_CHUNK);
+        if jitter.extra > 0 && jitter.since_dry.elapsed() >= SHRINK_AFTER {
+            jitter.extra = jitter.extra.saturating_sub(SHRINK);
+            jitter.since_dry = Instant::now();
+        }
+        let (target, chunk) = (jitter.target(), jitter.chunk);
         let q = self.queues.entry(slot).or_default();
         q.extend(pcm.iter().copied());
+        // A burst (a stall, then everything at once) is not played late: what is more than the buffer and two packets is dropped from the front, back to the buffer
+        // (a moment of speech is lost; the alternative is that the whole conversation runs behind from then on).
+        if q.len() > target + chunk * 2 + MIN_PRIME {
+            let drop = q.len() - target;
+            // An even number, so the two sides of a sample stay together.
+            q.drain(..drop - drop % 2);
+        }
         while q.len() > MAX_QUEUE {
             q.pop_front();
         }
-        if q.len() >= PRIME_SAMPLES {
+        if q.len() >= target {
             self.primed.insert(slot, true);
         }
     }
@@ -112,8 +161,12 @@ impl Playback {
                 continue;
             }
             let (Some(left), Some(right)) = (q.pop_front(), q.pop_front()) else {
-                // Ran dry: wait until it refills before playing again.
+                // Ran dry: wait until it refills before playing again, with more in the buffer the next time.
                 self.primed.insert(*slot, false);
+                if let Some(j) = self.jitter.get_mut(slot) {
+                    j.extra = (j.extra + GROW).min(MAX_EXTRA);
+                    j.since_dry = Instant::now();
+                }
                 continue;
             };
             let gain = self.gains.get(slot).copied().unwrap_or(1.0) / 32768.0;
@@ -168,7 +221,7 @@ struct Voice {
 fn open_voice(device: Option<&str>, requested: Speakers, spatial: bool) -> std::result::Result<Voice, String> {
     let playback = Arc::new(Mutex::new(Playback::new(Speakers::Stereo, 2, spatial)));
     let source = playback.clone();
-    let output = Output::open_with(device, requested.channels(), move |format| {
+    let output = Output::open_live(device, requested.channels(), move |format| {
         let channels = usize::from(format.channels.max(1));
         {
             let mut p = source.lock_or_recover();
@@ -176,7 +229,9 @@ fn open_voice(device: Option<&str>, requested: Speakers, spatial: bool) -> std::
             p.channels = channels;
         }
         let mut resampler = (format.rate != SAMPLE_RATE).then(|| LinearFrames::<MAX_CHANNELS>::new(SAMPLE_RATE, format.rate));
+        let rate = format.rate.max(1);
         Box::new(move |out: &mut [f32]| {
+            let started = Instant::now();
             let mut p = source.lock_or_recover();
             for frame in out.chunks_mut(channels) {
                 let mixed = match resampler.as_mut() {
@@ -186,6 +241,11 @@ fn open_voice(device: Option<&str>, requested: Speakers, spatial: bool) -> std::
                 for (c, sample) in frame.iter_mut().enumerate() {
                     *sample = mixed.get(c).copied().unwrap_or(0.0);
                 }
+            }
+            // A buffer is `frames / rate` seconds of sound; filling it must not take most of that.
+            let budget = Duration::from_secs_f64((out.len() / channels) as f64 / f64::from(rate));
+            if started.elapsed() > budget.mul_f64(0.8) {
+                p.overruns = p.overruns.saturating_add(1);
             }
         })
     })?;
@@ -203,7 +263,7 @@ fn open_microphone(device: Option<&str>, mode: MicChannels, sink: Arc<Mutex<VecD
         MicChannels::Stereo => 2,
         MicChannels::Only(k) => u16::from(k) + 1,
     };
-    Input::open_with(device, at_least, move |format| {
+    Input::open_live(device, at_least, move |format| {
         let channels = usize::from(format.channels.max(1));
         let two = mode == MicChannels::Stereo && channels >= 2;
         out_channels.store(if two { 2 } else { 1 }, Ordering::Relaxed);
@@ -336,8 +396,8 @@ impl CpalAudio {
 }
 
 impl AudioBackend for CpalAudio {
-    fn capture_frame(&mut self) -> Option<Vec<i16>> {
-        let n = FRAME_SAMPLES * usize::from(self.capture_channels());
+    fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>> {
+        let n = samples * usize::from(self.capture_channels());
         let mut q = self.capture.lock_or_recover();
         (q.len() >= n).then(|| q.drain(..n).collect())
     }
@@ -412,6 +472,11 @@ impl AudioBackend for CpalAudio {
         }
     }
 
+    fn behind(&mut self) -> bool {
+        let overruns: u32 = self.voices.values().map(|v| std::mem::take(&mut v.playback.lock_or_recover().overruns)).sum();
+        overruns >= 3
+    }
+
     fn notice(&self) -> Option<String> {
         self.notice.clone()
     }
@@ -437,14 +502,14 @@ impl SyntheticAudio {
 }
 
 impl AudioBackend for SyntheticAudio {
-    fn capture_frame(&mut self) -> Option<Vec<i16>> {
+    fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>> {
         let hz = self.tone_hz?;
         if std::time::Instant::now() < self.next_at {
             return None;
         }
-        self.next_at += std::time::Duration::from_millis(20);
-        let frame = (0..FRAME_SAMPLES).map(|i| (((self.phase + i) as f32 * hz * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 12000.0) as i16).collect();
-        self.phase += FRAME_SAMPLES;
+        self.next_at += std::time::Duration::from_micros(samples as u64 * 1_000_000 / u64::from(SAMPLE_RATE));
+        let frame = (0..samples).map(|i| (((self.phase + i) as f32 * hz * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 12000.0) as i16).collect();
+        self.phase += samples;
         Some(frame)
     }
 
@@ -555,6 +620,6 @@ mod device_tests {
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
         // The microphone has delivered something by now (silence is still samples).
-        assert!(a.capture_frame().is_some(), "the microphone delivers frames");
+        assert!(a.capture_frame(FRAME_SAMPLES).is_some(), "the microphone delivers frames");
     }
 }

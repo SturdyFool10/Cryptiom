@@ -55,3 +55,10 @@ __pycache__/
 # Notes between assistant sessions; not part of the project
 /agent_collaboration.md
 /.claude/
+
+# Fetched and built on the first `cargo build`, never committed: dav1d's source and its static library (scripts/build-dav1d.sh makes them; the patched
+# ffmpeg-sys-next in patches/ runs the script before FFmpeg's configure).
+/third_party/
+
+# The notes, guides and architecture log are kept out of the repository. Nothing builds from them (the example configs the tests and scripts read are in deploy/examples/).
+/docs/

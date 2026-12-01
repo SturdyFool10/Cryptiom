@@ -159,8 +159,12 @@ pub enum VoiceFormat {
     OpusVoice,
     /// Opus tuned for music and everything that is not a voice, full band, with no speech tricks: the one for sharing an instrument or a song.
     OpusMusic,
-    /// Opus with the least delay it can have (about 5 ms against 26), at some cost in quality for the same bitrate: the one for playing together in time.
+    /// Opus with the least delay it can have (about 8 ms against 26), at some cost in quality for the same bitrate: the one for playing together in time.
     OpusLowDelay,
+    /// FLAC: nothing is thrown away, every sample arrives exactly as the microphone made it (16 bits, 48 kHz). For musicians who need to hear each other as they
+    /// are. It has no bitrate to choose (it is what the sound needs, about 0.3 to 1.5 megabits a second for each person sending, five to fifteen times a voice call), is
+    /// sent in 5 ms pieces for the least delay of all, and is used in a channel only when whoever manages it has allowed it.
+    FlacMusicians,
 }
 
 /// What a bitrate buys in one format, in kilobits per second for the whole stream.
@@ -205,21 +209,49 @@ pub const MAX_KBPS: u32 = 384;
 pub const MIN_KBPS: u32 = 8;
 
 impl VoiceFormat {
-    pub const ALL: [VoiceFormat; 3] = [VoiceFormat::OpusVoice, VoiceFormat::OpusMusic, VoiceFormat::OpusLowDelay];
+    pub const ALL: [VoiceFormat; 4] = [VoiceFormat::OpusVoice, VoiceFormat::OpusMusic, VoiceFormat::OpusLowDelay, VoiceFormat::FlacMusicians];
+
+    /// How many samples a channel one packet of this format carries, at 48 kHz: 960 is 20 ms, the size Opus is most efficient at; 240 is 5 ms, which costs more
+    /// packets and bandwidth and takes 15 ms less off the delay. The microphone is read in pieces of this size, so it is also how long a word waits to be sent.
+    pub const fn frame_samples(self) -> usize {
+        match self {
+            VoiceFormat::OpusVoice | VoiceFormat::OpusMusic => 960,
+            VoiceFormat::OpusLowDelay | VoiceFormat::FlacMusicians => 240,
+        }
+    }
+
+    /// The delay this format adds before the sound can leave this computer, in milliseconds: the piece it waits for plus what the encoder looks ahead (Opus 6.5 ms
+    /// in its speech and music modes, 2.5 ms in its restricted low-delay mode; lossless looks ahead at nothing). The rest of the way adds the sound system's
+    /// buffers, the network, and the buffer that smooths the arrival of packets at the other end.
+    pub fn encoder_delay_ms(self) -> f32 {
+        self.frame_samples() as f32 / 48.0
+            + match self {
+                VoiceFormat::OpusVoice | VoiceFormat::OpusMusic => 6.5,
+                VoiceFormat::OpusLowDelay => 2.5,
+                VoiceFormat::FlacMusicians => 0.0,
+            }
+    }
+
+    /// Whether nothing is thrown away: there is no bitrate to choose, and a channel has to allow it.
+    pub const fn is_lossless(self) -> bool {
+        matches!(self, VoiceFormat::FlacMusicians)
+    }
 
     pub const fn label(self) -> &'static str {
         match self {
             VoiceFormat::OpusVoice => "Opus, for voice (recommended)",
             VoiceFormat::OpusMusic => "Opus, for music",
             VoiceFormat::OpusLowDelay => "Opus, lowest delay",
+            VoiceFormat::FlacMusicians => "FLAC for Musicians (lossless)",
         }
     }
 
     pub const fn hint(self) -> &'static str {
         match self {
-            VoiceFormat::OpusVoice => "Tuned for speech, and covers a lost packet from the next one. Delay about 26 ms.",
-            VoiceFormat::OpusMusic => "Tuned for music and any sound that is not a voice, full band. Delay about 26 ms. Use it to share an instrument or a song; it needs more bitrate than speech does.",
-            VoiceFormat::OpusLowDelay => "The least delay Opus can have, about 5 ms, for playing together in time. A bit worse than the others at the same bitrate, and a lost packet is not covered.",
+            VoiceFormat::OpusVoice => "Tuned for speech, and covers a lost packet from the next one. About 26 ms of delay in the encoder, in packets of 20 ms (the most efficient size).",
+            VoiceFormat::OpusMusic => "Tuned for music and any sound that is not a voice, full band. About 26 ms of delay in the encoder. Use it to share an instrument or a song; it needs more bitrate than speech does.",
+            VoiceFormat::OpusLowDelay => "The least delay Opus can have: about 8 ms in the encoder, in packets of 5 ms, which is four times the packets (and some more data) of the others. For games and for playing together in time. A bit worse than the others at the same bitrate, and a lost packet is not covered.",
+            VoiceFormat::FlacMusicians => "Lossless: every sample arrives exactly as the microphone made it, with about 5 ms of delay in the encoder. It uses five to fifteen times the data of a voice call (about 0.3 to 1.5 megabits a second for each person sending, and the same for each person listening to them), so it needs a fast connection on both sides. A lost packet is a gap; nothing covers it. It is only used in a voice channel whose managers have allowed it; elsewhere you send Opus for music instead.",
         }
     }
 
@@ -266,11 +298,16 @@ impl VoiceFormat {
                     "Clean for the delay. The delay is the same at any bitrate; more bitrate only improves the sound.",
                 ],
             },
+            // Lossless has no bitrate to choose: the numbers are not used.
+            VoiceFormat::FlacMusicians => FormatSpec { min: 0, low: (0, 0), medium: (0, 0), good: (0, 0), max: 0, default: 0, words: ["", "", ""] },
         }
     }
 
     /// How good `kbps` is in this format.
     pub fn tier(self, kbps: u32) -> Tier {
+        if self.is_lossless() {
+            return Tier::Good;
+        }
         let spec = self.spec();
         if kbps < spec.min {
             Tier::TooLow
@@ -285,6 +322,9 @@ impl VoiceFormat {
 
     /// A bitrate to offer for a tier: the middle of low, the middle of medium, and the default (which is in good).
     pub fn preset(self, tier: Tier) -> u32 {
+        if self.is_lossless() {
+            return 0;
+        }
         let spec = self.spec();
         match tier {
             Tier::TooLow | Tier::Low => (spec.low.0 + spec.low.1) / 2,
@@ -367,6 +407,10 @@ pub struct Audio {
 impl Audio {
     /// The bitrate to encode at, in kilobits per second: what was chosen, kept inside what the format allows, or the format's default.
     pub fn voice_bitrate(&self) -> u32 {
+        // Lossless has none.
+        if self.voice_format.is_lossless() {
+            return 0;
+        }
         let spec = self.voice_format.spec();
         if self.voice_kbps == 0 { spec.default } else { self.voice_kbps.clamp(spec.min.max(MIN_KBPS), spec.max) }
     }
@@ -496,7 +540,7 @@ mod tests {
         assert_eq!((voice.tier(8), voice.tier(24), voice.tier(25), voice.tier(48), voice.tier(49), voice.tier(384)), (Tier::Low, Tier::Low, Tier::Medium, Tier::Medium, Tier::Good, Tier::Good));
         assert_eq!(VoiceFormat::OpusMusic.tier(64), Tier::Low, "64 is plenty for a voice and little for music");
         assert_eq!(voice.tier(64), Tier::Good);
-        for format in VoiceFormat::ALL {
+        for format in VoiceFormat::ALL.into_iter().filter(|f| !f.is_lossless()) {
             let spec = format.spec();
             assert!(spec.low.1 + 1 == spec.medium.0 && spec.medium.1 + 1 == spec.good.0, "the bands meet: {format:?}");
             assert!((spec.min..=spec.max).contains(&spec.default) && format.tier(spec.default) == Tier::Good, "the default is a good one: {format:?}");
@@ -513,6 +557,17 @@ mod tests {
         a.voice_format = VoiceFormat::OpusMusic;
         assert_eq!(a.voice_bitrate(), 32, "music has a higher floor");
         assert!((megabytes_per_hour(64) - 30.8).abs() < 0.5);
+        a.voice_format = VoiceFormat::FlacMusicians;
+        assert_eq!((a.voice_bitrate(), VoiceFormat::FlacMusicians.tier(7)), (0, Tier::Good), "lossless has no bitrate to choose");
+    }
+
+    #[test]
+    fn the_formats_know_how_long_they_hold_a_word_back() {
+        let ms = |f: VoiceFormat| f.encoder_delay_ms();
+        assert_eq!((ms(VoiceFormat::OpusVoice), ms(VoiceFormat::OpusLowDelay), ms(VoiceFormat::FlacMusicians)), (26.5, 7.5, 5.0));
+        // A packet is 20 ms or 5 ms, nothing else: the microphone is read in these pieces.
+        assert!(VoiceFormat::ALL.iter().all(|f| matches!(f.frame_samples(), 960 | 240)));
+        assert!(VoiceFormat::OpusLowDelay.encoder_delay_ms() < VoiceFormat::OpusVoice.encoder_delay_ms());
     }
 
     #[test]

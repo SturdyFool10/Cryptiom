@@ -55,15 +55,34 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     serve(socket, relay, async { let _ = tokio::signal::ctrl_c().await; }).await
 }
 
+/// How often each call is told how the relay is doing.
+const REPORT_EVERY: Duration = Duration::from_secs(2);
+/// The share of its time the relay may spend handling datagrams before it counts as unable to keep up.
+const OVERLOADED_AT: f64 = 0.8;
+
 /// The receive loop, split out so tests can drive it on a loopback socket.
 pub async fn serve(socket: UdpSocket, mut relay: Relay, stop: impl std::future::Future<Output = ()>) -> anyhow::Result<()> {
     let mut buf = vec![0u8; MAX_DATAGRAM + 1];
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    // Every REPORT_EVERY the relay tells each call how it is doing. How busy it has been is the share of that time spent handling datagrams: past
+    // OVERLOADED_AT it is not keeping up, since a datagram waits in the socket while the one before it is handled.
+    let mut report = tokio::time::interval(REPORT_EVERY);
+    let (mut busy, mut since) = (Duration::ZERO, std::time::Instant::now());
     tokio::pin!(stop);
     loop {
         tokio::select! {
             _ = &mut stop => return Ok(()),
             _ = tick.tick() => relay.tick(UtcMicros::now()),
+            _ = report.tick() => {
+                let elapsed = since.elapsed().max(Duration::from_millis(1));
+                let load = (busy.as_secs_f64() / elapsed.as_secs_f64()).clamp(0.0, 1.0);
+                (busy, since) = (Duration::ZERO, std::time::Instant::now());
+                for out in relay.reports((load * 1000.0) as u16, load >= OVERLOADED_AT) {
+                    if let Err(e) = socket.send_to(&out.bytes, out.to).await {
+                        tracing::debug!(error = %e, "relay report send failed");
+                    }
+                }
+            }
             got = socket.recv_from(&mut buf) => {
                 let (n, from) = match got {
                     Ok(v) => v,
@@ -72,11 +91,13 @@ pub async fn serve(socket: UdpSocket, mut relay: Relay, stop: impl std::future::
                     Err(e) => return Err(e).context("relay socket"),
                 };
                 // Anything longer than the largest legal datagram is dropped inside `handle`.
+                let started = std::time::Instant::now();
                 for out in relay.handle(UtcMicros::now(), from, buf.get(..n.min(MAX_DATAGRAM + 1)).unwrap_or_default()) {
                     if let Err(e) = socket.send_to(&out.bytes, out.to).await {
                         tracing::debug!(error = %e, "relay send failed");
                     }
                 }
+                busy += started.elapsed();
             }
         }
     }

@@ -183,6 +183,22 @@ fn name_meta(name: &str) -> Vec<u8> {
     cbor::to_bytes(&Obj::new().put(0, name).build())
 }
 
+/// A voice channel's name and, when they have been set, the bitrate everyone in its call sends at (key 1, kilobits per second) and whether lossless voice is
+/// allowed in it (key 2); what is not set is left out.
+fn voice_meta(name: &str, kbps: u32, lossless: bool) -> Vec<u8> {
+    let obj = Obj::new().put(0, name);
+    let obj = if kbps == 0 { obj } else { obj.put(1, u64::from(kbps)) };
+    cbor::to_bytes(&if lossless { obj.put(2, 1u64) } else { obj }.build())
+}
+
+fn meta_lossless(meta: &[u8]) -> bool {
+    cbor::decode(meta, cbor::Limits::new(1024)).ok().and_then(|v| v.get(2).and_then(Value::as_u64)).is_some_and(|n| n != 0)
+}
+
+fn meta_bitrate(meta: &[u8]) -> u32 {
+    cbor::decode(meta, cbor::Limits::new(1024)).ok().and_then(|v| v.get(1).and_then(Value::as_u64)).map_or(0, |k| u32::try_from(k).unwrap_or(0).min(cryptiom_client_model::audio::MAX_KBPS))
+}
+
 /// A role's name and, when it has one, the color its holders' names are drawn in (`0xRRGGBB`; none is left out).
 fn role_meta(name: &str, color: u32) -> Vec<u8> {
     let obj = Obj::new().put(0, name);
@@ -586,6 +602,10 @@ pub struct LayoutView {
     pub position: u32,
     /// Whether you may manage channels here (for a category: inside it).
     pub can_manage: bool,
+    /// For a voice channel: the bitrate its call sends at, in kilobits per second; 0 when none was set.
+    pub bitrate_kbps: u32,
+    /// For a voice channel: lossless voice is allowed in its call.
+    pub lossless: bool,
 }
 
 /// What the members and roles panels show for one guild.
@@ -816,6 +836,8 @@ pub struct CallView {
     pub speaking: Vec<String>,
     /// The MLS epoch the call's media keys come from.
     pub epoch: u64,
+    /// How the connections of the call are doing.
+    pub quality: cryptiom_client_model::app::CallQuality,
 }
 
 struct ActiveCall {
@@ -2125,6 +2147,8 @@ impl Client {
                 can_manage: state
                     .permissions_in(&me, &ch.id)
                     .contains(Permissions::MANAGE_CHANNELS),
+                bitrate_kbps: if ch.kind.is_voice() { meta_bitrate(&ch.meta) } else { 0 },
+                lossless: ch.kind.is_voice() && meta_lossless(&ch.meta),
             })
             .collect();
         layout.sort_by(|a, b| (a.position, &a.name, &a.id).cmp(&(b.position, &b.name, &b.id)));
@@ -2642,6 +2666,23 @@ impl Client {
             if st.my_level > 0.02 && !c.muted {
                 speaking.push(self.my_sender_id());
             }
+            // Who is losing what on the way up, by account instead of by slot.
+            let up_loss: Vec<(String, u16)> = st
+                .link
+                .up_loss
+                .iter()
+                .filter_map(|(slot, loss)| {
+                    let account = if *slot == c.slot { self.my_sender_id() } else { roster.iter().find(|p| p.slot == *slot).map(|p| Self::peer_hex(&p.account))? };
+                    Some((account, *loss))
+                })
+                .collect();
+            let quality = cryptiom_client_model::app::CallQuality {
+                relay_overloaded: st.link.relay_overloaded,
+                computer_behind: st.computer_behind,
+                down_loss: st.link.down_loss_permille,
+                up_loss,
+                bitrate_kbps: self.call_settings(&c.guild, &c.channel).voice_bitrate(),
+            };
             CallView {
                 guild: c.guild,
                 channel: c.channel,
@@ -2650,13 +2691,60 @@ impl Client {
                 error: st.error.clone(),
                 speaking,
                 epoch: c.ring.call_keys().epoch,
+                quality,
             }
         })
     }
 
+    /// The bitrate a voice channel was given (0 when none).
+    fn channel_bitrate(&self, guild: &GuildId, channel: &ChannelId) -> u32 {
+        let id = hex(channel.as_bytes());
+        self.guilds.iter().find(|g| g.id == *guild).and_then(|g| g.admin.layout.iter().find(|l| l.id == id)).map_or(0, |l| l.bitrate_kbps)
+    }
+
+    /// Whether lossless voice is allowed in a voice channel.
+    fn channel_lossless(&self, guild: &GuildId, channel: &ChannelId) -> bool {
+        let id = hex(channel.as_bytes());
+        self.guilds.iter().find(|g| g.id == *guild).and_then(|g| g.admin.layout.iter().find(|l| l.id == id)).is_some_and(|l| l.lossless)
+    }
+
+    /// The sound settings as a call in `channel` uses them: the person's own, except that the bitrate is the channel's, and that lossless voice is Opus for music
+    /// unless the channel allows it.
+    fn call_settings(&self, guild: &GuildId, channel: &ChannelId) -> cryptiom_client_model::audio::Audio {
+        use cryptiom_client_model::audio::VoiceFormat;
+        let mut settings = self.audio_settings.clone();
+        settings.voice_kbps = self.channel_bitrate(guild, channel);
+        if settings.voice_format.is_lossless() && !self.channel_lossless(guild, channel) {
+            settings.voice_format = VoiceFormat::OpusMusic;
+        }
+        settings
+    }
+
+    /// Sets the bitrate of a voice channel (0 for the default): the one everyone in its call sends at, from the next frame on; and whether lossless voice is
+    /// allowed in it. Needs permission to manage it.
+    pub fn set_voice_bitrate(&mut self, guild: &GuildId, channel: &ChannelId, kbps: u32, lossless: bool) -> Result<()> {
+        use cryptiom_client_model::audio::{MAX_KBPS, MIN_KBPS};
+        let kbps = if kbps == 0 { 0 } else { kbps.clamp(MIN_KBPS, MAX_KBPS) };
+        let gi = self.index(guild)?;
+        self.with_retry(gi, |c| {
+            c.with_conn(gi, |conn, session, c| {
+                let state = conn.state(session, guild, &mut c.ident, &mut c.peers)?;
+                let mut ch = state.channel(channel).cloned().ok_or_else(|| local("that channel is not there"))?;
+                if !ch.kind.is_voice() {
+                    return Err(local("only a voice channel has a bitrate"));
+                }
+                ch.meta = voice_meta(&meta_name(&ch.meta), kbps, lossless);
+                conn.submit_event(session, &c.me, &state, EventBody::ChannelUpsert { channel: ch })?;
+                Ok(())
+            })
+        })?;
+        self.poll_one(gi)?;
+        self.save()
+    }
+
     /// Joins a voice channel and starts sending and receiving audio. Leaves any call you were in.
     pub fn join_call(&mut self, guild: &GuildId, channel: &ChannelId) -> Result<()> {
-        let settings = self.audio_settings.clone();
+        let settings = self.call_settings(guild, channel);
         self.join_call_with(guild, channel, move |mic| Ok(Box::new(CpalAudio::open(mic, &settings)?)))
     }
 
@@ -2666,7 +2754,7 @@ impl Client {
         let Some(call) = self.call.as_ref() else { return };
         let roster = self.guilds.iter().flat_map(|g| &g.channels).find(|ch| ch.id == call.channel).map(|ch| ch.roster.clone()).unwrap_or_default();
         let me = self.me.account;
-        call.handle.configure(self.audio_settings.clone());
+        call.handle.configure(self.call_settings(&call.guild, &call.channel));
         call.handle.set_people(roster.iter().filter(|p| p.account != me).map(|p| p.slot).collect());
         for p in roster.iter().filter(|p| p.account != me) {
             let person = self.audio_settings.person(&Self::peer_hex(&p.account));
@@ -2986,6 +3074,7 @@ impl Client {
                 }
                 return Ok(());
             };
+            let settings_now = self.call_settings(&guild, &channel);
             if let Some(c) = self.call.as_mut() {
                 // What the server says about each person decides what is heard: the relay already holds them to it, and this device
                 // drops their audio at once rather than waiting for their ticket to run out.
@@ -2993,7 +3082,7 @@ impl Client {
                 let loud: Vec<u32> = roster.iter().filter(|p| p.priority).map(|p| p.slot).collect();
                 c.handle.set_roles(unheard, loud);
                 // How each person is heard here: their volume, and where they go.
-                c.handle.configure(self.audio_settings.clone());
+                c.handle.configure(settings_now.clone());
                 c.handle.set_people(roster.iter().filter(|p| p.account != me).map(|p| p.slot).collect());
                 for p in roster.iter().filter(|p| p.account != me) {
                     let person = self.audio_settings.person(&Self::peer_hex(&p.account));

@@ -123,6 +123,9 @@ p256 = { version = "0.13", features = ["ecdsa"] }
 base64 = "0.22"
 # Voice: libopus bindings (the codec RFC 0001 section 16.1 requires) and cross-platform audio devices.
 opus = "0.4"
+# Lossless voice ("FLAC for Musicians"): a pure-Rust encoder and decoder, nothing from the operating system.
+flacenc = { version = "0.5", default-features = false }
+claxon = "0.4"
 # Video: FFmpeg, built from source and linked in (LGPL parts only), so playback does not depend on what the operating system has. Needs git, make, a C compiler,
 # libclang and nasm to build.
 ffmpeg-next = { version = "9.1", default-features = false, features = ["build", "codec", "format", "filter", "software-resampling", "software-scaling"] }
@@ -212,4 +215,4 @@ codegen-units = 1
 # ffmpeg-sys-next 9.1.1 with one change (marked CRYPTIOM in its build.rs): with `build-lib-dav1d` it first runs `scripts/build-dav1d.sh`, so one `cargo build` from a
 # fresh clone builds dav1d, then FFmpeg, then the rest.
 [patch.crates-io]
-ffmpeg-sys-next = { path = "third_party/ffmpeg-sys-next" }
+ffmpeg-sys-next = { path = "patches/ffmpeg-sys-next" }

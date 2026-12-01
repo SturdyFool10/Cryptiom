@@ -107,9 +107,20 @@ impl ClientView {
                         let heard = if mine.silenced { " (silenced by you)".to_owned() } else if mine.percent() != 100.0 { format!(" ({}%)", cryptiom_client_model::audio::percent_text(mine.percent())) } else { String::new() };
                         let mark = format!("{mark}{heard}");
                         let row_id = format!("part.{}.{}", l.id, p.account);
+                        // Why this person (or the call, or this computer) may not come through well, when there is a reason.
+                        let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
+                        let reasons = self.call.as_ref().filter(|c| c.channel == l.id).map(|c| c.quality.reasons(&p.account, is_me)).unwrap_or_default();
+                        let warn = format!("part.{}.{}.warn", l.id, p.account);
                         {
-                            let _row = ui.element(&ElementDesc::new().id(row_id.clone()).width(Sizing::Grow).height(Sizing::Fit));
+                            let _row = ui.element(&ElementDesc::new().id(row_id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
                             ui.text(&format!("        {}{name}{}{mark}", if talking { "> " } else { "  " }, if p.priority { " (priority)" } else { "" }), &text(t, 13, talking));
+                            if !reasons.is_empty() {
+                                let _icon = ui.element(&ElementDesc::new().id(warn.clone()).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).align(ChildAlignment::center()).cursor(sturdy::ui::Cursor::Default));
+                                self.icons.draw(ui, &format!("{warn}.icon"), Icon::AlertTriangle, [0.98, 0.80, 0.18, 1.0], 15.0);
+                            }
+                        }
+                        if !reasons.is_empty() && ui.hovered(&warn) {
+                            super::layout::tooltip(ui, t, &warn, "This call may not come through well", &reasons.join("\n\n"));
                         }
                         if let Some(at) = self.right_click(ui, &row_id) {
                             let mut entries = self.person_entries(&p.account);

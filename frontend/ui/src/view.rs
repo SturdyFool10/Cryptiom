@@ -207,6 +207,8 @@ pub struct ClientView {
     sound_scanned: Option<std::time::Instant>,
     /// The volume card of a person in a call (opened from their right-click menu).
     voice_card: Option<soundpanel::VoiceCard>,
+    /// The card that sets a voice channel's bitrate.
+    channel_card: Option<soundpanel::ChannelCard>,
     /// Looking for sound devices, and the test chime being started: both run off the window thread and are looked at once a frame (`jobs_tick`).
     sound_scan: Option<exec::Job<cryptiom_audio::Devices>>,
     chime_job: Option<exec::Job<Result<(), String>>>,
@@ -505,6 +507,7 @@ impl ClientView {
             sound_devices: Default::default(),
             sound_scanned: None,
             voice_card: None,
+            channel_card: None,
             sound_scan: None,
             chime_job: None,
             notice_jobs: Vec::new(),
@@ -1478,6 +1481,7 @@ impl ClientView {
         self.emoji_picker(ui, t);
         self.person_card(ui, t);
         self.voice_card(ui, t);
+        self.channel_card(ui, t);
         self.context_menu(ui, t);
         self.modals(ui, t);
         self.link_status(ui, t);

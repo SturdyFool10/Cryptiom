@@ -88,6 +88,9 @@ pub enum Command {
     SetCallState { muted: bool, deafened: bool },
     /// Where sound goes and how loud each person in a call is (see `audio`). Sent at start and whenever it changes; a call in progress follows it.
     SetAudio { audio: crate::audio::Audio },
+    /// Sets the bitrate of a voice channel (kilobits per second; 0 for the default) and whether lossless voice (FLAC for Musicians) is allowed in it. Needs
+    /// permission to manage the channel.
+    SetVoiceBitrate { guild: String, channel: String, kbps: u32, lossless: bool },
     Kick { guild: String, member: String },
     Ban { guild: String, member: String },
     Unban { guild: String, member: String },
@@ -695,6 +698,10 @@ pub struct LayoutSnap {
     pub position: u32,
     /// You may manage channels here (for a category: inside it).
     pub can_manage: bool,
+    /// For a voice channel: the bitrate everyone in its call sends at, in kilobits per second; 0 is the default (see `audio::VoiceFormat`).
+    pub bitrate_kbps: u32,
+    /// For a voice channel: lossless voice (FLAC for Musicians) is allowed.
+    pub lossless: bool,
 }
 
 impl GuildSnap {
@@ -731,6 +738,52 @@ pub struct CallSnap {
     pub speaking: Vec<String>,
     /// The MLS epoch the call's media keys come from.
     pub epoch: u64,
+    /// How the connections of the call are doing.
+    pub quality: CallQuality,
+}
+
+/// The share of packets lost (in thousandths) from which a connection is said not to keep up.
+pub const LOSS_WARNING_PERMILLE: u16 = 50;
+
+/// How the call is doing, as far as this computer can tell: what the voice server reports about itself and about what reaches it, what reaches this computer,
+/// and whether this computer keeps up with the work.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallQuality {
+    /// The voice server is too busy to pass everything on in time.
+    pub relay_overloaded: bool,
+    /// This computer is too slow to decode and play the call on time.
+    pub computer_behind: bool,
+    /// What share of what the voice server sends to this computer does not arrive, in thousandths.
+    pub down_loss: u16,
+    /// By hex account (this device's own under its own account): what share of what each person sends does not reach the voice server, in thousandths. Only those losing any.
+    pub up_loss: Vec<(String, u16)>,
+    /// The bitrate of the call, in kilobits per second.
+    pub bitrate_kbps: u32,
+}
+
+impl CallQuality {
+    /// Why there is a warning next to `account` in the call, one line each (none when all is well). `is_me` is whether they are this person.
+    pub fn reasons(&self, account: &str, is_me: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        let rate = if self.bitrate_kbps == 0 { String::new() } else { format!(" at {} kbit/s", self.bitrate_kbps) };
+        if self.relay_overloaded {
+            out.push("The voice server cannot keep up, so the call may stutter or drop out for everyone.".to_owned());
+        }
+        if self.computer_behind {
+            out.push("Your computer cannot keep up with the call: it is too slow to decode and play the sound on time. A lower bitrate or closing other programs may help.".to_owned());
+        }
+        if self.down_loss >= LOSS_WARNING_PERMILLE {
+            out.push(format!("Your connection is losing {}% of what the call sends you: not enough download bandwidth for the call{rate}, or a poor connection.", self.down_loss / 10));
+        }
+        if let Some((_, loss)) = self.up_loss.iter().find(|(a, loss)| a == account && *loss >= LOSS_WARNING_PERMILLE) {
+            out.push(if is_me {
+                format!("Your connection is losing {}% of what you send: not enough upload bandwidth for the call{rate}, or a poor connection. Others hear you break up.", loss / 10)
+            } else {
+                format!("Their connection is losing {}% of what they send: not enough upload bandwidth for the call{rate}, or a poor connection. They break up when you hear them.", loss / 10)
+            });
+        }
+        out
+    }
 }
 
 /// How an account's passkey is reached, when signing in on a new computer.
@@ -1657,6 +1710,19 @@ mod tests {
         assert!(spy.summary().starts_with("WARNING: 3 people hold the keys on 4 devices") && spy.summary().contains("mallory should not"), "{}", spy.summary());
         let ghost = KeyedSnap { unverified_devices: 1, ..ok };
         assert!(ghost.alarming() && ghost.summary().contains("1 device could not be matched"));
+    }
+
+    #[test]
+    fn warnings_say_why_for_each_person() {
+        let q = CallQuality { relay_overloaded: false, computer_behind: false, down_loss: 20, up_loss: vec![("ann".into(), 120), ("me".into(), 49)], bitrate_kbps: 96 };
+        assert!(q.reasons("ann", false).iter().any(|r| r.starts_with("Their connection is losing 12%") && r.contains("96 kbit/s")));
+        assert!(q.reasons("bob", false).is_empty(), "20 in a thousand down and nothing from bob: all well");
+        assert!(q.reasons("me", true).is_empty(), "49 in a thousand is under the line");
+        let bad = CallQuality { relay_overloaded: true, computer_behind: true, down_loss: 80, up_loss: vec![("me".into(), 500)], bitrate_kbps: 0 };
+        let all = bad.reasons("me", true);
+        assert_eq!(all.len(), 4);
+        assert!(all[0].contains("voice server") && all[1].contains("Your computer") && all[2].contains("8%") && all[3].starts_with("Your connection is losing 50% of what you send"));
+        assert!(!all[2].contains("kbit/s"), "no bitrate known, none said");
     }
 
     #[test]

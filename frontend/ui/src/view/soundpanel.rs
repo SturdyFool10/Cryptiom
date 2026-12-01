@@ -34,6 +34,17 @@ fn direction_words(azimuth: i16) -> &'static str {
     }
 }
 
+/// The card that sets a voice channel's bitrate, open where its menu was.
+pub(super) struct ChannelCard {
+    pub(super) guild: String,
+    pub(super) channel: String,
+    pub(super) at: Vec2,
+    /// The bitrate being chosen (0 is the default); nothing is sent until it is applied.
+    pub(super) draft: u32,
+    /// Lossless voice (FLAC for Musicians) is allowed in the channel.
+    pub(super) lossless: bool,
+}
+
 /// The card of one person in a call, open where their menu was.
 pub(super) struct VoiceCard {
     pub(super) account: String,
@@ -298,32 +309,85 @@ impl ClientView {
             self.sound_changed();
         }
         let format = self.audio.voice_format;
+        if format.is_lossless() {
+            ui.text("Lossless has no bitrate: every sample is sent as it is, about 0.3 to 1.5 megabits a second for each person sending. It is used in the voice channels whose managers have allowed it (their right-click menu, Voice quality); in any other you send Opus for music at that channel's bitrate. Everyone can hear it whatever format they send in.", &text(t, 13, true));
+            return;
+        }
         let spec = format.spec();
-        let kbps = self.audio.voice_bitrate();
-        let asked = self.slider_setting(ui, t, "sound.kbps", "Bitrate", Some("Kilobits per second for the whole stream. More is clearer and uses more data; past the Good band there is little to hear."), (f64::from(spec.min), f64::from(spec.max)), 1.0, f64::from(kbps), &|v| format!("{} kbit/s", v as u32));
-        let asked = asked.round() as u32;
-        if asked != kbps {
-            self.audio.voice_kbps = asked;
-            self.sound_changed();
-        }
-        let kbps = self.audio.voice_bitrate();
-        let tier = format.tier(kbps);
-        ui.text(&format!("{}: {kbps} kbit/s, about {:.0} MB of data an hour while you are talking.", tier.label(), megabytes_per_hour(kbps)), &text(t, 14, false));
-        {
-            let _row = ui.element(&ElementDesc::new().id("sound.presets".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
-            for (name, tier) in [("Low", Tier::Low), ("Medium", Tier::Medium), ("Good", Tier::Good)] {
-                let preset = format.preset(tier);
-                if button(ui, t, &format!("sound.preset.{name}"), &format!("{name} ({preset} kbit/s)"), format.tier(kbps) == tier) {
-                    self.audio.voice_kbps = preset;
-                    self.sound_changed();
-                }
-            }
-        }
-        ui.text("What each band sounds like in this format:", &text(t, 13, true));
+        ui.text("The bitrate is not yours to choose: each voice channel has its own, which everyone in its call sends at. Someone who manages the channel sets it from the channel's right-click menu, Voice quality.", &text(t, 13, true));
+        ui.text("What a bitrate is worth in this format:", &text(t, 13, true));
         for (name, band, words) in [("Low", spec.low, spec.words[0]), ("Medium", spec.medium, spec.words[1]), ("Good", spec.good, spec.words[2])] {
             ui.text(&format!("{name}, {} to {} kbit/s: {words}", band.0, band.1), &text(t, 13, true));
         }
         ui.text("A stereo microphone wants more than a mono one for the same clarity, about half as much again.", &text(t, 13, true));
+    }
+
+    /// The card that sets a voice channel's bitrate: a slider with what each bitrate is worth in your format, and Apply, which sends it to the channel (it
+    /// changes the call for everyone in it).
+    pub(super) fn channel_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        let Some(card) = &self.channel_card else { return };
+        let (guild, channel, at, draft, lossless) = (card.guild.clone(), card.channel.clone(), card.at, card.draft, card.lossless);
+        if ui.clicked_outside("channelcard") && !ui.hovered("channelcard") && !ui.is_new("channelcard") {
+            self.channel_card = None;
+            return;
+        }
+        let name = self.snapshot.guild(&guild).and_then(|g| g.layout.iter().find(|l| l.id == channel)).map(|l| l.name.clone()).unwrap_or_default();
+        // The bands are for the format you send in; lossless has no bitrate, so Opus for music, which is what it falls back to, stands in.
+        let format = if self.audio.voice_format.is_lossless() { VoiceFormat::OpusMusic } else { self.audio.voice_format };
+        let spec = format.spec();
+        let width = 360.0;
+        {
+            let mut anchor = root_float(at, UiLayer::Popover.z(99));
+            anchor.capture_pointer = false;
+            let _point = ui.element(&ElementDesc::new().id("channelcard.anchor".into()).width(Sizing::Fixed(1.0)).height(Sizing::Fixed(1.0)).floating(Some(anchor)));
+        }
+        let size = Vec2::new(width, ui.element_bounds("channelcard").map_or(320.0, |(_, size)| size.y));
+        let floating = ui.place_popover("channelcard.anchor", size, PopoverOptions { side: PopoverSide::Right, gap: 14.0, ..PopoverOptions::default() }).floating(UiLayer::Popover.z(100));
+        let _card = ui.element(&ElementDesc::new().id("channelcard".into()).width(Sizing::Fixed(width)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(14)).child_gap(10).background(c(t.raised)).corner_radius(CornerRadius::all(10.0)).border(Border::all(c(t.divider), 1)).floating(Some(floating)));
+        ui.text(&format!("Voice quality of {name}"), &text(t, 18, false));
+        ui.text("Everyone in the call sends at this bitrate. The bands are for the format you send in (Settings, Sound); everyone can use their own format.", &text(t, 12, true));
+        let shown = if draft == 0 { spec.default } else { draft.clamp(spec.min, spec.max) };
+        let asked = self.slider_setting(ui, t, "channelcard.kbps", "Bitrate", None, (f64::from(spec.min), f64::from(spec.max)), 1.0, f64::from(shown), &|v| format!("{} kbit/s", v as u32));
+        let asked = asked.round() as u32;
+        let mut now = draft;
+        if asked != shown {
+            now = asked;
+        }
+        let kbps = if now == 0 { spec.default } else { now.clamp(spec.min, spec.max) };
+        ui.text(&format!("{}: {kbps} kbit/s, about {:.0} MB of data an hour for each person talking.", format.tier(kbps).label(), megabytes_per_hour(kbps)), &text(t, 14, false));
+        {
+            let _row = ui.element(&ElementDesc::new().id("channelcard.presets".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
+            for (label, tier) in [("Low", Tier::Low), ("Medium", Tier::Medium), ("Good", Tier::Good)] {
+                let preset = format.preset(tier);
+                if button(ui, t, &format!("channelcard.preset.{label}"), &format!("{label} ({preset})"), format.tier(kbps) == tier) {
+                    now = preset;
+                }
+            }
+        }
+        for (label, band, words) in [("Low", spec.low, spec.words[0]), ("Medium", spec.medium, spec.words[1]), ("Good", spec.good, spec.words[2])] {
+            ui.text(&format!("{label}, {} to {} kbit/s: {words}", band.0, band.1), &text(t, 12, true));
+        }
+        let mut allowed = lossless;
+        if self.option_row(ui, t, "channelcard.lossless", ("Allow FLAC for Musicians", Some("Lossless voice: nothing is thrown away, with about 5 ms of delay, for musicians playing together. It uses five to fifteen times the data of a voice call for each person sending and each listening, whatever the bitrate above, so it is off unless a channel is for music. Where it is not allowed, people who chose it send Opus for music at the bitrate above.")), lossless, OptionKind::Checkbox) {
+            allowed = !lossless;
+        }
+        let (apply, default, cancel) = {
+            let _row = ui.element(&ElementDesc::new().id("channelcard.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
+            (button(ui, t, "channelcard.apply", "Apply", true), button(ui, t, "channelcard.default", "Use the default", false), button(ui, t, "channelcard.cancel", "Cancel", false))
+        };
+        if default {
+            now = 0;
+        }
+        if let Some(card) = self.channel_card.as_mut() {
+            card.draft = now;
+            card.lossless = allowed;
+        }
+        if apply {
+            self.cmd(Command::SetVoiceBitrate { guild, channel, kbps: now, lossless: allowed });
+            self.channel_card = None;
+        } else if cancel {
+            self.channel_card = None;
+        }
     }
 
     /// The volume and output set for people, with a way to take each back to the default.

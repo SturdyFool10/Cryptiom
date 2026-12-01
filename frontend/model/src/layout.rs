@@ -125,7 +125,7 @@ mod tests {
     use super::*;
 
     fn item(id: &str, kind: LayoutKind, parent: Option<&str>, position: u32) -> LayoutSnap {
-        LayoutSnap { id: id.into(), name: id.into(), kind, parent: parent.map(str::to_owned), position, can_manage: true }
+        LayoutSnap { id: id.into(), name: id.into(), kind, parent: parent.map(str::to_owned), position, can_manage: true, bitrate_kbps: 0, lossless: false }
     }
 
     /// "general use" (welcome, chat, lounge voice) above "important" (rules, news), and a loose channel at the top.

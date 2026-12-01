@@ -17,7 +17,7 @@ if ss -ltn 2>/dev/null | grep -qE '127\.0\.0\.1:(7442|7443|7444)\b'; then
   exit 1
 fi
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-[ -e "$W/all-in-one.toml" ] || sed "s|data_dir = \"./dev-data\"|data_dir = \"$W/data\"|" "$HERE/docs/examples/dev.toml" > "$W/all-in-one.toml"
+[ -e "$W/all-in-one.toml" ] || sed "s|data_dir = \"./dev-data\"|data_dir = \"$W/data\"|" "$HERE/deploy/examples/dev.toml" > "$W/all-in-one.toml"
 CRYPTIOM_CONFIG="$W/all-in-one.toml"; export CRYPTIOM_CONFIG
 "$BIN" "$W/all-in-one.toml" 2>&1 | tee "$W/log" &
 SERVER=$!

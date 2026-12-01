@@ -46,6 +46,8 @@ enum Kind {
     KeepAlive = 2,
     Bye = 3,
     HelloOk = 4,
+    /// Relay to client, every couple of seconds: how the relay is doing and who is losing packets on the way up.
+    Report = 5,
 }
 
 impl Kind {
@@ -56,6 +58,7 @@ impl Kind {
             2 => Self::KeepAlive,
             3 => Self::Bye,
             4 => Self::HelloOk,
+            5 => Self::Report,
             _ => return None,
         })
     }
@@ -282,6 +285,46 @@ struct Session {
     until: UtcMicros,
     tokens: f64,
     refilled: UtcMicros,
+    /// The highest counter heard from this participant, and how many datagrams of theirs arrived and how many were missed since the last report: the loss on
+    /// their way up to the relay.
+    up_last: u64,
+    up_received: u32,
+    up_lost: u32,
+}
+
+/// The most participants a report names (only the ones losing packets are named).
+const MAX_REPORT_ENTRIES: usize = 150;
+
+/// What the relay tells everyone in a call every couple of seconds: whether it can keep up, and who is losing packets on the way up to it. A client works out its own
+/// losses on the way down from the counters of what it receives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// The relay is too busy to forward everything on time.
+    pub overloaded: bool,
+    /// How busy the relay is, in thousandths of its time.
+    pub load_permille: u16,
+    /// Participants that lost packets on the way up to the relay since the last report, with the share lost in thousandths.
+    pub losses: Vec<(u32, u16)>,
+}
+
+impl Report {
+    fn encode(&self) -> Vec<u8> {
+        let mut out = vec![u8::from(self.overloaded)];
+        out.extend_from_slice(&self.load_permille.to_be_bytes());
+        let n = self.losses.len().min(MAX_REPORT_ENTRIES);
+        out.push(n as u8);
+        for (participant, permille) in self.losses.iter().take(n) {
+            out.extend_from_slice(&participant.to_be_bytes());
+            out.extend_from_slice(&permille.to_be_bytes());
+        }
+        out
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let (overloaded, load, n) = (*bytes.first()? != 0, u16::from_be_bytes([*bytes.get(1)?, *bytes.get(2)?]), usize::from(*bytes.get(3)?));
+        let losses = bytes.get(4..)?.chunks_exact(6).take(n).map(|c| Some((u32::from_be_bytes([*c.first()?, *c.get(1)?, *c.get(2)?, *c.get(3)?]), u16::from_be_bytes([*c.get(4)?, *c.get(5)?])))).collect::<Option<Vec<_>>>()?;
+        (losses.len() == n).then_some(Self { overloaded, load_permille: load, losses })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -352,6 +395,31 @@ impl Relay {
         self.used.retain(|_, deadline| *deadline > now.as_unix_micros());
     }
 
+    /// The report every session gets about its call: send these about every two seconds. `load_permille` is how busy the process serving this relay has been
+    /// since the last report (in thousandths of its time), and `overloaded` that it is too busy to keep up. Counting starts afresh after each.
+    pub fn reports(&mut self, load_permille: u16, overloaded: bool) -> Vec<Outgoing> {
+        let rooms: Vec<Room> = self.rooms.keys().copied().collect();
+        let mut out = Vec::new();
+        for room in rooms {
+            let members = self.rooms.get(&room).cloned().unwrap_or_default();
+            let mut losses = Vec::new();
+            for p in &members {
+                let Some(s) = self.sessions.get_mut(&(room, *p)) else { continue };
+                let total = u64::from(s.up_received) + u64::from(s.up_lost);
+                if s.up_lost > 0 && total > 0 {
+                    losses.push((*p, u16::try_from(u64::from(s.up_lost) * 1000 / total).unwrap_or(1000)));
+                }
+                s.up_received = 0;
+                s.up_lost = 0;
+            }
+            let payload = Report { overloaded, load_permille, losses }.encode();
+            for p in members {
+                out.extend(self.reply_with(&(room, p), Kind::Report, &payload));
+            }
+        }
+        out
+    }
+
     /// Handles one datagram from `from`. Anything invalid is dropped silently (no replies to strangers,
     /// so the relay cannot be used to reflect or amplify traffic).
     pub fn handle(&mut self, now: UtcMicros, from: SocketAddr, data: &[u8]) -> Vec<Outgoing> {
@@ -392,7 +460,7 @@ impl Relay {
         }
         self.remove(&key);
         self.used.insert(t.ticket_id, t.join_by.as_unix_micros());
-        self.sessions.insert(key, Session { addr: from, keys: Keys::new(&t.session_key), replay: ReplayWindow::default(), down_counter: 0, last_seen: now, ticket_id: t.ticket_id, send: t.send, recv: t.recv, until: t.session_until, tokens: f64::from(self.cfg.burst), refilled: now });
+        self.sessions.insert(key, Session { addr: from, keys: Keys::new(&t.session_key), replay: ReplayWindow::default(), down_counter: 0, last_seen: now, ticket_id: t.ticket_id, send: t.send, recv: t.recv, until: t.session_until, tokens: f64::from(self.cfg.burst), refilled: now, up_last: 0, up_received: 0, up_lost: 0 });
         self.by_addr.insert(from, key);
         self.rooms.entry(t.room).or_default().push(t.participant);
         self.reply(&key, Kind::HelloOk).into_iter().collect()
@@ -400,13 +468,18 @@ impl Relay {
 
     /// A relay-originated datagram to a participant (no payload).
     fn reply(&mut self, key: &(Room, u32), kind: Kind) -> Option<Outgoing> {
+        self.reply_with(key, kind, b"")
+    }
+
+    /// A relay-originated datagram to a participant, carrying `payload`.
+    fn reply_with(&mut self, key: &(Room, u32), kind: Kind, payload: &[u8]) -> Option<Outgoing> {
         let s = self.sessions.get_mut(key)?;
         let Some(counter) = next_counter(&mut s.down_counter) else {
             self.stats.dropped_exhausted += 1;
             return None;
         };
         let h = header(kind, key.1, counter);
-        let Ok(ct) = aead::seal(&s.keys.down, &nonce(1, counter), &h, b"") else {
+        let Ok(ct) = aead::seal(&s.keys.down, &nonce(1, counter), &h, payload) else {
             self.stats.dropped_auth += 1;
             return None;
         };
@@ -453,6 +526,17 @@ impl Relay {
         };
         s.replay.record(counter);
         s.last_seen = now;
+        // Counting what is missing from the participant's counters: that is their loss on the way up.
+        if counter > s.up_last {
+            if s.up_last > 0 {
+                s.up_lost = s.up_lost.saturating_add(u32::try_from(counter - s.up_last - 1).unwrap_or(u32::MAX).min(1000));
+            }
+            s.up_last = counter;
+        } else {
+            // Late, not lost.
+            s.up_lost = s.up_lost.saturating_sub(1);
+        }
+        s.up_received = s.up_received.saturating_add(1);
         // Token bucket.
         let dt = now.since(s.refilled).max(0) as f64 / 1e6;
         s.tokens = (s.tokens + dt * f64::from(cfg.rate_per_sec)).min(f64::from(cfg.burst));
@@ -501,6 +585,8 @@ pub enum Inbound {
     HelloOk,
     /// An SFrame packet from another participant.
     Media { from: u32, payload: Vec<u8> },
+    /// How the relay is doing (see [`Report`]).
+    Report(Report),
 }
 
 /// The client's half of the hop: builds datagrams and opens the relay's.
@@ -510,12 +596,16 @@ pub struct MediaClient {
     up_counter: u64,
     replay: ReplayWindow,
     ticket: Vec<u8>,
+    /// The highest counter heard from the relay, and how many datagrams arrived and how many were missed since last asked: the loss on the way down.
+    down_last: u64,
+    down_received: u32,
+    down_lost: u32,
 }
 
 impl MediaClient {
     /// `ticket` is the sealed ticket from the guild server, `session` its session key.
     pub fn new(participant: u32, session: &[u8; 32], ticket: Vec<u8>) -> Self {
-        Self { participant, keys: Keys::new(session), up_counter: 0, replay: ReplayWindow::default(), ticket }
+        Self { participant, keys: Keys::new(session), up_counter: 0, replay: ReplayWindow::default(), ticket, down_last: 0, down_received: 0, down_lost: 0 }
     }
 
     pub fn hello(&self) -> Vec<u8> {
@@ -548,6 +638,11 @@ impl MediaClient {
         self.seal(Kind::Bye, b"").unwrap_or_default()
     }
 
+    /// What arrived and what went missing on the way down since the last call, as (received, lost); starts counting again.
+    pub fn take_down_loss(&mut self) -> (u32, u32) {
+        (std::mem::take(&mut self.down_received), std::mem::take(&mut self.down_lost))
+    }
+
     pub fn open(&mut self, data: &[u8]) -> Result<Inbound, RelayError> {
         let Packet { kind, participant: from, counter, header, body } = Packet::parse(data).ok_or(RelayError::Malformed)?;
         if !self.replay.check(counter) {
@@ -555,9 +650,19 @@ impl MediaClient {
         }
         let plain = aead::open(&self.keys.down, &nonce(1, counter), header, body).map_err(|_| RelayError::Auth)?;
         self.replay.record(counter);
+        if counter > self.down_last {
+            if self.down_last > 0 {
+                self.down_lost = self.down_lost.saturating_add(u32::try_from(counter - self.down_last - 1).unwrap_or(u32::MAX).min(1000));
+            }
+            self.down_last = counter;
+        } else {
+            self.down_lost = self.down_lost.saturating_sub(1);
+        }
+        self.down_received = self.down_received.saturating_add(1);
         match kind {
             Kind::HelloOk => Ok(Inbound::HelloOk),
             Kind::Media => Ok(Inbound::Media { from, payload: plain }),
+            Kind::Report => Report::decode(&plain).map(Inbound::Report).ok_or(RelayError::Malformed),
             _ => Err(RelayError::Malformed),
         }
     }
@@ -621,6 +726,37 @@ mod tests {
         }
         // The relay re-encrypts per receiver: the two forwarded datagrams differ.
         assert_ne!(out[0].bytes, out[1].bytes);
+    }
+
+    #[test]
+    fn reports_say_who_loses_packets_on_the_way_up_and_clients_count_what_went_missing_on_the_way_down() {
+        let mut w = world();
+        let (a, b) = (addr(1), addr(2));
+        let mut ca = w.join(1, a, 100);
+        let mut cb = w.join(2, b, 100);
+        // Alice sends four datagrams and the relay hears the first and the last: two went missing on the way up.
+        let sent: Vec<Vec<u8>> = (0..4).map(|_| ca.media(b"x").unwrap()).collect();
+        w.relay.handle(t(101), a, &sent[0]);
+        w.relay.handle(t(101), a, &sent[3]);
+        let reports = w.relay.reports(120, true);
+        assert_eq!(reports.len(), 2, "every session in the room gets one");
+        let to_bob = reports.iter().find(|o| o.to == b).unwrap();
+        assert_eq!(cb.open(&to_bob.bytes).unwrap(), Inbound::Report(Report { overloaded: true, load_permille: 120, losses: vec![(1, 500)] }));
+        // Bob was sent the hello reply, two forwarded frames he did not open here, and the report: two went missing on the way down.
+        assert_eq!(cb.take_down_loss(), (2, 2));
+        assert_eq!(cb.take_down_loss(), (0, 0), "counting starts afresh");
+        // The next report has nothing to name.
+        let again = w.relay.reports(0, false);
+        let to_bob = again.iter().find(|o| o.to == b).unwrap();
+        assert_eq!(cb.open(&to_bob.bytes).unwrap(), Inbound::Report(Report::default()));
+    }
+
+    #[test]
+    fn reports_round_trip() {
+        let r = Report { overloaded: true, load_permille: 910, losses: vec![(3, 250), (9, 1000)] };
+        assert_eq!(Report::decode(&r.encode()), Some(r));
+        assert_eq!(Report::decode(&[0, 0, 0, 2, 0, 0, 0, 1, 0, 5]), None, "fewer entries than it says");
+        assert_eq!(Report::decode(&[]), None);
     }
 
     #[test]

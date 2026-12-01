@@ -27,7 +27,7 @@ fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder>
     let layout = if channels >= 2 { Channels::Stereo } else { Channels::Mono };
     let application = match format {
         VoiceFormat::OpusVoice => Application::Voip,
-        VoiceFormat::OpusMusic => Application::Audio,
+        VoiceFormat::OpusMusic | VoiceFormat::FlacMusicians => Application::Audio,
         VoiceFormat::OpusLowDelay => Application::LowDelay,
     };
     let mut encoder = Encoder::new(SAMPLE_RATE, layout, application).map_err(media)?;
@@ -39,6 +39,58 @@ fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder>
         encoder.set_packet_loss_perc(10).map_err(media)?;
     }
     Ok(encoder)
+}
+
+/// What kind of audio a frame carries: the first byte of what is encrypted (so the relay cannot see it, and anyone can decode whatever anyone sends).
+const TAG_OPUS: u8 = 1;
+const TAG_FLAC: u8 = 2;
+/// A lossless frame is a quarter of a 20 ms frame (5 ms, 240 samples a channel): small enough that even noise, which does not compress, fits one network packet
+/// (240 samples of stereo is 960 bytes), and the least delay.
+const FLAC_CHUNK: usize = FRAME_SAMPLES / 4;
+/// The most a lossless piece may be on the wire; bigger is refused rather than split.
+const MAX_FLAC_BYTES: usize = 1100;
+
+/// One 5 ms piece of `channels` interleaved 16-bit samples as a standalone FLAC stream (the stream header is 42 bytes; each piece can be decoded alone).
+fn flac_encode(pcm: &[i16], channels: u8) -> Result<Vec<u8>> {
+    use flacenc::component::BitRepr;
+    use flacenc::error::Verify;
+    let samples: Vec<i32> = pcm.iter().map(|s| i32::from(*s)).collect();
+    let mut config = flacenc::config::Encoder::default();
+    config.block_size = FLAC_CHUNK;
+    config.multithread = false;
+    // A short predictor is nearly as good on 5 ms of sound and far quicker, which matters when this runs two hundred times a second.
+    config.subframe_coding.qlpc.lpc_order = 8;
+    let config = config.into_verified().map_err(|_| media("the lossless settings are not valid"))?;
+    let source = flacenc::source::MemSource::from_samples(&samples, usize::from(channels), 16, SAMPLE_RATE as usize);
+    let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size).map_err(|e| media(format!("lossless encoding failed: {e:?}")))?;
+    let mut sink = flacenc::bitsink::ByteSink::new();
+    stream.write(&mut sink).map_err(|e| media(format!("lossless encoding failed: {e:?}")))?;
+    Ok(sink.as_slice().to_vec())
+}
+
+/// A piece made by [`flac_encode`] as interleaved stereo (a mono piece on both sides). `None` for anything that is not what this sends: other settings, or too
+/// much sound for one frame.
+fn flac_decode(bytes: &[u8]) -> Option<Vec<i16>> {
+    if bytes.len() > MAX_FLAC_BYTES {
+        return None;
+    }
+    let mut reader = claxon::FlacReader::new(bytes).ok()?;
+    let info = reader.streaminfo();
+    if info.sample_rate != SAMPLE_RATE || info.bits_per_sample != 16 || !(1..=2).contains(&info.channels) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(FLAC_CHUNK * 2);
+    let mut samples = reader.samples();
+    while let Some(first) = samples.next() {
+        let left = first.ok()?;
+        let right = if info.channels == 2 { samples.next()?.ok()? } else { left };
+        out.push(left.clamp(-32768, 32767) as i16);
+        out.push(right.clamp(-32768, 32767) as i16);
+        if out.len() > FRAME_SAMPLES * 2 {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 fn media(e: impl std::fmt::Display) -> ClientError {
@@ -60,7 +112,30 @@ pub struct Incoming {
     pub pcm: Vec<i16>,
 }
 
+/// How the connections of the call are doing, as far as this computer can tell. The relay reports itself and who loses packets on the way up to it; what is
+/// lost on the way down to this computer is counted here from the relay's datagram numbers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkQuality {
+    pub relay_overloaded: bool,
+    /// How busy the relay is, in thousandths.
+    pub relay_load_permille: u16,
+    /// The share of the relay's datagrams that did not arrive here, in thousandths, over the last few seconds.
+    pub down_loss_permille: u16,
+    /// By slot: the share of each participant's datagrams that did not reach the relay (only those losing any). This device's own slot is in it.
+    pub up_loss: HashMap<u32, u16>,
+}
+
+/// How long a relay report is believed (it comes every two seconds; a silent relay is not "all well" for long).
+const REPORT_VALID: Duration = Duration::from_secs(7);
+/// How long the loss on the way down is counted over before it is read.
+const DOWN_WINDOW: Duration = Duration::from_secs(3);
+/// Fewer datagrams than this in a window say nothing about loss.
+const DOWN_MIN_SAMPLES: u32 = 20;
+
 pub struct MediaPipe {
+    link: LinkQuality,
+    reported_at: Option<Instant>,
+    down_window: (u32, u32, Instant),
     socket: UdpSocket,
     relay: SocketAddr,
     hop: MediaClient,
@@ -100,7 +175,7 @@ impl MediaPipe {
         socket.set_nonblocking(true).map_err(media)?;
         let codec = (VoiceFormat::default(), VoiceFormat::default().spec().default);
         let encoder = make_encoder(1, codec.0, codec.1)?;
-        Ok(Self { socket, relay, hop, encoder, encoder_channels: 1, codec, decoders: HashMap::new(), sender: SframeSender::new(base_key, epoch, leaf).map_err(media)?, receiver: SframeReceiver::default(), last_keepalive: Instant::now(), slot })
+        Ok(Self { link: LinkQuality::default(), reported_at: None, down_window: (0, 0, Instant::now()), socket, relay, hop, encoder, encoder_channels: 1, codec, decoders: HashMap::new(), sender: SframeSender::new(base_key, epoch, leaf).map_err(media)?, receiver: SframeReceiver::default(), last_keepalive: Instant::now(), slot })
     }
 
     pub fn slot(&self) -> u32 {
@@ -136,18 +211,33 @@ impl MediaPipe {
     /// Changes how the voice is encoded: the format and the bitrate in kilobits per second. Takes effect with the next frame; nobody else needs to be told.
     pub fn set_codec(&mut self, format: VoiceFormat, kbps: u32) -> Result<()> {
         if self.codec != (format, kbps) {
-            self.encoder = make_encoder(self.encoder_channels, format, kbps)?;
+            // Lossless has no Opus encoder to make; the next Opus frame makes one.
+            if !format.is_lossless() {
+                self.encoder = make_encoder(self.encoder_channels, format, kbps)?;
+            }
             self.codec = (format, kbps);
         }
         Ok(())
     }
 
-    /// Encrypts and sends one 20 ms frame of PCM: `channels` (1 or 2) interleaved. The encoder follows the channel count; the packet says which it is, so every
-    /// receiver knows without being told.
+    /// Encrypts and sends one frame of PCM (5 or 20 ms of it): `channels` (1 or 2) interleaved. In Opus the encoder follows the channel count and the packet
+    /// says which it is; in lossless the frame goes as pieces of 5 ms. What kind of audio it is, is the first byte of what is encrypted.
     pub fn send_pcm(&mut self, pcm: &[i16], channels: u8) -> Result<()> {
         let channels = channels.clamp(1, 2);
-        if pcm.len() != FRAME_SAMPLES * usize::from(channels) {
-            return Err(media("a frame is exactly 20 ms"));
+        // A frame is 20 ms or 5 ms of each channel (the formats' own sizes), and 10 or 2.5 ms are allowed too.
+        let per_channel = pcm.len() / usize::from(channels);
+        if pcm.len() % usize::from(channels) != 0 || !matches!(per_channel, 120 | 240 | 480 | 960) {
+            return Err(media("a frame is 2.5, 5, 10 or 20 ms"));
+        }
+        if self.codec.0.is_lossless() {
+            for piece in pcm.chunks(FLAC_CHUNK * usize::from(channels)) {
+                let body = flac_encode(piece, channels)?;
+                if body.len() > MAX_FLAC_BYTES {
+                    return Err(media("a lossless piece did not fit one packet"));
+                }
+                self.send_payload(TAG_FLAC, &body)?;
+            }
+            return Ok(());
         }
         if channels != self.encoder_channels {
             self.encoder = make_encoder(channels, self.codec.0, self.codec.1)?;
@@ -156,12 +246,35 @@ impl MediaPipe {
         // 384 kbit/s for 20 ms is under a thousand bytes; the rest of the buffer is room for a peak.
         let mut packet = [0u8; 1200];
         let n = self.encoder.encode(pcm, &mut packet).map_err(media)?;
-        let frame = self.sender.encrypt(&self.slot.to_be_bytes(), packet.get(..n).unwrap_or_default()).map_err(media)?;
+        self.send_payload(TAG_OPUS, packet.get(..n).unwrap_or_default())
+    }
+
+    /// Tags, encrypts and sends one frame of audio.
+    fn send_payload(&mut self, tag: u8, body: &[u8]) -> Result<()> {
+        let tagged = [&[tag][..], body].concat();
+        let frame = self.sender.encrypt(&self.slot.to_be_bytes(), &tagged).map_err(media)?;
         let datagram = self.hop.media(&frame).map_err(media)?;
         // UDP: a lost frame is a lost frame.
         let _ = self.socket.send(&datagram);
         self.last_keepalive = Instant::now();
         Ok(())
+    }
+
+    /// How the connections are doing now: the relay's last report (until it is stale) and the loss on the way down over the last few seconds.
+    pub fn link(&mut self) -> LinkQuality {
+        let (received, lost) = self.hop.take_down_loss();
+        self.down_window.0 = self.down_window.0.saturating_add(received);
+        self.down_window.1 = self.down_window.1.saturating_add(lost);
+        if self.down_window.2.elapsed() >= DOWN_WINDOW {
+            let total = self.down_window.0 + self.down_window.1;
+            self.link.down_loss_permille = if total >= DOWN_MIN_SAMPLES { u16::try_from(u64::from(self.down_window.1) * 1000 / u64::from(total)).unwrap_or(1000) } else { 0 };
+            self.down_window = (0, 0, Instant::now());
+        }
+        if self.reported_at.is_none_or(|at| at.elapsed() > REPORT_VALID) {
+            self.link.relay_overloaded = false;
+            self.link.up_loss.clear();
+        }
+        self.link.clone()
     }
 
     /// Keeps the relay session alive while nothing is being sent (muted or silent).
@@ -181,21 +294,43 @@ impl MediaPipe {
         let mut out = Vec::new();
         let mut buf = [0u8; MAX_PACKET + 64];
         while let Ok(n) = self.socket.recv(&mut buf) {
-            let Ok(Inbound::Media { from, payload }) = self.hop.open(buf.get(..n).unwrap_or_default()) else { continue };
+            let (from, payload) = match self.hop.open(buf.get(..n).unwrap_or_default()) {
+                Ok(Inbound::Media { from, payload }) => (from, payload),
+                Ok(Inbound::Report(report)) => {
+                    self.link.relay_overloaded = report.overloaded;
+                    self.link.relay_load_permille = report.load_permille;
+                    self.link.up_loss = report.losses.into_iter().collect();
+                    self.reported_at = Some(Instant::now());
+                    continue;
+                }
+                _ => continue,
+            };
             // A frame that does not authenticate (wrong key, replay, damage) is dropped silently.
             let Ok((_, _, opus_packet)) = self.receiver.decrypt(base_key_for, &from.to_be_bytes(), &payload) else { continue };
-            let dec = match self.decoders.entry(from) {
-                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::hash_map::Entry::Vacant(e) => match Decoder::new(SAMPLE_RATE, Channels::Stereo) {
-                    Ok(d) => e.insert(d),
-                    Err(_) => continue,
-                },
-            };
-            // Stereo whatever was sent: a mono packet is the same on both sides.
-            let mut pcm = vec![0i16; FRAME_SAMPLES * 2];
-            if let Ok(samples) = dec.decode(&opus_packet, &mut pcm, false) {
-                pcm.truncate(samples * 2);
-                out.push(Incoming { slot: from, pcm });
+            let Some((tag, body)) = opus_packet.split_first() else { continue };
+            match *tag {
+                TAG_FLAC => {
+                    if let Some(pcm) = flac_decode(body) {
+                        out.push(Incoming { slot: from, pcm });
+                    }
+                }
+                TAG_OPUS => {
+                    let dec = match self.decoders.entry(from) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => match Decoder::new(SAMPLE_RATE, Channels::Stereo) {
+                            Ok(d) => e.insert(d),
+                            Err(_) => continue,
+                        },
+                    };
+                    // Stereo whatever was sent: a mono packet is the same on both sides.
+                    let mut pcm = vec![0i16; FRAME_SAMPLES * 2];
+                    if let Ok(samples) = dec.decode(body, &mut pcm, false) {
+                        pcm.truncate(samples * 2);
+                        out.push(Incoming { slot: from, pcm });
+                    }
+                }
+                // Something this version does not know: skipped, not an error.
+                _ => {}
             }
         }
         out
@@ -326,6 +461,49 @@ mod tests {
         let (l, r): (Vec<i16>, Vec<i16>) = heard.chunks(2).skip(960).filter_map(|c| Some((c.first().copied()?, c.get(1).copied()?))).unzip();
         assert!(level(&l) > 0.1, "the left side carries the voice: {}", level(&l));
         assert!(level(&r) < level(&l) / 4.0, "the right side is nearly silent: {} against {}", level(&r), level(&l));
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn lossless_pieces_come_back_exactly_in_both_channel_layouts_and_noise_still_fits_a_packet() {
+        let tone: Vec<i16> = sine(440.0, 0).into_iter().take(FLAC_CHUNK).collect();
+        let stereo: Vec<i16> = tone.iter().flat_map(|l| [*l, l.wrapping_neg()]).collect();
+        let sent = flac_encode(&stereo, 2).unwrap();
+        assert_eq!(flac_decode(&sent).unwrap(), stereo, "every sample, exactly");
+        let mono = flac_encode(&tone, 1).unwrap();
+        let back = flac_decode(&mono).unwrap();
+        assert_eq!(back.len(), tone.len() * 2);
+        assert!(back.chunks(2).zip(&tone).all(|(pair, s)| pair[0] == *s && pair[1] == *s), "a mono piece is the same on both sides");
+        // Noise does not compress: the worst case is still one packet.
+        let mut x = 12345u32;
+        let noise: Vec<i16> = (0..FLAC_CHUNK * 2).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (x >> 16) as i16 }).collect();
+        let worst = flac_encode(&noise, 2).unwrap();
+        assert!(worst.len() <= MAX_FLAC_BYTES, "{} bytes", worst.len());
+        assert_eq!(flac_decode(&worst).unwrap(), noise);
+        assert!(flac_decode(b"not flac").is_none());
+        assert!(flac_decode(&[]).is_none());
+    }
+
+    #[test]
+    fn a_lossless_voice_crosses_the_relay_in_four_pieces_a_frame() {
+        let guild = SigningKey::generate().unwrap();
+        let (addr, relay_pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let mk = |slot: u32| MediaTicket::new(([7; 16], [8; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+        let (ta, tb) = (mk(1), mk(2));
+        let base = |leaf: u32| [leaf as u8 + 30; 32];
+        let epoch = 3u64;
+        let keys = move |k: u64| (key_id_parts(k).0 == epoch).then(|| base(key_id_parts(k).1));
+        let mut a = MediaPipe::connect(addr, 1, &ta.session_key, ta.seal(&guild, &relay_pk).unwrap(), &base(0), epoch, 0).unwrap();
+        let mut b = MediaPipe::connect(addr, 2, &tb.session_key, tb.seal(&guild, &relay_pk).unwrap(), &base(1), epoch, 1).unwrap();
+        a.set_codec(VoiceFormat::FlacMusicians, 0).unwrap();
+        let frame = sine(440.0, 0);
+        a.send_pcm(&frame, 1).unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        let got = b.poll(&keys);
+        assert_eq!(got.len(), 4, "four 5 ms pieces");
+        let heard: Vec<i16> = got.iter().flat_map(|i| i.pcm.iter().step_by(2).copied()).collect();
+        assert_eq!(heard, frame, "the whole frame, sample for sample");
         stop.store(true, Ordering::Relaxed);
     }
 

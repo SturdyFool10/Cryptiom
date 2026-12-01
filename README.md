@@ -5,7 +5,7 @@ An end-to-end encrypted, Discord-style chat system: a native client, a realm (ac
 * `shared/crates/` – the protocol: wire format (deterministic CBOR), keys, signed guild state, messaging, voice.
 * `backend/` – the realm and guild servers, storage adapters, and the voice relay.
 * `frontend/` – the native client (SturdyEngine UI), its client library and its tests.
-* `docs/` – how it works, setup, and the architecture notes. Start with [`docs/getting-started.md`](docs/getting-started.md).
+* `docs/` – how it works, setup, and the architecture notes. It is kept out of this repository (see `.gitignore`); nothing builds from it.
 * `deploy/` – scripts for running a test realm, the client, and the standalone-server check.
 
 ## Building
@@ -27,6 +27,6 @@ Things that are not part of it keep their own licences:
 
 * Tabler Icons (MIT): `shared/crates/icons/LICENSE-TABLER.txt`.
 * Maple Mono and Noto Emoji (their own font licences): `frontend/ui/assets/fonts/`.
-* The optional on-device picture check downloads two models the first time it is used; they are not in this repository. NudeNet (body parts) is AGPL-3.0 and `image-safety-classifier-xs` (gore) is MIT, with an Apache-2.0 base. See `docs/backend-architecture.md` item 77.
+* The optional on-device picture check downloads two models the first time it is used; they are not in this repository. NudeNet (body parts) is AGPL-3.0 and `image-safety-classifier-xs` (gore) is MIT, with an Apache-2.0 base. 
 
 GPLv3 section 13 lets a GPLv3 program be combined with AGPLv3 software. This is not legal advice; if the licensing of the downloaded models matters for how you distribute a build, check it with someone qualified.

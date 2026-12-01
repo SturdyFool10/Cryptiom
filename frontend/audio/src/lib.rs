@@ -9,6 +9,7 @@
 //! falls back to the system default, and then to nothing.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::str::FromStr;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -134,14 +135,31 @@ pub struct Output {
     pub name: String,
 }
 
-fn build_output<T: SizedSample + FromSample<f32> + Send + 'static>(device: &cpal::Device, config: StreamConfig, mut render: Box<dyn FnMut(&mut [f32]) + Send>) -> Result<Stream, String> {
+/// The part of the program that fills (or takes) sound, shared so that a stream can be tried again with other settings.
+type Fill = Arc<Mutex<Box<dyn FnMut(&mut [f32]) + Send>>>;
+type Take = Arc<Mutex<Box<dyn FnMut(&[f32]) + Send>>>;
+
+/// How big a buffer to ask the device for when the sound is a live conversation: 5 ms, in frames, kept inside what the device allows. Anything bigger is
+/// delay that nobody asked for (the usual default is 20 to 100 ms, and it counts twice, once for the microphone and once for the speakers).
+fn quick_buffer(offered: &cpal::SupportedBufferSize, rate: u32) -> u32 {
+    let wanted = rate / 200;
+    match offered {
+        cpal::SupportedBufferSize::Range { min, max } => wanted.clamp(*min, *max),
+        cpal::SupportedBufferSize::Unknown => wanted,
+    }
+}
+
+fn build_output<T: SizedSample + FromSample<f32> + Send + 'static>(device: &cpal::Device, config: StreamConfig, render: Fill) -> Result<Stream, String> {
     let mut scratch: Vec<f32> = Vec::new();
     device
         .build_output_stream(
             config,
             move |data: &mut [T], _| {
                 scratch.resize(data.len(), 0.0);
-                render(&mut scratch);
+                {
+                    let mut fill = render.lock().unwrap_or_else(PoisonError::into_inner);
+                    fill(&mut scratch);
+                }
                 for (out, sample) in data.iter_mut().zip(&scratch) {
                     *out = T::from_sample(*sample);
                 }
@@ -150,6 +168,17 @@ fn build_output<T: SizedSample + FromSample<f32> + Send + 'static>(device: &cpal
             None,
         )
         .map_err(|e| format!("cannot open the speakers: {e}"))
+}
+
+fn build_output_as(device: &cpal::Device, sample_format: SampleFormat, config: StreamConfig, render: Fill) -> Result<Stream, String> {
+    match sample_format {
+        SampleFormat::F32 => build_output::<f32>(device, config, render),
+        SampleFormat::I16 => build_output::<i16>(device, config, render),
+        SampleFormat::U16 => build_output::<u16>(device, config, render),
+        SampleFormat::I32 => build_output::<i32>(device, config, render),
+        SampleFormat::U8 => build_output::<u8>(device, config, render),
+        other => Err(format!("the speakers use a sample format this app does not know ({other:?})")),
+    }
 }
 
 impl Output {
@@ -162,24 +191,30 @@ impl Output {
     /// Like [`Output::open`], asking for `channels` channels (6 for 5.1, 8 for 7.1) when the device offers that many; otherwise the device's own layout is used,
     /// and `make` is told what it got.
     pub fn open_with(device: Option<&str>, channels: Option<u16>, make: impl FnOnce(Format) -> Box<dyn FnMut(&mut [f32]) + Send>) -> Result<Self, String> {
-        let opened = guarded("opening the speakers", || Some(Self::open_inner(device, channels, make)));
+        let opened = guarded("opening the speakers", || Some(Self::open_inner(device, channels, false, make)));
         opened.unwrap_or_else(|| Err("the sound system failed while opening the speakers".to_owned()))
     }
 
-    fn open_inner(device: Option<&str>, channels: Option<u16>, make: impl FnOnce(Format) -> Box<dyn FnMut(&mut [f32]) + Send>) -> Result<Self, String> {
+    /// Like [`Output::open_with`] for a live conversation: the smallest buffer the device will take (about 5 ms), so the sound is not held back, with the
+    /// device's own buffer if it will not take that.
+    pub fn open_live(device: Option<&str>, channels: Option<u16>, make: impl FnOnce(Format) -> Box<dyn FnMut(&mut [f32]) + Send>) -> Result<Self, String> {
+        let opened = guarded("opening the speakers", || Some(Self::open_inner(device, channels, true, make)));
+        opened.unwrap_or_else(|| Err("the sound system failed while opening the speakers".to_owned()))
+    }
+
+    fn open_inner(device: Option<&str>, channels: Option<u16>, live: bool, make: impl FnOnce(Format) -> Box<dyn FnMut(&mut [f32]) + Send>) -> Result<Self, String> {
         let device = find(true, device).ok_or("no speakers or headphones were found")?;
         let default = device.default_output_config().map_err(|e| format!("cannot read the speakers' settings: {e}"))?;
         let supported = channels.and_then(|n| with_channels(device.supported_output_configs().ok()?, n, default.sample_rate())).unwrap_or(default);
         let format = Format { rate: supported.sample_rate(), channels: supported.channels() };
         let (sample_format, config) = (supported.sample_format(), supported.config());
-        let render = make(format);
-        let stream = match sample_format {
-            SampleFormat::F32 => build_output::<f32>(&device, config, render)?,
-            SampleFormat::I16 => build_output::<i16>(&device, config, render)?,
-            SampleFormat::U16 => build_output::<u16>(&device, config, render)?,
-            SampleFormat::I32 => build_output::<i32>(&device, config, render)?,
-            SampleFormat::U8 => build_output::<u8>(&device, config, render)?,
-            other => return Err(format!("the speakers use a sample format this app does not know ({other:?})")),
+        let render: Fill = Arc::new(Mutex::new(make(format)));
+        let stream = if live {
+            let mut quick = config;
+            quick.buffer_size = cpal::BufferSize::Fixed(quick_buffer(supported.buffer_size(), format.rate));
+            build_output_as(&device, sample_format, quick, render.clone()).or_else(|_| build_output_as(&device, sample_format, config, render))?
+        } else {
+            build_output_as(&device, sample_format, config, render)?
         };
         stream.play().map_err(|e| format!("cannot start the speakers: {e}"))?;
         let name = device.description().map(|d| d.name().to_owned()).unwrap_or_default();
@@ -212,7 +247,7 @@ pub struct Input {
     pub name: String,
 }
 
-fn build_input<T: SizedSample + Send + 'static>(device: &cpal::Device, config: StreamConfig, mut take: Box<dyn FnMut(&[f32]) + Send>) -> Result<Stream, String>
+fn build_input<T: SizedSample + Send + 'static>(device: &cpal::Device, config: StreamConfig, take: Take) -> Result<Stream, String>
 where
     f32: FromSample<T>,
 {
@@ -223,12 +258,24 @@ where
             move |data: &[T], _| {
                 scratch.clear();
                 scratch.extend(data.iter().map(|s| f32::from_sample(*s)));
+                let mut take = take.lock().unwrap_or_else(PoisonError::into_inner);
                 take(&scratch);
             },
             |e| tracing::warn!(error = %e, "microphone error"),
             None,
         )
         .map_err(|e| format!("cannot open the microphone: {e}"))
+}
+
+fn build_input_as(device: &cpal::Device, sample_format: SampleFormat, config: StreamConfig, take: Take) -> Result<Stream, String> {
+    match sample_format {
+        SampleFormat::F32 => build_input::<f32>(device, config, take),
+        SampleFormat::I16 => build_input::<i16>(device, config, take),
+        SampleFormat::U16 => build_input::<u16>(device, config, take),
+        SampleFormat::I32 => build_input::<i32>(device, config, take),
+        SampleFormat::U8 => build_input::<u8>(device, config, take),
+        other => Err(format!("the microphone uses a sample format this app does not know ({other:?})")),
+    }
 }
 
 impl Input {
@@ -240,24 +287,29 @@ impl Input {
     /// Like [`Input::open`], with at least `at_least` channels where the device offers them (so a microphone with two inputs is heard on both even when its
     /// default is one); `make` is told how many it got.
     pub fn open_with(device: Option<&str>, at_least: u16, make: impl FnOnce(Format) -> Box<dyn FnMut(&[f32]) + Send>) -> Result<Self, String> {
-        let opened = guarded("opening the microphone", || Some(Self::open_inner(device, at_least, make)));
+        let opened = guarded("opening the microphone", || Some(Self::open_inner(device, at_least, false, make)));
         opened.unwrap_or_else(|| Err("the sound system failed while opening the microphone".to_owned()))
     }
 
-    fn open_inner(device: Option<&str>, at_least: u16, make: impl FnOnce(Format) -> Box<dyn FnMut(&[f32]) + Send>) -> Result<Self, String> {
+    /// Like [`Input::open_with`] for a live conversation: the smallest buffer the device will take (about 5 ms), with its own if it will not take that.
+    pub fn open_live(device: Option<&str>, at_least: u16, make: impl FnOnce(Format) -> Box<dyn FnMut(&[f32]) + Send>) -> Result<Self, String> {
+        let opened = guarded("opening the microphone", || Some(Self::open_inner(device, at_least, true, make)));
+        opened.unwrap_or_else(|| Err("the sound system failed while opening the microphone".to_owned()))
+    }
+
+    fn open_inner(device: Option<&str>, at_least: u16, live: bool, make: impl FnOnce(Format) -> Box<dyn FnMut(&[f32]) + Send>) -> Result<Self, String> {
         let device = find(false, device).ok_or("no microphone was found")?;
         let default = device.default_input_config().map_err(|e| format!("cannot read the microphone's settings: {e}"))?;
         let supported = if default.channels() >= at_least { default } else { device.supported_input_configs().ok().and_then(|c| with_channels(c, at_least, default.sample_rate())).unwrap_or(default) };
         let format = Format { rate: supported.sample_rate(), channels: supported.channels() };
         let (sample_format, config) = (supported.sample_format(), supported.config());
-        let take = make(format);
-        let stream = match sample_format {
-            SampleFormat::F32 => build_input::<f32>(&device, config, take)?,
-            SampleFormat::I16 => build_input::<i16>(&device, config, take)?,
-            SampleFormat::U16 => build_input::<u16>(&device, config, take)?,
-            SampleFormat::I32 => build_input::<i32>(&device, config, take)?,
-            SampleFormat::U8 => build_input::<u8>(&device, config, take)?,
-            other => return Err(format!("the microphone uses a sample format this app does not know ({other:?})")),
+        let take: Take = Arc::new(Mutex::new(make(format)));
+        let stream = if live {
+            let mut quick = config;
+            quick.buffer_size = cpal::BufferSize::Fixed(quick_buffer(supported.buffer_size(), format.rate));
+            build_input_as(&device, sample_format, quick, take.clone()).or_else(|_| build_input_as(&device, sample_format, config, take))?
+        } else {
+            build_input_as(&device, sample_format, config, take)?
         };
         stream.play().map_err(|e| format!("cannot start the microphone (is access allowed?): {e}"))?;
         let name = device.description().map(|d| d.name().to_owned()).unwrap_or_default();

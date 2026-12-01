@@ -291,7 +291,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
                     invites: admin.invites.iter().map(|i| InviteSnap { id: i.id.clone(), created_by: i.created_by.clone(), link: i.link.clone(), expires_at: i.expires_at, max_uses: i.max_uses, uses: i.uses, can_revoke: i.can_revoke }).collect(),
                     webhooks: admin.webhooks.iter().map(|w| WebhookSnap { id: w.id.clone(), name: w.name.clone(), channel: w.channel.clone(), created_by: w.created_by.clone(), url: w.url.clone(), can_revoke: w.can_revoke }).collect(),
                     warning: admin.warning.clone(),
-                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage }).collect(),
+                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage, bitrate_kbps: l.bitrate_kbps, lossless: l.lossless }).collect(),
                     id: hex(g.id.as_bytes()),
                     name: emoji::clean(&g.name),
                     pings: c.ping_unread().get(&hex(g.id.as_bytes())).map_or(0, |p| p.total),
@@ -334,7 +334,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
 }
 
 fn call_snap(c: &Client) -> Option<CallSnap> {
-    c.call().map(|v| CallSnap { guild: hex(v.guild.as_bytes()), channel: hex(v.channel.as_bytes()), muted: v.muted, deafened: v.deafened, error: v.error, speaking: v.speaking, epoch: v.epoch })
+    c.call().map(|v| CallSnap { guild: hex(v.guild.as_bytes()), channel: hex(v.channel.as_bytes()), muted: v.muted, deafened: v.deafened, error: v.error, speaking: v.speaking, epoch: v.epoch, quality: v.quality })
 }
 
 fn hex(b: &[u8]) -> String {
@@ -1130,6 +1130,10 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                             send(Event::Call(None));
                         }
                         Command::SetAudio { audio } => c.set_audio(audio),
+                        Command::SetVoiceBitrate { guild, channel, kbps, lossless } => {
+                            let (g, ch) = ids(&guild, &channel)?;
+                            c.set_voice_bitrate(&g, &ch, kbps, lossless)?;
+                        }
                         Command::SetCallState { muted, deafened } => {
                             c.set_call_state(muted, deafened)?;
                             send(Event::Call(call_snap(c)));

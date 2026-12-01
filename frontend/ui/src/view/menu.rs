@@ -24,6 +24,8 @@ pub(super) enum Act {
     JoinVoice { guild: String, channel: String },
     /// Opens the volume and output card of a person in the call.
     VoiceAudio(String),
+    /// Opens the card that sets a voice channel's bitrate.
+    VoiceQuality { guild: String, channel: String, kbps: u32, lossless: bool },
     MarkRead { channel: String, count: usize },
     ToggleCategory(String),
     NewEntry { guild: String, kind: LayoutKind, parent: Option<String> },
@@ -261,6 +263,10 @@ impl ClientView {
                 let at = self.menu_origin;
                 self.voice_card = Some(super::soundpanel::VoiceCard { account, at, shown: String::new() });
             }
+            Act::VoiceQuality { guild, channel, kbps, lossless } => {
+                let at = self.menu_origin;
+                self.channel_card = Some(super::soundpanel::ChannelCard { guild, channel, at, draft: kbps, lossless });
+            }
             Act::JoinVoice { guild, channel } => {
                 self.busy = Some("Connecting to voice...".into());
                 self.cmd(Command::JoinCall { guild, channel });
@@ -470,6 +476,9 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
         LayoutKind::Voice => {
             if !in_call {
                 out.push(Entry::new("Join voice", Some(Icon::Volume), Act::JoinVoice { guild: g.id.clone(), channel: l.id.clone() }));
+            }
+            if l.can_manage {
+                out.push(Entry::new("Voice quality", Some(Icon::Volume), Act::VoiceQuality { guild: g.id.clone(), channel: l.id.clone(), kbps: l.bitrate_kbps, lossless: l.lossless }));
             }
         }
         LayoutKind::Category => {
