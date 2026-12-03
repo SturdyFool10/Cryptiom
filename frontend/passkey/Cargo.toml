@@ -21,6 +21,10 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 webauthn-authenticator-rs = { workspace = true }
 
+# See the workspace entry: turns on winapi's `std` feature so `authenticator` compiles on Windows.
+[target.'cfg(windows)'.dependencies]
+winapi = { workspace = true }
+
 [dev-dependencies]
 cryptiom-auth-passkey = { workspace = true }
 # A software authenticator, for tests of the bridge.

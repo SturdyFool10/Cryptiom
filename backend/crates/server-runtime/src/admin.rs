@@ -13,6 +13,8 @@ use cryptiom_adapter_sqlite::SqliteStore;
 use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
 use cryptiom_guild_service::DeviceDirectory;
 use cryptiom_identity_service::IdentityService;
+// Only the Unix admin socket reads and writes lines; elsewhere `serve` and `send` are stubs.
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 pub struct AdminCtx {

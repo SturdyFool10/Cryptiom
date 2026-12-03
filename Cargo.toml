@@ -78,7 +78,7 @@ cryptiom-worker = { path = "backend/applications/worker" }
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "1af75d9fabd35f98a9affc7f973bb41dc938090a" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "17cdfd8f19871f03d5d127cc724e9693289abee9" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -140,6 +140,9 @@ cryptiom-audio = { path = "frontend/audio" }
 cpal = { version = "0.18", features = ["pulseaudio"] }
 # Mozilla's CTAP/WebAuthn client library (what Firefox uses for security keys). Pure-Rust crypto so it needs neither NSS nor OpenSSL.
 authenticator = { version = "0.5", default-features = false, features = ["crypto_rust"] }
+# Only so `authenticator` compiles on Windows: 0.5.0 hands a std `c_void` handle to a winapi function, and winapi's `std` feature makes its `c_void` the
+# std one. Nothing calls winapi directly.
+winapi = { version = "0.3", features = ["std"] }
 # Passkeys on a phone: the FIDO hybrid transport (QR code, Bluetooth proximity check, encrypted tunnel). The phone's
 # own passkey manager makes and holds the passkey.
 webauthn-authenticator-rs = { version = "0.6.2", default-features = false, features = ["bluetooth", "cable", "ctap2"] }
@@ -212,6 +215,11 @@ string_slice = "deny"
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The release build with debug info (`cargo build --profile reldebinfo`, into target/reldebinfo), for a debugger or profiler on optimized code.
+[profile.reldebinfo]
+inherits = "release"
+debug = true
 
 # ffmpeg-sys-next 9.1.1 with one change (marked CRYPTIOM in its build.rs): with `build-lib-dav1d` it first runs `scripts/build-dav1d.sh`, so one `cargo build` from a
 # fresh clone builds dav1d, then FFmpeg, then the rest.

@@ -304,6 +304,12 @@ fn validated_cpu_flag(var: &str, value: String) -> String {
     value
 }
 
+/// CRYPTIOM: the MSVC C runtime Rust links for this target: `-MT` (static) with the `crt-static` target feature, `-MD` (DLL) otherwise.
+fn msvc_crt() -> &'static str {
+    let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if features.split(',').any(|f| f == "crt-static") { "-MT" } else { "-MD" }
+}
+
 fn build(sysroot: Option<&str>) -> io::Result<()> {
     let source_dir = source();
     if cfg!(target_os = "windows") {
@@ -357,7 +363,8 @@ fn build(sysroot: Option<&str>) -> io::Result<()> {
         let root = manifest.join("../..");
         let script = root.join("scripts/build-dav1d.sh");
         println!("cargo:rerun-if-changed={}", script.display());
-        let status = Command::new("sh").arg(&script).status()?;
+        // CRYPTIOM: with MSVC, dav1d must use the same C runtime as FFmpeg and Rust (see `msvc_crt`).
+        let status = Command::new("sh").arg(&script).env("CRYPTIOM_DAV1D_VSCRT", if msvc_crt() == "-MT" { "mt" } else { "md" }).status()?;
         if !status.success() {
             return Err(io::Error::other("scripts/build-dav1d.sh failed (it needs git, meson, ninja and nasm)"));
         }
@@ -445,7 +452,8 @@ fn build(sysroot: Option<&str>) -> io::Result<()> {
         if !mtune.is_empty() {
             parts.push(format!("-mtune={mtune}"));
         }
-        if !parts.is_empty() {
+        // CRYPTIOM: MSVC's cl.exe has no -march/-mtune (it would only warn about an unknown option), so they are left out there.
+        if !parts.is_empty() && env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
             configure.arg(format!("--extra-cflags={}", parts.join(" ")));
         }
     }
@@ -771,6 +779,12 @@ fn build(sysroot: Option<&str>) -> io::Result<()> {
 
     // configure misc build options
     enable!(configure, "BUILD_PIC", "pic");
+
+    // CRYPTIOM: cl.exe defaults to the static C runtime (/MT), FFmpeg's configure passes no runtime flag, and Rust links the DLL runtime (/MD) unless
+    // `crt-static` is on. Objects built for the other runtime fail configure's link checks against dav1d and clash in the final link.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        configure.arg(format!("--extra-cflags={}", msvc_crt()));
+    }
 
     // skip all the warnings from output as they can significantly slow down the build
     // time on platforms like mac which spawns thousands of nullabilty complieance warnings
@@ -1117,7 +1131,9 @@ fn main() {
             search().join("lib").to_string_lossy()
         );
         link_to_libraries(statik, &target_os);
-        if fs::metadata(search().join("lib").join("libavutil.a")).is_err() {
+        // CRYPTIOM: FFmpeg built with MSVC names its static libraries `avutil.lib`, not `libavutil.a`; looking for the wrong one rebuilt FFmpeg every time.
+        let avutil = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { "avutil.lib" } else { "libavutil.a" };
+        if fs::metadata(search().join("lib").join(avutil)).is_err() {
             fs::create_dir_all(output()).expect("failed to create build directory");
             fetch().unwrap();
             build(sysroot.as_deref()).unwrap();
@@ -1149,17 +1165,18 @@ fn main() {
                 .flatten()
                 .collect::<Vec<_>>();
 
+            // CRYPTIOM: with MSVC, configure writes libraries as `foo.lib` and search paths as `-libpath:dir` (its linker spelling of `-lfoo` and `-Ldir`).
             extra_linker_args
                 .iter()
-                .filter(|flag| flag.starts_with("-l"))
-                .map(|lib| &lib[2..])
+                .filter(|flag| !flag.starts_with("-libpath:"))
+                .filter_map(|flag| flag.strip_prefix("-l").or_else(|| flag.strip_suffix(".lib")))
+                .filter(|lib| !lib.is_empty())
                 .for_each(|lib| println!("cargo:rustc-link-lib={lib}"));
 
             extra_linker_args
                 .iter()
-                .filter(|v| v.starts_with("-L"))
-                .map(|flag| {
-                    let path = &flag[2..];
+                .filter_map(|flag| flag.strip_prefix("-L").or_else(|| flag.strip_prefix("-libpath:")))
+                .map(|path| {
                     if path.starts_with('/') {
                         PathBuf::from(path)
                     } else {

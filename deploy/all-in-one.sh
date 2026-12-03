@@ -11,6 +11,8 @@ B="${1:-${CARGO_TARGET_DIR:-target}}"
 BIN="$B/${CRYPTIOM_PROFILE:-release}/cryptiom-all-in-one"
 [ -x "$BIN" ] || { echo "no server at $BIN: build it first (task: All-in-one server: start, which builds it)" >&2; exit 1; }
 W="${CRYPTIOM_ALLINONE_DIR:-$HOME/.cache/cryptiom-allinone}"
+# Windows (MSYS2 or Git Bash): the config file below names this folder, and the server is a Windows program, so it needs C:/... rather than /c/...
+command -v cygpath >/dev/null 2>&1 && W="$(cygpath -m "$W")"
 mkdir -p "$W"
 if ss -ltn 2>/dev/null | grep -qE '127\.0\.0\.1:(7442|7443|7444)\b'; then
   echo "Something is already listening on 7442-7444 (a running all-in-one server?). Stop it first (Zed task: Stop servers)." >&2

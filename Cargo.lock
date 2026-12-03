@@ -1396,6 +1396,7 @@ dependencies = [
  "tokio",
  "tracing",
  "webauthn-authenticator-rs",
+ "winapi",
 ]
 
 [[package]]
@@ -6993,7 +6994,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1af75d9fabd35f98a9affc7f973bb41dc938090a#1af75d9fabd35f98a9affc7f973bb41dc938090a"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=17cdfd8f19871f03d5d127cc724e9693289abee9#17cdfd8f19871f03d5d127cc724e9693289abee9"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -7008,7 +7009,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1af75d9fabd35f98a9affc7f973bb41dc938090a#1af75d9fabd35f98a9affc7f973bb41dc938090a"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=17cdfd8f19871f03d5d127cc724e9693289abee9#17cdfd8f19871f03d5d127cc724e9693289abee9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7018,12 +7019,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1af75d9fabd35f98a9affc7f973bb41dc938090a#1af75d9fabd35f98a9affc7f973bb41dc938090a"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=17cdfd8f19871f03d5d127cc724e9693289abee9#17cdfd8f19871f03d5d127cc724e9693289abee9"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1af75d9fabd35f98a9affc7f973bb41dc938090a#1af75d9fabd35f98a9affc7f973bb41dc938090a"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=17cdfd8f19871f03d5d127cc724e9693289abee9#17cdfd8f19871f03d5d127cc724e9693289abee9"
 dependencies = [
  "sturdy-net",
 ]
@@ -7031,7 +7032,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1af75d9fabd35f98a9affc7f973bb41dc938090a#1af75d9fabd35f98a9affc7f973bb41dc938090a"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=17cdfd8f19871f03d5d127cc724e9693289abee9#17cdfd8f19871f03d5d127cc724e9693289abee9"
 dependencies = [
  "cxx",
  "cxx-gen",
