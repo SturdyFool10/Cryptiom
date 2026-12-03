@@ -1,0 +1,2 @@
+# Windows batch files: cmd misreads labels and goto in files with LF-only line endings, so they always get CRLF.
+*.cmd text eol=crlf

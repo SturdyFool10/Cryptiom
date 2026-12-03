@@ -45,7 +45,6 @@ Thumbs.db
 .vscode/
 *.iml
 /.zed/settings.json
-/.zed/debug.json
 
 # Python (tools/gen-emoji.py)
 __pycache__/

@@ -1,14 +1,11 @@
-// Project tasks for Zed (command palette: "task: spawn"). Each one builds its program first, then runs it.
+// Project tasks for Zed (command palette: "task: spawn"): build the release build of a program, then run it. Debugging (RelDebInfo and debug
+// builds under the debugger) is in .zed/debug.json.
 //
 // Linux: builds go to ~/.cache/cryptiom-ui, because /tmp is a small tmpfs. Variables are set with env(1) in the command, so this works in fish,
 // zsh and bash alike.
 // Windows: scripts\windows-task.cmd builds with scripts\build-windows.cmd (MSVC, MSYS2; see that file for what it needs) into target\, then runs
 // the same deploy/*.sh script as Linux through MSYS2's bash.
-//
-// Run: the release build. Debug: the release build with debug info (RelDebInfo, the `reldebinfo` profile) or the debug build, with debug logs
-// and full backtraces.
 [
-  // ---- Run (release)
   {
     "label": "Run: client (Linux)",
     "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/run-client.sh",
@@ -18,7 +15,7 @@
   {
     "label": "Run: client (Windows)",
     "command": "scripts\\windows-task.cmd",
-    "args": ["release", "client"],
+    "args": ["run", "release", "client"],
     "reveal": "always",
     "use_new_terminal": true
   },
@@ -32,73 +29,7 @@
   {
     "label": "Run: all-in-one server (Windows)",
     "command": "scripts\\windows-task.cmd",
-    "args": ["release", "all-in-one"],
-    "reveal": "always",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false
-  },
-
-  // ---- Debug (RelDebInfo and debug builds)
-  {
-    "label": "Debug: client, RelDebInfo (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=reldebinfo deploy/run-client.sh",
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true
-  },
-  {
-    "label": "Debug: client, debug build (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=debug deploy/run-client.sh",
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true
-  },
-  {
-    "label": "Debug: client, RelDebInfo (Windows)",
-    "command": "scripts\\windows-task.cmd",
-    "args": ["reldebinfo", "client"],
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true
-  },
-  {
-    "label": "Debug: client, debug build (Windows)",
-    "command": "scripts\\windows-task.cmd",
-    "args": ["debug", "client"],
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true
-  },
-  {
-    "label": "Debug: all-in-one server, RelDebInfo (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-all-in-one && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=reldebinfo deploy/all-in-one.sh",
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false
-  },
-  {
-    "label": "Debug: all-in-one server, debug build (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-all-in-one && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CRYPTIOM_PROFILE=debug deploy/all-in-one.sh",
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false
-  },
-  {
-    "label": "Debug: all-in-one server, RelDebInfo (Windows)",
-    "command": "scripts\\windows-task.cmd",
-    "args": ["reldebinfo", "all-in-one"],
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
-    "reveal": "always",
-    "use_new_terminal": true,
-    "allow_concurrent_runs": false
-  },
-  {
-    "label": "Debug: all-in-one server, debug build (Windows)",
-    "command": "scripts\\windows-task.cmd",
-    "args": ["debug", "all-in-one"],
-    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "args": ["run", "release", "all-in-one"],
     "reveal": "always",
     "use_new_terminal": true,
     "allow_concurrent_runs": false

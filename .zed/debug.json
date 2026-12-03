@@ -1,0 +1,111 @@
+// Debug scenarios for Zed's debugger (Debug panel, or "debugger: start"): build a program, then run it under CodeLLDB with debug logs and full
+// backtraces. RelDebInfo is the release build with debug info (the `reldebinfo` profile in Cargo.toml); debug is cargo's debug build.
+//
+// Each session runs in a folder under the repository's target/zed-debug/, which the build step makes:
+//   client      the engine writes its caches and shaders into the working folder, which must not be a crate folder. Accounts and settings are
+//               the same as the release client's (they live in your home folder).
+//   all-in-one  the server's config (a copy of deploy/examples/dev.toml) and its data (./dev-data), apart from the release task's server; it uses
+//               the same ports (7442-7444), so stop that one first.
+//
+// Linux: builds go to ~/.cache/cryptiom-ui like the tasks. Windows: scripts\windows-task.cmd builds with scripts\build-windows.cmd into target\.
+[
+  // ---- Client
+  {
+    "label": "Client, RelDebInfo (Linux)",
+    "adapter": "CodeLLDB",
+    "build": {
+      "command": "sh",
+      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-app"]
+    },
+    "request": "launch",
+    "program": "~/.cache/cryptiom-ui/reldebinfo/cryptiom-app",
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/client",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "Client, debug build (Linux)",
+    "adapter": "CodeLLDB",
+    "build": {
+      "command": "sh",
+      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app"]
+    },
+    "request": "launch",
+    "program": "~/.cache/cryptiom-ui/debug/cryptiom-app",
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/client",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "Client, RelDebInfo (Windows)",
+    "adapter": "CodeLLDB",
+    "build": { "command": "scripts\\windows-task.cmd", "args": ["build", "reldebinfo", "client"] },
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/target/reldebinfo/cryptiom-app.exe",
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/client",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "Client, debug build (Windows)",
+    "adapter": "CodeLLDB",
+    "build": { "command": "scripts\\windows-task.cmd", "args": ["build", "debug", "client"] },
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/target/debug/cryptiom-app.exe",
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/client",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+
+  // ---- All-in-one server
+  {
+    "label": "All-in-one server, RelDebInfo (Linux)",
+    "adapter": "CodeLLDB",
+    "build": {
+      "command": "sh",
+      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-all-in-one"]
+    },
+    "request": "launch",
+    "program": "~/.cache/cryptiom-ui/reldebinfo/cryptiom-all-in-one",
+    "args": ["all-in-one.toml"],
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/all-in-one",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "All-in-one server, debug build (Linux)",
+    "adapter": "CodeLLDB",
+    "build": {
+      "command": "sh",
+      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-all-in-one"]
+    },
+    "request": "launch",
+    "program": "~/.cache/cryptiom-ui/debug/cryptiom-all-in-one",
+    "args": ["all-in-one.toml"],
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/all-in-one",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "All-in-one server, RelDebInfo (Windows)",
+    "adapter": "CodeLLDB",
+    "build": { "command": "scripts\\windows-task.cmd", "args": ["build", "reldebinfo", "all-in-one"] },
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/target/reldebinfo/cryptiom-all-in-one.exe",
+    "args": ["all-in-one.toml"],
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/all-in-one",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  },
+  {
+    "label": "All-in-one server, debug build (Windows)",
+    "adapter": "CodeLLDB",
+    "build": { "command": "scripts\\windows-task.cmd", "args": ["build", "debug", "all-in-one"] },
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/target/debug/cryptiom-all-in-one.exe",
+    "args": ["all-in-one.toml"],
+    "cwd": "$ZED_WORKTREE_ROOT/target/zed-debug/all-in-one",
+    "env": { "RUST_LOG": "debug", "RUST_BACKTRACE": "full" },
+    "sourceLanguages": ["rust"]
+  }
+]
