@@ -68,6 +68,8 @@ pub struct CallStatus {
     /// How the connections are doing (see `media::LinkQuality`), and whether this computer is too slow to keep the call going on time.
     pub link: crate::media::LinkQuality,
     pub computer_behind: bool,
+    /// How many channels the microphone is sent in just now (1 or 2); 0 before the first frame.
+    pub send_channels: u8,
 }
 
 impl CallStatus {
@@ -216,6 +218,9 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
     let mut pipe = MediaPipe::connect(setup.relay, setup.slot, &setup.session_key, setup.ticket, &my_base, keys.epoch, keys.my_leaf)?;
     status.lock_or_recover().connected = true;
     let _ = ready.send(Ok(()));
+    tracing::info!(relay = %setup.relay, slot = setup.slot, can_speak = setup.can_speak, "the call is connected to the voice relay");
+    // What went each way over the last few seconds, in the log: the first thing to read when someone cannot be heard.
+    let (mut sent, mut received, mut dropped_unheard, mut counted) = (0u32, 0u32, 0u32, Instant::now());
 
     let (mut muted, mut deafened) = (false, false);
     let (mut unheard, mut priority): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
@@ -296,7 +301,11 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
         while let Some(mut frame) = audio.capture_frame(frame_samples) {
             let channels = usize::from(audio.capture_channels().clamp(1, 2));
             let l = level(&frame);
-            status.lock_or_recover().my_level = l;
+            {
+                let mut st = status.lock_or_recover();
+                st.my_level = l;
+                st.send_channels = u8::try_from(channels).unwrap_or(1);
+            }
             if muted || !setup.can_speak {
                 continue;
             }
@@ -313,6 +322,7 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 if pipe.send_pcm(&frame, channels as u8).is_err() {
                     break;
                 }
+                sent += 1;
             }
         }
         if sound.is_some() && !sound_sent && Instant::now() >= sound_due {
@@ -323,7 +333,9 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             let _ = pipe.send_pcm(&frame, 1);
         }
         for mut inc in pipe.poll(&lookup(&keys)) {
+            received += 1;
             if unheard.contains(&inc.slot) {
+                dropped_unheard += 1;
                 continue;
             }
             // Speaking indicators come from the decoded audio, after decryption (RFC 0001 section 16.3).
@@ -342,6 +354,10 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             }
         }
         pipe.keep_alive();
+        if counted.elapsed() >= Duration::from_secs(5) {
+            tracing::info!(sent, received, dropped_unheard, muted, deafened, mic_level = status.lock_or_recover().my_level, "call traffic over the last 5 seconds");
+            (sent, received, dropped_unheard, counted) = (0, 0, 0, Instant::now());
+        }
         // How the call is doing, for the warnings next to names.
         if looked.elapsed() >= Duration::from_millis(500) {
             looked = Instant::now();

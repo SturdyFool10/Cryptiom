@@ -339,7 +339,7 @@ impl ClientView {
     /// Tells the call you are in (if any) what the buttons say; calls you join later start the same way.
     pub(super) fn apply_call_prefs(&mut self) {
         if self.call.is_some() {
-            self.cmd(Command::SetCallState { muted: self.pref_muted, deafened: self.pref_deafened, live: self.pref_live });
+            self.cmd(Command::SetCallState { muted: self.pref_muted, deafened: self.pref_deafened, live: self.pref_live, priority: self.pref_priority });
         }
     }
 

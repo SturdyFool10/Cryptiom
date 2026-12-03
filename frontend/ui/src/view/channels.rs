@@ -91,37 +91,21 @@ impl ClientView {
                     let lock_id = format!("ch.{}.lock", l.id);
                     let (row, extra) = tree_row(ui, t, &mut self.icons, &element, Some(Icon::Volume), &label, here, false, if l.parent.is_some() { 12 } else { 0 }, false, here.then_some((lock_id.as_str(), Icon::LockKey)));
                     if here && ui.hovered(&lock_id) {
-                        let epoch = self.call.as_ref().map_or(0, |c| c.epoch);
-                        super::layout::tooltip(ui, t, &lock_id, "End-to-end encrypted", &cryptiom_client_model::app::call_protection(epoch));
+                        let words = self.call.as_ref().map(|c| cryptiom_client_model::app::call_protection(c.epoch, &c.quality)).unwrap_or_default();
+                        super::layout::tooltip(ui, t, &lock_id, "End-to-end encrypted", &words);
+                        // The numbers change as the call goes, so the box is redrawn while it is open.
+                        ui.engine().request_redraw_after(std::time::Duration::from_millis(500));
                     }
                     if row && !extra && !here && !dragging {
                         self.busy = Some("Connecting to voice...".into());
                         self.cmd(Command::JoinCall { guild: g.id.clone(), channel: l.id.clone() });
                     }
                     for p in ch.map(|c| c.participants.as_slice()).unwrap_or_default() {
-                        let talking = self.call.as_ref().is_some_and(|c| c.channel == l.id && c.speaking.contains(&p.account));
-                        let mark = if p.server_deafened { " (deafened by a moderator)" } else if p.server_muted { " (muted by a moderator)" } else if p.deafened { " (deafened)" } else if p.muted { " (muted)" } else { "" };
-                        let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
-                        // What this computer does for them, when it is not the default.
-                        let mine = self.audio.person(&p.account);
-                        let heard = if mine.silenced { " (silenced by you)".to_owned() } else if mine.percent() != 100.0 { format!(" ({}%)", cryptiom_client_model::audio::percent_text(mine.percent())) } else { String::new() };
-                        let mark = format!("{mark}{heard}{}", if p.live { " (LIVE)" } else { "" });
                         let row_id = format!("part.{}.{}", l.id, p.account);
                         // Why this person (or the call, or this computer) may not come through well, when there is a reason.
                         let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
                         let reasons = self.call.as_ref().filter(|c| c.channel == l.id).map(|c| c.quality.reasons(&p.account, is_me)).unwrap_or_default();
-                        let warn = format!("part.{}.{}.warn", l.id, p.account);
-                        {
-                            let _row = ui.element(&ElementDesc::new().id(row_id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-                            ui.text(&format!("        {}{name}{}{mark}", if talking { "> " } else { "  " }, if p.priority { " (priority)" } else { "" }), &text(t, 13, talking));
-                            if !reasons.is_empty() {
-                                let _icon = ui.element(&ElementDesc::new().id(warn.clone()).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).align(ChildAlignment::center()).cursor(sturdy::ui::Cursor::Default));
-                                self.icons.draw(ui, &format!("{warn}.icon"), Icon::AlertTriangle, [0.98, 0.80, 0.18, 1.0], 15.0);
-                            }
-                        }
-                        if !reasons.is_empty() && ui.hovered(&warn) {
-                            super::layout::tooltip(ui, t, &warn, "This call may not come through well", &reasons.join("\n\n"));
-                        }
+                        self.call_person(ui, t, &row_id, if l.parent.is_some() { 28 } else { 16 }, p, &reasons);
                         if let Some(at) = self.right_click(ui, &row_id) {
                             let mut entries = self.person_entries(&p.account);
                             // Everyone else in the call has a volume and an output of their own here.

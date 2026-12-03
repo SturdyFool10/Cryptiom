@@ -61,8 +61,12 @@ pub struct Participant {
     pub server_muted: bool,
     /// A moderator deafened them: the relay is given a ticket that never forwards the call to them.
     pub server_deafened: bool,
-    /// Holds PRIORITY_SPEAKER: the server says so, and every client turns the others down while they talk.
+    /// Speaking with priority: they may (PRIORITY_SPEAKER) and they asked to (`wants_priority`). Every client turns the others down while they talk.
     pub priority: bool,
+    /// Holds PRIORITY_SPEAKER. Having it does nothing by itself: priority speaking is a tool the person switches on.
+    pub may_priority: bool,
+    /// Their own client asked for priority speaking.
+    pub wants_priority: bool,
     /// Broadcasting (the red LIVE mark beside their name): their own client says so.
     pub live: bool,
     /// When the call began, in Unix microseconds by the server's clock: the moment the first person joined an empty call, kept until it is empty again. The same for
@@ -256,7 +260,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             ChannelKind::Stage => perms.contains(Permissions::MANAGE_CHANNELS),
             _ => perms.contains(Permissions::SPEAK),
         };
-        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: perms.contains(Permissions::PRIORITY_SPEAKER), live: false, call_started_micros: 0, server_now_micros: 0 };
+        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: false, may_priority: perms.contains(Permissions::PRIORITY_SPEAKER), wants_priority: false, live: false, call_started_micros: 0, server_now_micros: 0 };
         self.voice().put(*guild, *channel, p.clone());
         self.announce_voice(*guild, *channel, &p, true);
         Ok(self.roster_of(guild, channel))
@@ -298,14 +302,16 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         })
     }
 
-    /// Self mute, deafen and live. Also counts as a sign of life.
-    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool) -> Result<(), ProtocolError> {
+    /// Self mute, deafen, live and priority speaking (which only takes effect with PRIORITY_SPEAKER). Also counts as a sign of life.
+    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool, priority: bool) -> Result<(), ProtocolError> {
         self.authenticate_public(session)?;
         let now = self.directory_public().now();
         let (ch, p) = self.voice().update(guild, &session.account, |p| {
             p.muted = muted;
             p.deafened = deafened;
             p.live = live;
+            p.wants_priority = priority;
+            p.priority = priority && p.may_priority;
             p.last_seen = now;
         }).ok_or_else(|| perr(ErrorCode::NotFound, "not in a voice channel"))?;
         self.announce_voice(*guild, ch, &p, true);
@@ -446,9 +452,12 @@ impl<S: GuildBackend + 'static> GuildService<S> {
                 if let Some((c, gone)) = self.voice().remove(&g, &p.account) {
                     self.announce_voice(g, c, &gone, false);
                 }
-            } else if p.priority != state.permissions_in(&p.account, &ch).contains(Permissions::PRIORITY_SPEAKER) {
-                let now_priority = state.permissions_in(&p.account, &ch).contains(Permissions::PRIORITY_SPEAKER);
-                if let Some((c, changed)) = self.voice().update(&g, &p.account, |x| x.priority = now_priority) {
+            } else if p.may_priority != state.permissions_in(&p.account, &ch).contains(Permissions::PRIORITY_SPEAKER) {
+                let may = state.permissions_in(&p.account, &ch).contains(Permissions::PRIORITY_SPEAKER);
+                if let Some((c, changed)) = self.voice().update(&g, &p.account, |x| {
+                    x.may_priority = may;
+                    x.priority = may && x.wants_priority;
+                }) {
                     self.announce_voice(g, c, &changed, true);
                 }
             } else if state.channel(&ch).is_some_and(|c| c.kind == ChannelKind::Stage) && p.speaker && !state.permissions_in(&p.account, &ch).contains(Permissions::SPEAK | Permissions::MANAGE_CHANNELS) && !state.permissions_in(&p.account, &ch).contains(Permissions::SPEAK) {

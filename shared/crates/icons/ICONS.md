@@ -90,6 +90,9 @@ for, but Cryptiom has no store, payments or premium tier, so **no screen may use
 | `users-group` | The member list; group conversations | vertexlauncher (`users-group.svg`) |
 | `volume-off` | Speakers off | Downloads (`volume-off.svg`) |
 | `volume` | Voice channel; speakers on | Downloads (`volume.svg`) |
+| `volume-priority` | Priority speaking in a call (the volume icon with an up arrow; drawn for Cryptiom in the Tabler style) | Cryptiom |
+| `phone-x` | Leave the call | Tabler |
+| `device-tv` | Go live in a call | Tabler |
 | `hash` | A text channel (the slanted # reads as italic) | Tabler (`hash.svg`, written out from the published drawing) |
 | `arrow-back-up` | Reply to a message | Tabler (`arrow-back-up.svg`, written out from the published drawing) |
 | `mood-smile` | Add a reaction | Tabler (`mood-smile.svg`, written out from the published drawing) |

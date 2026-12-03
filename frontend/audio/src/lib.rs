@@ -153,7 +153,9 @@ type Take = Arc<Mutex<Box<dyn FnMut(&[f32]) + Send>>>;
 /// How big a buffer to ask the device for when the sound is a live conversation: 5 ms, in frames, kept inside what the device allows. Anything bigger is
 /// delay that nobody asked for (the usual default is 20 to 100 ms, and it counts twice, once for the microphone and once for the speakers).
 fn quick_buffer(offered: &cpal::SupportedBufferSize, rate: u32) -> u32 {
-    let wanted = rate / 200;
+    // 10 ms: small enough for a call, with room for the sound system's own jitter (5 ms crackles on some). `CRYPTIOM_AUDIO_BUFFER_MS` sets it (1 to 100).
+    let ms = std::env::var("CRYPTIOM_AUDIO_BUFFER_MS").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(10).clamp(1, 100);
+    let wanted = (rate / 1000 * ms).max(1);
     match offered {
         cpal::SupportedBufferSize::Range { min, max } => wanted.clamp(*min, *max),
         cpal::SupportedBufferSize::Unknown => wanted,

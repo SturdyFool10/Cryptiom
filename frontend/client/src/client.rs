@@ -2694,6 +2694,9 @@ impl Client {
                 down_loss: st.link.down_loss_permille,
                 up_loss,
                 bitrate_kbps: self.call_settings(&c.guild, &c.channel).voice_bitrate(),
+                format: self.call_settings(&c.guild, &c.channel).voice_format,
+                send_channels: st.send_channels,
+                my_up_loss: st.link.up_loss.get(&c.slot).copied().unwrap_or(0),
             };
             CallView {
                 guild: c.guild,
@@ -2909,7 +2912,7 @@ impl Client {
     }
 
     /// Mutes or deafens yourself. Deafening also mutes, as in every voice app.
-    pub fn set_call_state(&mut self, muted: bool, deafened: bool, live: bool) -> Result<()> {
+    pub fn set_call_state(&mut self, muted: bool, deafened: bool, live: bool, priority: bool) -> Result<()> {
         let muted = muted || deafened;
         let Some(call) = self.call.as_mut() else {
             return Err(local("you are not in a call"));
@@ -2923,7 +2926,7 @@ impl Client {
         let gi = self.index(&guild)?;
         self.with_retry(gi, |c| {
             c.with_conn(gi, |conn, session, _| {
-                conn.voice_state(session, &guild, muted, deafened, live)
+                conn.voice_state(session, &guild, muted, deafened, live, priority)
             })
         })
     }

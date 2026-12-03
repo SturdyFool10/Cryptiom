@@ -836,8 +836,8 @@ impl<T: Transport> GuildServer<T> {
         check(self.call("DELETE", &format!("/v1/guilds/{}/voice", hex(guild.as_bytes())), Some(&s.token), &[])?, &[200]).map(|_| ())
     }
 
-    pub fn voice_state(&mut self, s: &GuildSession, guild: &GuildId, muted: bool, deafened: bool, live: bool) -> Result<()> {
-        let body = cbor::encode(&Obj::new().put(0, muted).put(1, deafened).put(2, live).build()).map_err(local)?;
+    pub fn voice_state(&mut self, s: &GuildSession, guild: &GuildId, muted: bool, deafened: bool, live: bool, priority: bool) -> Result<()> {
+        let body = cbor::encode(&Obj::new().put(0, muted).put(1, deafened).put(2, live).put(3, priority).build()).map_err(local)?;
         check(self.call("POST", &format!("/v1/guilds/{}/voice/state", hex(guild.as_bytes())), Some(&s.token), &body)?, &[200]).map(|_| ())
     }
 

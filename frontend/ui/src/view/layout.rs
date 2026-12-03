@@ -195,27 +195,50 @@ impl ClientView {
     }
 }
 
-/// A small explanation box under `target`, hanging to the left of its right edge. Draw it only while the target is hovered.
-pub(super) fn tooltip(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str) {
-    tooltip_at(ui, t, target, head, body, false);
+/// The one hover box of the app: a heading and a few words about `target`, drawn while the caller finds the pointer on it. Every explanation of this kind goes
+/// through here ([`tooltip`], [`tooltip_at`], [`tooltip_tinted`]); the (i) of the settings has the engine's own delayed tooltip, which places itself the same way.
+///
+/// It is placed from what it measures, so it is right on the first frame: as wide as its words up to [`TIP_MAX`] (and never wider than the window less the
+/// margins, so a long one wraps at the screen's edges), under the target (above when asked, or when below does not fit) with its right edge on the target's,
+/// then slid as far from every window edge as it needs to be to sit fully inside it.
+pub(super) fn tooltip_tinted(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str, above: bool, tint: Option<Rgba>) {
+    const TIP_MAX: f32 = 280.0;
+    const MARGIN: f32 = 8.0;
+    const PAD: f32 = 10.0;
+    const GAP: f32 = 4.0;
+    let viewport = ui.viewport_size();
+    let head_style = TextStyle { color: c(tint.unwrap_or(t.text)), font_size: 14, ..TextStyle::default() };
+    let body_style = text(t, 12, true);
+    // The widest it may be: its own limit, or what the window leaves.
+    let limit = (TIP_MAX.min(viewport.x - 2.0 * MARGIN) - 2.0 * PAD).max(40.0);
+    let widest = ui.measure_text(&head_style, head).x.max(if body.is_empty() { 0.0 } else { ui.measure_text(&body_style, body).x });
+    let inner = (widest.ceil() + 2.0).clamp(40.0, limit);
+    let body_h = if body.is_empty() { 0.0 } else { GAP + ui.measure_text_wrapped(&body_style, body, inner).y };
+    let size = Vec2::new(inner + 2.0 * PAD, ui.measure_text_wrapped(&head_style, head, inner).y + body_h + 2.0 * PAD);
+    let (at, extent) = ui.element_bounds(target).unwrap_or((ui.pointer_position(), Vec2::ZERO));
+    let below = at.y + extent.y + 4.0;
+    let over = at.y - size.y - 4.0;
+    let fits_below = below + size.y <= viewport.y - MARGIN;
+    let y = if above { if over >= MARGIN { over } else { below } } else if fits_below || over < MARGIN { below } else { over };
+    let y = y.min(viewport.y - size.y - MARGIN).max(MARGIN);
+    let x = (at.x + extent.x - size.x).min(viewport.x - size.x - MARGIN).max(MARGIN);
+    let mut f = root_float(Vec2::new(x, y), UiLayer::Tooltip.z(0));
+    f.capture_pointer = false;
+    let _tip = ui.element(&ElementDesc::new().id(format!("{target}.tip")).width(Sizing::Fixed(size.x)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(PAD as u16)).child_gap(GAP as u16).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).floating(Some(f)));
+    ui.text(head, &head_style);
+    if !body.is_empty() {
+        ui.text(body, &body_style);
+    }
 }
 
-/// Like [`tooltip`], above the target when `above`, for things at the bottom of the window.
+/// [`tooltip_tinted`] with the heading in the plain color, under the target.
+pub(super) fn tooltip(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str) {
+    tooltip_tinted(ui, t, target, head, body, false, None);
+}
+
+/// [`tooltip`], above the target when `above`, for things at the bottom of the window.
 pub(super) fn tooltip_at(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str, above: bool) {
     tooltip_tinted(ui, t, target, head, body, above, None);
-}
-
-/// Like [`tooltip_at`], with the heading in a color (green or red for how far something can be trusted).
-pub(super) fn tooltip_tinted(ui: &mut Ui<'_>, t: &Theme, target: &str, head: &str, body: &str, above: bool, tint: Option<Rgba>) {
-    let mut f = Floating::new(FloatTarget::Element(target.to_owned()));
-    f.element_attach_point = if above { AttachPoint::RightBottom } else { AttachPoint::RightTop };
-    f.parent_attach_point = if above { AttachPoint::RightTop } else { AttachPoint::RightBottom };
-    f.offset = Vec2::new(0.0, if above { -4.0 } else { 4.0 });
-    f.z_index = UiLayer::Tooltip.z(0);
-    f.capture_pointer = false;
-    let _tip = ui.element(&ElementDesc::new().id(format!("{target}.tip")).width(Sizing::Fixed(270.0)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(4).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).floating(Some(f)));
-    ui.text(head, &TextStyle { color: c(tint.unwrap_or(t.text)), font_size: 14, ..TextStyle::default() });
-    ui.text(body, &text(t, 12, true));
 }
 
 /// The size of a status dot and of the ring around it for a picture of `size`: whole, even pixels, so the circles have a pixel

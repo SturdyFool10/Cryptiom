@@ -85,7 +85,7 @@ pub enum Command {
     SaveFile { guild: String, file_id: String, name: String },
     JoinCall { guild: String, channel: String },
     LeaveCall,
-    SetCallState { muted: bool, deafened: bool, live: bool },
+    SetCallState { muted: bool, deafened: bool, live: bool, priority: bool },
     /// Where sound goes and how loud each person in a call is (see `audio`). Sent at start and whenever it changes; a call in progress follows it.
     SetAudio { audio: crate::audio::Audio },
     /// Sets the bitrate of a voice channel (kilobits per second; 0 for the default) and whether lossless voice (FLAC for Musicians) is allowed in it. Needs
@@ -761,8 +761,14 @@ pub struct CallQuality {
     pub down_loss: u16,
     /// By hex account (this device's own under its own account): what share of what each person sends does not reach the voice server, in thousandths. Only those losing any.
     pub up_loss: Vec<(String, u16)>,
-    /// The bitrate of the call, in kilobits per second.
+    /// The bitrate of the call, in kilobits per second (0 for lossless).
     pub bitrate_kbps: u32,
+    /// The format this computer is sending in just now (after the channel's rules: lossless falls back to Opus where the channel does not allow it).
+    pub format: crate::audio::VoiceFormat,
+    /// In how many channels the microphone is sent (1 mono, 2 stereo); 0 before the first frame.
+    pub send_channels: u8,
+    /// What share of what this computer sends does not reach the voice server, in thousandths.
+    pub my_up_loss: u16,
 }
 
 impl CallQuality {
@@ -1269,9 +1275,27 @@ impl Protection {
     }
 }
 
-/// The encryption of a voice call, as the lock on its channel explains.
-pub fn call_protection(epoch: u64) -> String {
-    format!("End-to-end encrypted voice. Opus audio at {VOICE_KBPS} kbps, sealed on each speaker's device with SFrame (ChaCha20-Poly1305) under keys from the channel's MLS group, epoch {epoch}. The relay forwards ciphertext and cannot hear anything.")
+/// The lock on a voice channel, explained with the call as it is now: the format and bitrate this computer sends, the size of its packets and the delay they
+/// add, how each way of the connection is doing, and how the sound is sealed.
+pub fn call_protection(epoch: u64, live: &CallQuality) -> String {
+    let format = live.format;
+    let rate = if format.is_lossless() { "lossless, with no bitrate (about 0.3 to 1.5 megabits a second)".to_owned() } else { format!("{} kbit/s", live.bitrate_kbps) };
+    let channels = match live.send_channels {
+        0 => "",
+        1 => ", mono",
+        _ => ", stereo",
+    };
+    let loss = |permille: u16| if permille == 0 { "none lost".to_owned() } else { format!("{}.{}% lost", permille / 10, permille % 10) };
+    format!(
+        "End-to-end encrypted voice. You send {}: {rate}{channels}, {} ms packets, about {:.0} ms before the sound leaves this computer. Sending: {}. Receiving: {}. The voice server is {}, and this computer is {}. Sealed on each speaker's device with SFrame (ChaCha20-Poly1305) under keys from the channel's MLS group, epoch {epoch}. The relay forwards ciphertext and cannot hear anything.",
+        format.label(),
+        format.frame_samples() / 48,
+        format.encoder_delay_ms(),
+        loss(live.my_up_loss),
+        loss(live.down_loss),
+        if live.relay_overloaded { "too busy to keep up" } else { "keeping up" },
+        if live.computer_behind { "too slow to keep up" } else { "keeping up" },
+    )
 }
 
 /// Voice bitrate, in kilobits per second (full-band mono Opus, VBR).
@@ -1718,11 +1742,11 @@ mod tests {
 
     #[test]
     fn warnings_say_why_for_each_person() {
-        let q = CallQuality { relay_overloaded: false, computer_behind: false, down_loss: 20, up_loss: vec![("ann".into(), 120), ("me".into(), 49)], bitrate_kbps: 96 };
+        let q = CallQuality { relay_overloaded: false, computer_behind: false, down_loss: 20, up_loss: vec![("ann".into(), 120), ("me".into(), 49)], bitrate_kbps: 96, ..CallQuality::default() };
         assert!(q.reasons("ann", false).iter().any(|r| r.starts_with("Their connection is losing 12%") && r.contains("96 kbit/s")));
         assert!(q.reasons("bob", false).is_empty(), "20 in a thousand down and nothing from bob: all well");
         assert!(q.reasons("me", true).is_empty(), "49 in a thousand is under the line");
-        let bad = CallQuality { relay_overloaded: true, computer_behind: true, down_loss: 80, up_loss: vec![("me".into(), 500)], bitrate_kbps: 0 };
+        let bad = CallQuality { relay_overloaded: true, computer_behind: true, down_loss: 80, up_loss: vec![("me".into(), 500)], bitrate_kbps: 0, ..CallQuality::default() };
         let all = bad.reasons("me", true);
         assert_eq!(all.len(), 4);
         assert!(all[0].contains("voice server") && all[1].contains("Your computer") && all[2].contains("8%") && all[3].starts_with("Your connection is losing 50% of what you send"));

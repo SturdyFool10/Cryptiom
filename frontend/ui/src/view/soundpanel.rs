@@ -339,7 +339,7 @@ impl ClientView {
     pub(super) fn channel_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(card) = &self.channel_card else { return };
         let (guild, channel, at, draft, lossless) = (card.guild.clone(), card.channel.clone(), card.at, card.draft, card.lossless);
-        if ui.clicked_outside("channelcard") && !ui.hovered("channelcard") && !ui.is_new("channelcard") {
+        if pressed_away(ui, "channelcard") {
             self.channel_card = None;
             return;
         }
@@ -359,7 +359,21 @@ impl ClientView {
         ui.text(&format!("Voice quality of {name}"), &text(t, 18, false));
         ui.text("Everyone in the call sends at this bitrate. The bands are for the format you send in (Settings, Sound); everyone can use their own format.", &text(t, 12, true));
         let shown = if draft == 0 { spec.default } else { draft.clamp(spec.min, spec.max) };
-        let asked = self.slider_setting(ui, t, "channelcard.kbps", "Bitrate", None, (f64::from(spec.min), f64::from(spec.max)), 1.0, f64::from(shown), &|v| format!("{} kbit/s", v as u32));
+        // The name and the number on one line, the slider across the card under them (the settings page's slider row is wider than this card).
+        let asked = {
+            {
+                let _line = ui.element(&ElementDesc::new().id("channelcard.kbps.line".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+                {
+                    let _name = ui.element(&ElementDesc::new().id("channelcard.kbps.name".into()).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
+                    ui.text("Bitrate", &text(t, 14, false));
+                }
+                ui.text(&format!("{shown} kbit/s"), &text(t, 13, true));
+            }
+            let style = SliderStyle { track: c(t.divider), fill: c(t.accent), thumb: c(t.text), thumb_hovered: c(t.text), thumb_dragging: c(t.accent), ..SliderStyle::default() };
+            let config = SliderConfig { min: f64::from(spec.min), max: f64::from(spec.max), step: Some(1.0), ..SliderConfig::default() };
+            let state = self.sliders.entry("channelcard.kbps".to_owned()).or_default();
+            ui.slider(&ElementDesc::new().id("channelcard.kbps".into()).width(Sizing::Grow).height(Sizing::Fixed(24.0)), &config, &style, state, f64::from(shown), &SliderInput::default(), true).value
+        };
         let asked = asked.round() as u32;
         let mut now = draft;
         if asked != shown {
@@ -368,10 +382,10 @@ impl ClientView {
         let kbps = if now == 0 { spec.default } else { now.clamp(spec.min, spec.max) };
         ui.text(&format!("{}: {kbps} kbit/s, about {:.0} MB of data an hour for each person talking.", format.tier(kbps).label(), megabytes_per_hour(kbps)), &text(t, 14, false));
         {
-            let _row = ui.element(&ElementDesc::new().id("channelcard.presets".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
+            let _row = ui.element(&ElementDesc::new().id("channelcard.presets".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
             for (label, tier) in [("Low", Tier::Low), ("Medium", Tier::Medium), ("Good", Tier::Good)] {
                 let preset = format.preset(tier);
-                if button(ui, t, &format!("channelcard.preset.{label}"), &format!("{label} ({preset})"), format.tier(kbps) == tier) {
+                if button(ui, t, &format!("channelcard.preset.{label}"), &format!("{label} {preset}"), format.tier(kbps) == tier) {
                     now = preset;
                 }
             }
@@ -384,8 +398,8 @@ impl ClientView {
             allowed = !lossless;
         }
         let (apply, default, cancel) = {
-            let _row = ui.element(&ElementDesc::new().id("channelcard.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
-            (button(ui, t, "channelcard.apply", "Apply", true), button(ui, t, "channelcard.default", "Use the default", false), button(ui, t, "channelcard.cancel", "Cancel", false))
+            let _row = ui.element(&ElementDesc::new().id("channelcard.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
+            (button(ui, t, "channelcard.apply", "Apply", true), button(ui, t, "channelcard.default", "Default", false), button(ui, t, "channelcard.cancel", "Cancel", false))
         };
         if default {
             now = 0;
@@ -433,7 +447,7 @@ impl ClientView {
         let Some(card) = &self.voice_card else { return };
         let (account, at) = (card.account.clone(), card.at);
         // The click that opened it is outside it too: the card is new on that frame.
-        if ui.clicked_outside("voicecard") && !ui.hovered("voicecard") && !ui.is_new("voicecard") {
+        if pressed_away(ui, "voicecard") {
             self.voice_card = None;
             return;
         }
@@ -540,4 +554,14 @@ impl ClientView {
             self.sound_changed();
         }
     }
+}
+
+/// A press landed outside the card with this id: not on it or anything in it (the pointer may be over a tooltip or a dropdown of its own, drawn above it), and not
+/// the press that opened it.
+fn pressed_away(ui: &Ui<'_>, id: &str) -> bool {
+    if !ui.clicked_outside(id) || ui.hovered(id) || ui.is_new(id) {
+        return false;
+    }
+    let at = ui.pointer_position();
+    !ui.element_bounds(id).is_some_and(|(pos, size)| at.x >= pos.x - 2.0 && at.x <= pos.x + size.x + 2.0 && at.y >= pos.y - 2.0 && at.y <= pos.y + size.y + 2.0)
 }

@@ -1134,8 +1134,8 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                             let (g, ch) = ids(&guild, &channel)?;
                             c.set_voice_bitrate(&g, &ch, kbps, lossless)?;
                         }
-                        Command::SetCallState { muted, deafened, live } => {
-                            c.set_call_state(muted, deafened, live)?;
+                        Command::SetCallState { muted, deafened, live, priority } => {
+                            c.set_call_state(muted, deafened, live, priority)?;
                             send(Event::Call(call_snap(c)));
                         }
                         Command::Kick { guild, member } => c.kick(&gid16(&guild)?, &member)?,

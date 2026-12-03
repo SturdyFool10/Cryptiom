@@ -692,12 +692,13 @@ async fn voice_leave<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pat
 async fn voice_state<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
-    let r = Reader::new(&v, &[0, 1, 2]).map_err(badreq)?;
+    let r = Reader::new(&v, &[0, 1, 2, 3]).map_err(badreq)?;
     let (muted, deafened) = (r.bool(0).map_err(badreq)?, r.bool(1).map_err(badreq)?);
     // Optional, so a client that does not know about it still works.
     let live = matches!(r.get(2), Some(Value::Bool(true)));
+    let priority = matches!(r.get(3), Some(Value::Bool(true)));
     let guild = st.guild.clone();
-    blocking(move || guild.voice_update(&session, &gid, muted, deafened, live)).await?;
+    blocking(move || guild.voice_update(&session, &gid, muted, deafened, live, priority)).await?;
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Map(vec![]))))
 }
 

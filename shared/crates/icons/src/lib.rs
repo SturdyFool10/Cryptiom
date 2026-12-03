@@ -126,6 +126,9 @@ icons! {
     UsersGroup => "users-group", "The member list; group conversations";
     VolumeOff => "volume-off", "Speakers off";
     Volume => "volume", "Voice channel; speakers on";
+    VolumePriority => "volume-priority", "Priority speaking in a call (the volume icon with an up arrow; drawn for Cryptiom in the Tabler style)";
+    PhoneX => "phone-x", "Leave the call";
+    DeviceTv => "device-tv", "Go live in a call";
     Hash => "hash", "A text channel (the slanted # reads as italic)";
     ArrowBackUp => "arrow-back-up", "Reply to a message";
     MoodSmile => "mood-smile", "Add a reaction";

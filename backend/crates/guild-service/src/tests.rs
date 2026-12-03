@@ -611,7 +611,7 @@ fn the_server_counts_a_call_from_the_first_person_in_until_the_last_one_out_and_
     assert_eq!(g.w.svc.voice().started(&g.id, &vc), Some(began));
     let roster = g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap();
     assert!(roster.iter().all(|p| p.call_started_micros == began.as_unix_micros() && p.call_started_micros <= p.server_now_micros), "everyone is told the same start, and it is not in the future");
-    g.w.svc.voice_update(&bob.session, &g.id, false, false, true).unwrap();
+    g.w.svc.voice_update(&bob.session, &g.id, false, false, true, false).unwrap();
     assert!(g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.live), "live is the person's own word, shown to all");
     assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
     assert!(g.w.svc.voice().started(&g.id, &vc).is_none(), "an empty call is over: the next one starts afresh");
@@ -640,7 +640,7 @@ fn voice_channels_have_a_text_companion_and_joining_follows_the_permissions() {
 
     g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
     assert_eq!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().len(), 2);
-    g.w.svc.voice_update(&bob.session, &g.id, true, false, false).unwrap();
+    g.w.svc.voice_update(&bob.session, &g.id, true, false, false, false).unwrap();
     assert!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.muted));
     assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
     assert!(!g.w.svc.voice_leave(&bob.session, &g.id).unwrap());

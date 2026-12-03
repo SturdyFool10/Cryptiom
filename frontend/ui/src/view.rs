@@ -253,7 +253,7 @@ pub struct ClientView {
     /// Seconds the last frame took (at most a quarter), for things that wait on the pointer.
     frame_seconds: f32,
     /// Where the pointer has rested on each (i) beside a setting, by its id.
-    info_tips: HashMap<String, sturdy::ui_kit::TooltipState>,
+    info_tips: HashMap<String, f32>,
     /// What the next dropdown drawn is to say about itself (see `describe`).
     info_next: Option<String>,
     better_blur: crate::better_blur::BetterBlurWatch,
@@ -334,6 +334,8 @@ pub struct ClientView {
     pref_deafened: bool,
     /// Whether this person has said they are broadcasting in the call they are in (the red LIVE mark); cleared when the call ends.
     pref_live: bool,
+    /// Priority speaking is asked for, not given: it stays off until the person switches it on, and ends with the call.
+    pref_priority: bool,
     pref_game_activity: bool,
     was_in_call: bool,
     /// The right-click menu that is open, where it was opened, a yes/no waiting, and the card of a person who was clicked.
@@ -591,6 +593,7 @@ impl ClientView {
             pref_muted: false,
             pref_deafened: false,
             pref_live: false,
+            pref_priority: false,
             pref_game_activity: true,
             was_in_call: false,
             menu: None,
@@ -1137,6 +1140,7 @@ impl ClientView {
                     self.busy = None;
                     if c.is_none() {
                         self.pref_live = false;
+                        self.pref_priority = false;
                     }
                     self.call = c;
                 }
@@ -2024,7 +2028,7 @@ impl ClientView {
     /// The navigation panel: what the destination lists (channels, direct messages, friends), and, pinned under it whichever server or conversation is open, the
     /// controls of the call you are in.
     fn sidebar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let _s = ui.element(&ElementDesc::new().id("sidebar".into()).width(Sizing::Fixed(self.sidebar_w)).height(Sizing::Grow).direction(Direction::TopToBottom).background(c(t.sidebar)).padding(Padding::all(12)).child_gap(6));
+        let _s = ui.element(&ElementDesc::new().id("sidebar".into()).width(Sizing::Fixed(self.sidebar_w)).height(Sizing::Grow).direction(Direction::TopToBottom).background(c(t.sidebar)).padding(Padding::all(12)).child_gap(6).clip(Clip::horizontal()));
         {
             // What the panel lists takes the room that is left, and is cut off rather than pushing the call controls out of the window.
             let _content = ui.element(&ElementDesc::new().id("sidebar.content".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom).child_gap(6).clip(Clip::vertical()));
@@ -2107,7 +2111,7 @@ impl ClientView {
         let Some(call) = self.call.clone() else { return };
         let (guild_name, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).cloned())).unwrap_or_default();
         let name = channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
-        let _bar = ui.element(&ElementDesc::new().id("callbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)));
+        let _bar = ui.element(&ElementDesc::new().id("callbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).clip(Clip::horizontal()));
         {
             let _head = ui.element(&ElementDesc::new().id("callbar.head".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             {
@@ -2128,49 +2132,92 @@ impl ClientView {
             ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
         }
         // Everyone in the call: a small picture, the name as the sidebar shows it, and on the right what they are doing.
-        for p in channel.map(|c| c.participants).unwrap_or_default() {
-            self.call_person(ui, t, &p, call.speaking.contains(&p.account));
+        // The list scrolls inside a share of the window's height, so a crowded call never pushes the navigation out of reach.
+        let people = channel.map(|c| c.participants).unwrap_or_default();
+        let room = (ui.viewport_size().y * 0.28).max(78.0);
+        let height = (people.len() as f32 * 28.0).min(room);
+        {
+            let _list = ui.element(&ElementDesc::new().id("callbar.people".into()).width(Sizing::Grow).height(Sizing::Fixed(height)).direction(Direction::TopToBottom).child_gap(2).clip(Clip::vertical()));
+            for p in &people {
+                let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
+                let reasons = call.quality.reasons(&p.account, is_me);
+                self.call_person(ui, t, &format!("callbar.person.{}", p.account), 0, p, &reasons);
+            }
         }
-        let _row = ui.element(&ElementDesc::new().id("callbar.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-        if icon_button(ui, t, &mut self.icons, "call.mute", Icon::microphone(call.muted), if call.muted { "Unmute" } else { "Mute" }, call.muted) {
+        // The buttons share the width the panel gives them, so a narrow panel makes them smaller instead of pushing the last one out.
+        let _row = ui.element(&ElementDesc::new().id("callbar.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+        if self.call_button(ui, t, "call.mute", Icon::microphone(call.muted), if call.muted { "Unmute" } else { "Mute" }, "Stops your microphone from being heard.", call.muted, false) {
             self.toggle_mute();
         }
-        if icon_button(ui, t, &mut self.icons, "call.deafen", Icon::headphones(call.deafened), if call.deafened { "Undeafen" } else { "Deafen" }, call.deafened) {
+        if self.call_button(ui, t, "call.deafen", Icon::headphones(call.deafened), if call.deafened { "Undeafen" } else { "Deafen" }, "Hear nothing from the call; this also mutes you.", call.deafened, false) {
             self.toggle_deafen();
         }
-        if button(ui, t, "call.live", if self.pref_live { "End live" } else { "Go live" }, self.pref_live) {
+        // Priority speaking turns everyone else down while you talk. It is a tool, not the default: it is offered to people who may use it, and starts off.
+        if self.snapshot.guild(&call.guild).is_some_and(|g| g.can(1 << 40)) && self.call_button(ui, t, "call.priority", Icon::VolumePriority, if self.pref_priority { "Stop priority speaking" } else { "Priority speaking" }, "Everyone else is turned down while you talk.", self.pref_priority, false) {
+            self.pref_priority = !self.pref_priority;
+            self.apply_call_prefs();
+        }
+        if self.call_button(ui, t, "call.live", Icon::DeviceTv, if self.pref_live { "End live" } else { "Go live" }, "Show the others that you are live.", self.pref_live, false) {
             self.pref_live = !self.pref_live;
             self.apply_call_prefs();
         }
-        if button(ui, t, "call.leave", "Leave", false) {
+        if self.call_button(ui, t, "call.leave", Icon::PhoneX, "Leave the call", "", false, true) {
             self.cmd(Command::LeaveCall);
         }
     }
 
-    /// One person in the call bar: their picture (small), their name as the sidebar shows it (nickname included, in the plain text color), and on the right
-    /// deafened, or muted if not deafened, then a red LIVE. What a moderator did (server mute, server deafen) is drawn in red; what the person did themselves in
-    /// the quiet color.
-    fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, p: &cryptiom_client_model::app::ParticipantSnap, talking: bool) {
-        let id = format!("callbar.person.{}", p.account);
+    /// A call button that takes an equal share of the row, with its explanation on hover. `danger` paints it for leaving.
+    #[allow(clippy::too_many_arguments)]
+    fn call_button(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, icon: Icon, title: &str, body: &str, active: bool, danger: bool) -> bool {
+        let hot = ui.hovered(id);
+        let bg = if danger { if hot { t.danger } else { t.surface } } else if active { t.accent } else if hot { t.hover } else { t.surface };
+        let fg = if active && !danger { t.accent_text } else if danger { if hot { [1.0, 1.0, 1.0, 1.0] } else { t.danger } } else { t.text };
+        {
+            let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(30.0)).background(c(bg)).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
+            if !self.icons.draw(ui, &format!("{id}.icon"), icon, fg, 18.0) {
+                ui.text(title, &TextStyle { color: c(fg), font_size: 11, ..TextStyle::default() });
+            }
+        }
+        if hot {
+            layout::tooltip(ui, t, id, title, body);
+        }
+        ui.clicked(id)
+    }
+
+    /// One person in a call, as the call bar and the channel list both show them: a small round copy of their picture, their name as the sidebar shows it (nickname
+    /// included) in the plain text color, and on the right what they are doing: a crossed-out microphone for muted, a crossed-out headset for deafened, then a red
+    /// LIVE. An icon in the quiet color is what the person chose; one in the danger color is a moderator's doing, whatever they wanted. `reasons` is why the call
+    /// may not come through well for them (a warning mark with the tooltip), when there is one.
+    pub(super) fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, indent: u16, p: &cryptiom_client_model::app::ParticipantSnap, reasons: &[String]) {
         let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
         let card = self.find_member(&p.account).and_then(|m| m.card.clone());
-        let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fixed(26.0)).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-        self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_ref(), 22.0, 11.0);
+        let warn = format!("{id}.warn");
         {
-            let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
-            ui.text(&name, &text(t, 13, talking));
+            let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(26.0)).direction(Direction::LeftToRight).padding(Padding { left: indent, ..Padding::default() }).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_ref(), 22.0, 11.0);
+            {
+                let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
+                ui.text(&name, &TextStyle { color: c(t.text), font_size: 13, ..TextStyle::default() });
+            }
+            if !reasons.is_empty() {
+                let _icon = ui.element(&ElementDesc::new().id(warn.clone()).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).align(ChildAlignment::center()).cursor(sturdy::ui::Cursor::Default));
+                self.icons.draw(ui, &format!("{warn}.icon"), Icon::AlertTriangle, [0.98, 0.80, 0.18, 1.0], 15.0);
+            }
+            // A deafened person's microphone is off whatever else is set, so deafened is shown alone, never with the microphone.
+            let deaf = p.deafened || p.server_deafened;
+            if (p.muted || p.server_muted) && !deaf {
+                self.icons.draw(ui, &format!("{id}.mute"), Icon::microphone(true), if p.server_muted { t.danger } else { t.text_muted }, 16.0);
+            }
+            if deaf {
+                self.icons.draw(ui, &format!("{id}.deaf"), Icon::headphones(true), if p.server_deafened { t.danger } else { t.text_muted }, 16.0);
+            }
+            if p.live {
+                let _live = ui.element(&ElementDesc::new().id(format!("{id}.live")).width(Sizing::Fit).height(Sizing::Fixed(16.0)).padding(Padding::symmetric(5, 0)).background(c(t.danger)).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::center()));
+                ui.text("LIVE", &TextStyle { color: Vec4::ONE, font_size: 10, ..TextStyle::default() });
+            }
         }
-        // Deafened covers muted (deafening mutes), so only one of the two is shown; LIVE comes after it.
-        let deaf = p.deafened || p.server_deafened;
-        let mute = p.muted || p.server_muted;
-        if deaf {
-            self.icons.draw(ui, &format!("{id}.deaf"), Icon::headphones(true), if p.server_deafened { t.danger } else { t.text_muted }, 15.0);
-        } else if mute {
-            self.icons.draw(ui, &format!("{id}.mute"), Icon::microphone(true), if p.server_muted { t.danger } else { t.text_muted }, 15.0);
-        }
-        if p.live {
-            let _live = ui.element(&ElementDesc::new().id(format!("{id}.live")).width(Sizing::Fit).height(Sizing::Fixed(16.0)).padding(Padding::symmetric(5, 0)).background(c(t.danger)).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::center()));
-            ui.text("LIVE", &TextStyle { color: Vec4::ONE, font_size: 10, ..TextStyle::default() });
+        if !reasons.is_empty() && ui.hovered(&warn) {
+            layout::tooltip(ui, t, &warn, "This call may not come through well", &reasons.join("\n\n"));
         }
     }
 
