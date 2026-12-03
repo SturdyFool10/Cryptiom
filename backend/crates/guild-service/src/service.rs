@@ -28,8 +28,7 @@ pub struct ChannelEpochs {
     views: Mutex<HashMap<(GuildId, ChannelId), EpochView>>,
 }
 
-/// Messages for the previous epoch are still accepted this long after a change, unless a removal closed it.
-const PREVIOUS_EPOCH_GRACE_MICROS: i64 = 5 * 60 * 1_000_000;
+use cryptiom_constants::backend::guild_service::service::PREVIOUS_EPOCH_GRACE_MICROS;
 
 impl ChannelEpochs {
     pub fn view(&self, guild: &GuildId, channel: &ChannelId) -> Option<EpochView> {
@@ -82,10 +81,8 @@ pub struct GuildService<S> {
     recovery: Mutex<Option<(UtcMicros, UtcMicros)>>,
 }
 
-/// Largest GroupInfo (with its ratchet tree) the server will store.
-const MAX_GROUP_INFO: usize = 512 * 1024;
-/// Largest handshake message.
-const MAX_MLS_MESSAGE: usize = 256 * 1024;
+use cryptiom_constants::backend::guild_service::service::MAX_GROUP_INFO;
+use cryptiom_constants::backend::guild_service::service::MAX_MLS_MESSAGE;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
@@ -486,13 +483,10 @@ pub struct UploadSlot {
     meta: BlobMeta,
 }
 
-/// Per-account upload volume per hour.
-pub const UPLOAD_BYTES_PER_HOUR: u64 = 4 * 1024 * 1024 * 1024;
-/// Unbound uploads are deleted after this long.
-pub const UNBOUND_UPLOAD_TTL_MICROS: i64 = 24 * 3600 * 1_000_000;
-const MAX_REPORT_BYTES: usize = 4 * 1024 * 1024;
-/// The most one emoji or sound file may be. There is no limit on how many a guild has; this only stops one request filling the disk.
-pub const MAX_EXPRESSION_BYTES: usize = 32 * 1024 * 1024;
+pub use cryptiom_constants::backend::guild_service::service::UPLOAD_BYTES_PER_HOUR;
+pub use cryptiom_constants::backend::guild_service::service::UNBOUND_UPLOAD_TTL_MICROS;
+use cryptiom_constants::backend::guild_service::service::MAX_REPORT_BYTES;
+pub use cryptiom_constants::backend::guild_service::service::MAX_EXPRESSION_BYTES;
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     fn require_in_channel(&self, session: &Session, guild: &GuildId, channel: &ChannelId, need: Permissions) -> Result<GuildState, ProtocolError> {

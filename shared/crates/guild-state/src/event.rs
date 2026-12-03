@@ -15,10 +15,9 @@ use crate::error::GuildError;
 use crate::model::{Channel, EventId, Expression, ExpressionId, Role, RoleId, ScheduledEvent, Webhook, WebhookId};
 use crate::perms::Permissions;
 
-/// Most questions an application form may ask, and the longest a question or an answer may be.
-pub const MAX_QUESTIONS: usize = 10;
-pub const MAX_QUESTION_BYTES: usize = 300;
-pub const MAX_ANSWER_BYTES: usize = 2000;
+pub use cryptiom_constants::shared::guild_state::event::MAX_QUESTIONS;
+pub use cryptiom_constants::shared::guild_state::event::MAX_QUESTION_BYTES;
+pub use cryptiom_constants::shared::guild_state::event::MAX_ANSWER_BYTES;
 
 fn texts_value(items: &[String]) -> Value {
     Value::Array(items.iter().map(|s| Value::Text(s.clone())).collect())
@@ -31,15 +30,12 @@ fn texts_from(items: &[Value], key: u64) -> Result<Vec<String>, GuildError> {
     items.iter().map(|v| v.as_text().map(str::to_owned).ok_or(WireError::Field { key, expected: "text" }.into())).collect()
 }
 
-/// The longest a nickname may be, in characters.
-pub const MAX_NICKNAME_CHARS: usize = 32;
+pub use cryptiom_constants::shared::guild_state::event::MAX_NICKNAME_CHARS;
 
-/// Most roles a temporary change may add or remove.
-pub const MAX_TIMED_ROLES: usize = 16;
+pub use cryptiom_constants::shared::guild_state::event::MAX_TIMED_ROLES;
 
-/// The most events of an account key log a move may carry (the whole event stays under the size cap).
-pub const MAX_MOVE_LOG: usize = 32;
-const MAX_EVENT_LEN: usize = 16 * 1024;
+pub use cryptiom_constants::shared::guild_state::event::MAX_MOVE_LOG;
+use cryptiom_constants::shared::guild_state::event::MAX_EVENT_LEN;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventBody {
@@ -109,8 +105,7 @@ pub enum EventBody {
     JoinReject { target: AccountRef },
 }
 
-/// Most channels one move event may place.
-pub const MAX_CHANNEL_MOVES: usize = 500;
+pub use cryptiom_constants::shared::guild_state::event::MAX_CHANNEL_MOVES;
 
 /// Where one channel goes: under `parent` (a category) or at the top level, at `position` among its siblings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,8 +115,7 @@ pub struct ChannelMove {
     pub position: u32,
 }
 
-/// Most channels a rotation proof may list.
-const MAX_ROTATIONS: usize = 1000;
+use cryptiom_constants::shared::guild_state::event::MAX_ROTATIONS;
 
 fn rotations_value(r: &[(ChannelId, u64)]) -> Value {
     Value::Array(r.iter().map(|(c, e)| Obj::new().put(0, c.as_bytes()).put(1, *e).build()).collect())

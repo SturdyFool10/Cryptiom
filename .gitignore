@@ -20,6 +20,8 @@ callgrind.out.*
 *~
 core
 core.[0-9]*
+# ...but not the cryptiom-core crate, whose directory is called core.
+!/shared/crates/core/
 
 # Local state that must never be committed: accounts, keys, databases, TLS material, config with secrets
 .env

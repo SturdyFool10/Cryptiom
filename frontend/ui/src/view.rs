@@ -65,9 +65,9 @@ pub fn wanted_cursor() -> u8 {
     WANTED_CURSOR.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-const RAIL_W: f32 = 72.0;
-const SIDEBAR_W: f32 = 240.0;
-const ICON: f32 = 48.0;
+use cryptiom_constants::frontend::ui::view::RAIL_W;
+use cryptiom_constants::frontend::ui::view::SIDEBAR_W;
+use cryptiom_constants::frontend::ui::view::ICON;
 
 fn c(v: Rgba) -> Vec4 {
     Vec4::from_array(v)

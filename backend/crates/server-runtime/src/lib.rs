@@ -180,7 +180,7 @@ fn http_sources(g: &GuildSection) -> anyhow::Result<HttpLogSource> {
     Ok(HttpLogSource::new(pinned_peers(&g.identity_sources)?, tokio::runtime::Handle::current()))
 }
 
-const BACKUP_USAGE: &str = "usage: backup-verify <backup-file> <secret-key-file> <identity|guild>";
+use cryptiom_constants::backend::server_runtime::BACKUP_USAGE;
 
 /// Shared `main`: `binary [config.toml]` runs the server; `binary admin <command...>` talks to a
 /// running one through its admin socket (config path from `CRYPTIOM_CONFIG`, default `cryptiom.toml`).

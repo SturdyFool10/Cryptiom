@@ -8,15 +8,11 @@ use sturdy::MouseButton;
 
 use super::*;
 
-/// The most the picture is magnified, as pixels shown per pixel of the picture; and the least it is shrunk to, as a share of fitting the window.
-const MAX_SCALE: f32 = 32.0;
-const MIN_ZOOM: f32 = 0.2;
-/// Two clicks this close in time are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(350);
-/// A press and release this close together is a click, not a drag.
-const CLICK_SLOP: f32 = 4.0;
-/// How much of the picture stays on screen however far it is moved.
-const KEEP_IN_VIEW: f32 = 80.0;
+use cryptiom_constants::frontend::ui::view::viewer::MAX_SCALE;
+use cryptiom_constants::frontend::ui::view::viewer::MIN_ZOOM;
+use cryptiom_constants::frontend::ui::view::viewer::DOUBLE_CLICK;
+use cryptiom_constants::frontend::ui::view::viewer::CLICK_SLOP;
+use cryptiom_constants::frontend::ui::view::viewer::KEEP_IN_VIEW;
 
 /// The picture being looked at, and how it is shown.
 pub(super) struct ImageViewer {

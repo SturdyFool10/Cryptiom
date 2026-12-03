@@ -27,11 +27,10 @@ use crate::profile::{Profile, ProfileStore};
 use crate::transport::PinnedTls;
 use crate::{ClientError, Result};
 
-/// How long either side waits for the other before giving up (the relay keeps a session for ten minutes).
-pub const PAIRING_WAIT: Duration = Duration::from_secs(5 * 60);
-const POLL: Duration = Duration::from_millis(400);
-const DEVICE_CERT_DAYS: i64 = 90;
-const DAY_MICROS: i64 = 86_400 * 1_000_000;
+pub use cryptiom_constants::frontend::client::pairing::PAIRING_WAIT;
+use cryptiom_constants::frontend::client::pairing::POLL;
+use cryptiom_constants::frontend::client::pairing::DEVICE_CERT_DAYS;
+use cryptiom_constants::frontend::client::pairing::DAY_MICROS;
 
 fn local(m: impl Into<String>) -> ClientError {
     ClientError::Local(m.into())

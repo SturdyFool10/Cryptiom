@@ -113,8 +113,7 @@ impl cryptiom_guild_service::PingSink for HttpLogSource {
     }
 }
 
-/// The most introductions handled at once. There is no limit on how many realms a server learns.
-const MAX_INTRODUCTIONS_AT_ONCE: usize = 4;
+use cryptiom_constants::backend::gateway::http_client::MAX_INTRODUCTIONS_AT_ONCE;
 
 impl HttpLogSource {
     pub fn new(peers: std::collections::HashMap<IssuerId, PinnedPeer>, runtime: tokio::runtime::Handle) -> Self {

@@ -2,8 +2,7 @@ use cryptiom_core::{ChannelId, GuildId, MessageId};
 
 use crate::Result;
 
-/// After this many failed deliveries an item is dead-lettered (RFC 0001 section 19.2).
-pub const MAX_DELIVERY_ATTEMPTS: u32 = 10;
+pub use cryptiom_constants::backend::storage::outbox::MAX_DELIVERY_ATTEMPTS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutboxItem {

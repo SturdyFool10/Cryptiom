@@ -6,9 +6,7 @@
 
 use cryptiom_core::{AccountRef, ChannelId, GuildId, MessageId};
 
-/// Nodes treat a channel as closed to a member until they confirm cache invalidation, so a missed
-/// event fails closed. This is the bound within which an event must be delivered.
-pub const AUTH_INVALIDATION_BOUND_SECS: u64 = 2;
+pub use cryptiom_constants::backend::eventing::AUTH_INVALIDATION_BOUND_SECS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {

@@ -13,7 +13,7 @@ use std::hash::Hash;
 
 use cryptiom_core::{AccountRef, ChannelId, DeviceId, GuildId};
 
-const MICROS: i64 = 1_000_000;
+use cryptiom_constants::backend::rate_limit::MICROS;
 
 /// `count` operations per `per_secs`, with bursts of up to `burst`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,12 +75,10 @@ pub struct Denied {
     pub cooldown: bool,
 }
 
-/// Escalation (section 12.1): three violations within 10 minutes impose a cooldown that starts at
-/// one minute and doubles on each repeat, up to an hour.
-const VIOLATION_WINDOW: i64 = 10 * 60 * MICROS;
-const VIOLATIONS_TO_ESCALATE: usize = 3;
-const COOLDOWN_START: i64 = 60 * MICROS;
-const COOLDOWN_MAX: i64 = 3600 * MICROS;
+use cryptiom_constants::backend::rate_limit::VIOLATION_WINDOW;
+use cryptiom_constants::backend::rate_limit::VIOLATIONS_TO_ESCALATE;
+use cryptiom_constants::backend::rate_limit::COOLDOWN_START;
+use cryptiom_constants::backend::rate_limit::COOLDOWN_MAX;
 
 #[derive(Default)]
 struct Offender {

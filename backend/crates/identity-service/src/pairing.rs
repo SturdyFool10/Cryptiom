@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 use cryptiom_core::{AccountRef, UtcMicros};
 
-pub const PAIRING_TTL_MICROS: i64 = 10 * 60 * 1_000_000;
-const MAX_SLOT_BYTES: usize = 256 * 1024;
+pub use cryptiom_constants::backend::identity_service::pairing::PAIRING_TTL_MICROS;
+use cryptiom_constants::backend::identity_service::pairing::MAX_SLOT_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {

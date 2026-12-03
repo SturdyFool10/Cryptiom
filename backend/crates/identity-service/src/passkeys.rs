@@ -11,11 +11,10 @@ use super::*;
 
 pub use cryptiom_auth_passkey::RelyingParty;
 
-/// Most origins a server accepts, and how long an id or an origin may be.
-pub const MAX_ORIGINS: usize = 8;
-pub const MAX_NAME_CHARS: usize = 253;
+pub use cryptiom_constants::backend::identity_service::passkeys::MAX_ORIGINS;
+pub use cryptiom_constants::backend::identity_service::passkeys::MAX_NAME_CHARS;
 
-const KEY: &str = "passkeys.policy";
+use cryptiom_constants::backend::identity_service::passkeys::KEY;
 
 /// What the team sees and sets.
 #[derive(Clone, Debug, PartialEq, Eq)]

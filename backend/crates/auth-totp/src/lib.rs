@@ -13,10 +13,9 @@ use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use thiserror::Error;
 
-pub const DEFAULT_STEP_SECS: u64 = 30;
-pub const DEFAULT_DIGITS: u32 = 6;
-/// Accept the previous and next step to tolerate clock drift.
-pub const DEFAULT_WINDOW: u64 = 1;
+pub use cryptiom_constants::backend::auth_totp::DEFAULT_STEP_SECS;
+pub use cryptiom_constants::backend::auth_totp::DEFAULT_DIGITS;
+pub use cryptiom_constants::backend::auth_totp::DEFAULT_WINDOW;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TotpError {

@@ -26,9 +26,8 @@ pub struct PasskeyPolicyView {
     pub suggested_origin: String,
 }
 
-const DAY_MICROS: i64 = 86_400 * 1_000_000;
-/// How long the first device's certificate lasts before it must be renewed.
-const DEVICE_CERT_DAYS: i64 = 90;
+use cryptiom_constants::frontend::client::identity::DAY_MICROS;
+use cryptiom_constants::frontend::client::identity::DEVICE_CERT_DAYS;
 
 /// What a registration is built from, whether the account is new or arrives from another server.
 struct RegistrationParts<'a> {

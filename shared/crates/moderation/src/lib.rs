@@ -16,8 +16,8 @@ use cryptiom_messaging::{EncryptedEnvelope, Inner, MessagingError, Receipt};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
 use thiserror::Error;
 
-pub const MAX_CONTEXT_MESSAGES: usize = 50;
-const MAX_REPORT_LEN: usize = 4 * 1024 * 1024;
+pub use cryptiom_constants::shared::moderation::MAX_CONTEXT_MESSAGES;
+use cryptiom_constants::shared::moderation::MAX_REPORT_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ModerationError {

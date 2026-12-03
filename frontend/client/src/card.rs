@@ -16,11 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::peers::PeerKeys;
 use crate::{ClientError, Result};
 
-pub const MAX_NAME: usize = 32;
-pub const MAX_STATUS: usize = 128;
-pub const MAX_ABOUT: usize = 600;
-/// Largest avatar picture, in bytes (the server's limit).
-pub const MAX_AVATAR: usize = 192 * 1024;
+pub use cryptiom_constants::frontend::client::card::MAX_NAME;
+pub use cryptiom_constants::frontend::client::card::MAX_STATUS;
+pub use cryptiom_constants::frontend::client::card::MAX_ABOUT;
+pub use cryptiom_constants::frontend::client::card::MAX_AVATAR;
 
 /// What you chose to show: kept in your encrypted profile and published to every server you are in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

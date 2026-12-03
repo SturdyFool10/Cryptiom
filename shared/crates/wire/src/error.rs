@@ -9,8 +9,7 @@ use thiserror::Error;
 
 use crate::cbor::{self, CborError, Limits, Value};
 
-/// Maximum size of an encoded `Error` object.
-pub const MAX_ERROR_LEN: usize = 4096;
+pub use cryptiom_constants::shared::wire::error::MAX_ERROR_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum WireError {

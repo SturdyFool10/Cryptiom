@@ -32,8 +32,8 @@ use crate::frames::{DEFAULT_HEARTBEAT_MS, Frame, Op, RESUME_WINDOW_SECS, SUBPROT
 
 /// A session with no connection attached is dropped after this long (the resume window).
 const DETACHED_TTL: Duration = Duration::from_secs(RESUME_WINDOW_SECS);
-const MAX_BUFFERED: usize = 4096;
-const MAX_SUBSCRIPTIONS: usize = 512;
+use cryptiom_constants::backend::gateway::ws::MAX_BUFFERED;
+use cryptiom_constants::backend::gateway::ws::MAX_SUBSCRIPTIONS;
 
 struct Inner {
     seq: u64,

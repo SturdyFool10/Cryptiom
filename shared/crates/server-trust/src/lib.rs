@@ -11,10 +11,9 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, cbor};
 use data_encoding::BASE32_NOPAD;
 use thiserror::Error;
 
-/// TLS exporter label (RFC 8446 section 7.5) with an empty context.
-pub const EXPORTER_LABEL: &str = "EXPORTER-RFC0001-installation";
-pub const EXPORTER_LEN: usize = 32;
-const MAX_CERT_LEN: usize = 512;
+pub use cryptiom_constants::shared::server_trust::EXPORTER_LABEL;
+pub use cryptiom_constants::shared::server_trust::EXPORTER_LEN;
+use cryptiom_constants::shared::server_trust::MAX_CERT_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TrustError {

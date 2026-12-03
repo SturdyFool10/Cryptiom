@@ -24,8 +24,8 @@ use crate::identity::{DeviceIdentity, IdentityServer};
 use crate::profile::{Profile, ProfileStore};
 use crate::{ClientError, Result};
 
-const DEVICE_CERT_DAYS: i64 = 90;
-const DAY_MICROS: i64 = 86_400 * 1_000_000;
+use cryptiom_constants::frontend::client::recovery::DEVICE_CERT_DAYS;
+use cryptiom_constants::frontend::client::recovery::DAY_MICROS;
 
 fn local(m: impl Into<String>) -> ClientError {
     ClientError::Local(m.into())

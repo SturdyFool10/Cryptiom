@@ -21,15 +21,11 @@ pub use mention::{MAX_MENTIONED_ACCOUNTS, MAX_MENTIONED_ROLES, Mentions};
 pub use receipt::{Equivocation, Receipt, SenderSeqTracker, SeqObservation, chain_hash, verify_chain};
 pub use signonly::SignOnlyEnvelope;
 
-/// Plaintext limit for an encrypted message, before padding (RFC 0001 section 11.2).
-pub const MAX_ENCRYPTED_PLAINTEXT: usize = 16 * 1024;
-/// Envelope limit for an encrypted message.
-pub const MAX_ENCRYPTED_ENVELOPE: usize = 24 * 1024;
-/// Content limit for a sign-only message (section 11.3).
-pub const MAX_SIGN_ONLY_CONTENT: usize = 64 * 1024;
-pub const MAX_SIGN_ONLY_ATTACHMENTS: usize = 5;
-/// Minimum padded plaintext size (section 11.2).
-pub const MIN_PADDED_PLAINTEXT: usize = 256;
+pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_PLAINTEXT;
+pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_ENVELOPE;
+pub use cryptiom_constants::shared::messaging::MAX_SIGN_ONLY_CONTENT;
+pub use cryptiom_constants::shared::messaging::MAX_SIGN_ONLY_ATTACHMENTS;
+pub use cryptiom_constants::shared::messaging::MIN_PADDED_PLAINTEXT;
 
 #[cfg(test)]
 mod tests;

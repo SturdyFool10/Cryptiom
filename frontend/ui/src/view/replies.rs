@@ -10,10 +10,8 @@ use sturdy::widgets::{RichSpan, ScrollAreaState, ScrollbarStyle, ScrollbarVisibi
 
 use super::*;
 
-/// The height of the line.
-const LINE: f32 = 18.0;
-/// More reply lines than this are kept for, before the cache starts over.
-const KEEP: usize = 2000;
+use cryptiom_constants::frontend::ui::view::replies::LINE;
+use cryptiom_constants::frontend::ui::view::replies::KEEP;
 
 /// The text and spans of a reply line: the lead (`@name: ` or `name: `, in `color`) and the inline-formatted words after it.
 pub(super) fn reply_text(name: &str, pinged: bool, color: Vec4, words: &sturdy::markdown::InlineText) -> (String, Vec<RichSpan>) {

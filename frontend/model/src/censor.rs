@@ -5,12 +5,9 @@
 
 use crate::natural_language::{dedupe, join_natural};
 
-/// Said wherever the person chooses what is hidden: the detection is best effort, using the best models that are reasonable to run on
-/// a computer, and it does not catch everything.
-pub const NUDITY_CAVEAT: &str = "Nudity detection is not bulletproof and may sometimes miss things.";
-pub const GORE_CAVEAT: &str = "Gore detection is not bulletproof and may sometimes miss things.";
-/// Said with the settings for hiding pictures: what is never looked at, and what to do about it.
-pub const VIDEO_CAVEAT: &str = "Videos are never checked. Looking at every frame of a video would take most computers over an hour and a lot of memory, so a video always plays when you click it. Animated pictures (GIFs and the like) are checked frame by frame before they show. If someone sends a video that should not be shared, report the message: reports work for videos too.";
+pub use cryptiom_constants::frontend::model::censor::NUDITY_CAVEAT;
+pub use cryptiom_constants::frontend::model::censor::GORE_CAVEAT;
+pub use cryptiom_constants::frontend::model::censor::VIDEO_CAVEAT;
 
 /// What the detector can find, named the way the person reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

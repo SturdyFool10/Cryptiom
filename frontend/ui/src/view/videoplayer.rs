@@ -17,10 +17,8 @@ use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 use super::previews::clock_text;
 use super::*;
 
-/// How long the controls stay after the pointer last moved, while it plays.
-const CONTROLS_STAY: Duration = Duration::from_millis(2500);
-/// Two clicks this close together are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(320);
+use cryptiom_constants::frontend::ui::view::videoplayer::CONTROLS_STAY;
+use cryptiom_constants::frontend::ui::view::videoplayer::DOUBLE_CLICK;
 
 /// The picture the player draws: one texture the decoder's pictures are written into.
 pub(super) struct VideoTexture {

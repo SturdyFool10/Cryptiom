@@ -24,8 +24,7 @@ use cryptiom_storage::GuildBackend;
 
 use crate::service::{GuildService, Session};
 
-/// A subscription not renewed in this long is dropped.
-pub const SUBSCRIPTION_TTL_MICROS: i64 = 48 * 3600 * 1_000_000;
+pub use cryptiom_constants::backend::guild_service::pings::SUBSCRIPTION_TTL_MICROS;
 
 pub use cryptiom_pings::{Level, Ping, Reason};
 

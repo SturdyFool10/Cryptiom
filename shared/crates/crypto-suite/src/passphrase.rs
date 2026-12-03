@@ -17,7 +17,7 @@ pub struct Argon2Params {
 /// Section 7.2: m = 256 MiB, t = 3, p = 1.
 pub const KEY_FILE_PARAMS: Argon2Params = Argon2Params { memory_kib: 256 * 1024, iterations: 3, parallelism: 1 };
 
-pub const MIN_SALT_LEN: usize = 16;
+pub use cryptiom_constants::shared::crypto_suite::passphrase::MIN_SALT_LEN;
 
 pub fn derive_key(passphrase: &[u8], salt: &[u8], params: Argon2Params) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
     if salt.len() < MIN_SALT_LEN {

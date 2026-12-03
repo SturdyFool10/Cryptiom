@@ -22,8 +22,7 @@ use rustls::ServerConfig;
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
-/// Leaf certificates live at most this long and are renewed automatically.
-pub const MAX_LEAF_DAYS: u32 = 30;
+pub use cryptiom_constants::backend::server_pki::MAX_LEAF_DAYS;
 
 #[derive(Debug, Error)]
 pub enum PkiError {

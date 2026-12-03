@@ -35,7 +35,7 @@ use cryptiom_attachments::AttachmentRef;
 use cryptiom_core::AccountRef;
 use cryptiom_dm::DmEnvelope;
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+use cryptiom_constants::frontend::client::client::TIMEOUT;
 
 fn local(e: impl std::fmt::Display) -> ClientError {
     ClientError::Local(e.to_string())
@@ -91,8 +91,7 @@ pub mod applications;
 pub mod pings;
 pub mod reports;
 
-/// The most files one message can carry.
-const MAX_FILES_PER_MESSAGE: usize = 10;
+use cryptiom_constants::frontend::client::client::MAX_FILES_PER_MESSAGE;
 /// The most a picture may be, decrypted, to be shown in the window (it is held in memory and decoded).
 const MAX_SHOWN_BYTES: u64 = cryptiom_attachments::MAX_FILE_BYTES;
 
@@ -226,11 +225,10 @@ pub struct ServerProfile {
     pub default_notify: Option<u8>,
 }
 
-/// Longest a server's description and each trait may be, and most traits.
-pub const MAX_SERVER_DESCRIPTION: usize = 300;
-pub const MAX_SERVER_TRAIT: usize = 24;
-pub const MAX_SERVER_TRAITS: usize = 5;
-pub const MAX_SERVER_NAME: usize = 100;
+pub use cryptiom_constants::frontend::client::client::MAX_SERVER_DESCRIPTION;
+pub use cryptiom_constants::frontend::client::client::MAX_SERVER_TRAIT;
+pub use cryptiom_constants::frontend::client::client::MAX_SERVER_TRAITS;
+pub use cryptiom_constants::frontend::client::client::MAX_SERVER_NAME;
 
 fn profile_meta(p: &ServerProfile) -> Vec<u8> {
     let mut o = Obj::new().put(0, p.name.as_str());
@@ -298,8 +296,7 @@ fn media_type_for(name: &str) -> &'static str {
 static LAST_GOOD: std::sync::Mutex<std::collections::BTreeMap<[u8; 32], String>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// How long to wait for one address before trying the next.
-const PROBE: Duration = Duration::from_secs(2);
+use cryptiom_constants::frontend::client::client::PROBE;
 
 fn candidates(e: &Enrollment) -> Vec<String> {
     let mut all: Vec<String> = e.addresses().into_iter().map(str::to_owned).collect();
@@ -354,13 +351,10 @@ fn admission_of(state: &GuildState, account: &AccountRef) -> Option<u64> {
         .or_else(|| (state.owner() == account && state.is_member(account)).then_some(0))
 }
 
-/// The vault entry that holds the list of communities.
-const GUILD_LIST_ENTRY: [u8; 16] = *b"cryptiom.guilds.";
-pub(crate) const PASSWORD_SEAL_ENTRY: [u8; 16] = *b"cryptiom.pwseal.";
+use cryptiom_constants::frontend::client::client::GUILD_LIST_ENTRY;
+pub(crate) use cryptiom_constants::frontend::client::client::PASSWORD_SEAL_ENTRY;
 
-// `Profile` predates vault rollback protection. Keep its wire format compatible by using a
-// namespaced value in the encrypted safety-number collection; a real account id is always hex.
-const VAULT_PIN_PREFIX: &str = "cryptiom:vault-pin:";
+use cryptiom_constants::frontend::client::client::VAULT_PIN_PREFIX;
 
 type VaultPin = (u64, [u8; 32]);
 
@@ -753,8 +747,7 @@ pub struct InviteView {
     pub can_revoke: bool,
 }
 
-/// How often the client re-declares its status and refreshes who is online.
-const BEAT: Duration = Duration::from_secs(15);
+use cryptiom_constants::frontend::client::client::BEAT;
 
 pub(crate) struct LiveGuild {
     admin: GuildAdmin,

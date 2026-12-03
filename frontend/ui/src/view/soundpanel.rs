@@ -15,11 +15,8 @@ use super::layout::root_float;
 use super::typography::OptionKind;
 use super::*;
 
-/// How old the list of devices may get before opening a page or card that shows it reads it again. Reading it opens devices, which on Linux makes every plugin behind a
-/// device's name speak up in the console when it is not there, so it is not done in the background: the Refresh button reads it again at once.
-const RESCAN: Duration = Duration::from_secs(300);
-/// How long a test chime plays.
-const CHIME: Duration = Duration::from_millis(900);
+use cryptiom_constants::frontend::ui::view::soundpanel::RESCAN;
+use cryptiom_constants::frontend::ui::view::soundpanel::CHIME;
 
 /// What a direction is called: 0 ahead, 90 to the right, 180 behind, -90 to the left.
 fn direction_words(azimuth: i16) -> &'static str {

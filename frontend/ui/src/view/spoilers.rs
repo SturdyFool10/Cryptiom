@@ -10,23 +10,15 @@ use sturdy::assets::RendererTextureHandle;
 
 use super::*;
 
-/// How much a hidden word is blurred: enough that no letter can be read.
-const TEXT_BLUR: f32 = 7.0;
-/// How a hidden picture is blurred depends on the graphics setting (`BlurQuality`): low is one cheap, very wide blur; medium puts a true
-/// Gaussian over that to smooth away the blockiness; high is one Gaussian 45 pixels wide. Whatever the blur, the result is slightly
-/// darkened and made a little richer so it looks like frosted glass and not a smear, and the picture is drawn larger than its box so the
-/// blur's soft edges fall outside it.
-const OVERSCAN: f32 = 1.35;
+use cryptiom_constants::frontend::ui::view::spoilers::TEXT_BLUR;
+use cryptiom_constants::frontend::ui::view::spoilers::OVERSCAN;
 const WARNING_YELLOW: Vec4 = Vec4::new(0.98, 0.80, 0.18, 1.0);
-const OUTLINE: f32 = 1.5;
-/// The warning sign behind the words, as wide and as tall as this.
-const WARNING_SIZE: f32 = 96.0;
-/// The layers of a hidden picture, bottom to top: the blurred picture, the warning sign, the words (and their outline).
-const SIGN_Z: i16 = 20;
-const WORDS_Z: i16 = 60;
+use cryptiom_constants::frontend::ui::view::spoilers::OUTLINE;
+use cryptiom_constants::frontend::ui::view::spoilers::WARNING_SIZE;
+use cryptiom_constants::frontend::ui::view::spoilers::SIGN_Z;
+use cryptiom_constants::frontend::ui::view::spoilers::WORDS_Z;
 
-/// A hidden word stands in for no more than this many characters, so a long secret does not make a giant shape.
-const MAX_HIDDEN_CHARS: usize = 120;
+use cryptiom_constants::frontend::ui::view::spoilers::MAX_HIDDEN_CHARS;
 
 impl ClientView {
     /// One spoiler in a message: a rounded shape holding the secret, blurred until it is clicked. Once opened it stays open.

@@ -22,15 +22,10 @@ use cryptiom_pings::{Level, Queued, Reason};
 
 use super::*;
 
-/// How many recent pings are kept for the inbox.
-pub const MAX_NOTES: usize = 200;
-/// Subscriptions are renewed this often (the server forgets one after two days).
-const RENEW_EVERY: Duration = Duration::from_secs(24 * 3600);
-/// A guild that is not on screen is looked at this often, one at a time, as a safety net behind the pings (it notices being removed from
-/// a guild, for one).
-const SWEEP_EVERY: Duration = Duration::from_secs(20);
-/// How long to wait on the realm for a ping before asking again.
-pub const WAIT_SECS: u64 = 25;
+pub use cryptiom_constants::frontend::client::client::pings::MAX_NOTES;
+use cryptiom_constants::frontend::client::client::pings::RENEW_EVERY;
+use cryptiom_constants::frontend::client::client::pings::SWEEP_EVERY;
+pub use cryptiom_constants::frontend::client::client::pings::WAIT_SECS;
 
 /// What a ping says, in the form the interface wants: ids as hex.
 #[derive(Clone, Debug, PartialEq, Eq)]

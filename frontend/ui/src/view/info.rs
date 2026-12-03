@@ -3,8 +3,7 @@
 
 use super::*;
 
-/// How long the pointer rests on the (i) before it explains.
-const INFO_DELAY: f32 = 0.2;
+use cryptiom_constants::frontend::ui::view::info::INFO_DELAY;
 
 impl ClientView {
     /// A (i) that shows `words` after the pointer rests on it a moment. `id` names the setting; the icon is `{id}.info`.

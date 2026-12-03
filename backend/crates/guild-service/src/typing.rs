@@ -16,12 +16,10 @@ use cryptiom_storage::GuildBackend;
 
 use crate::service::{GuildService, Session};
 
-/// The server treats typing as stopped this long after the last start.
-pub const TYPING_TTL_SECS: u64 = 30;
-/// Clients repeat a start this often while the person is still typing (inside the expiry, with room for a slow network).
-pub const TYPING_HEARTBEAT_SECS: u64 = 25;
+pub use cryptiom_constants::backend::guild_service::typing::TYPING_TTL_SECS;
+pub use cryptiom_constants::backend::guild_service::typing::TYPING_HEARTBEAT_SECS;
 
-const TTL_MICROS: i64 = TYPING_TTL_SECS as i64 * 1_000_000;
+use cryptiom_constants::backend::guild_service::typing::TTL_MICROS;
 
 type Key = (GuildId, ChannelId);
 

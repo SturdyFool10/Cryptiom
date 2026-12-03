@@ -16,8 +16,7 @@ use cryptiom_crypto_suite::{CryptoError, random};
 use cryptiom_wire::{Label, PROTOCOL_VERSION as V};
 use thiserror::Error;
 
-/// A challenge is valid for 120 seconds and usable once.
-pub const CHALLENGE_TTL_MICROS: i64 = 120 * 1_000_000;
+pub use cryptiom_constants::shared::auth_native::CHALLENGE_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum NativeAuthError {

@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::profile::StoredApplication;
 
-/// How often waiting applications are looked at again.
-const LOOK_AGAIN: Duration = Duration::from_secs(15);
+use cryptiom_constants::frontend::client::client::applications::LOOK_AGAIN;
 
 /// What an applicant is asked before they can apply.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -4,8 +4,7 @@
 //! the client shows it before an account is made and keeps which version the person accepted. Changing the text means raising
 //! [`VERSION`], so nobody is held to words they did not see.
 
-/// The version of [`TEXT`]. Raise it whenever the text changes.
-pub const VERSION: u32 = 1;
+pub use cryptiom_constants::shared::eula::VERSION;
 
 /// The agreement, in Markdown.
 pub const TEXT: &str = include_str!("../eula.md");

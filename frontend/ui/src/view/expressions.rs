@@ -6,11 +6,9 @@ use cryptiom_client_model::app::{ExpressionSnap, FileSnap, GuildSnap, perm};
 
 use super::*;
 
-/// Rows of the list shown at once.
-const PAGE: usize = 25;
-/// How tall an emoji is drawn in text, and in a message that is only emoji.
-const SMALL: f32 = 22.0;
-const JUMBO: f32 = 48.0;
+use cryptiom_constants::frontend::ui::view::expressions::PAGE;
+use cryptiom_constants::frontend::ui::view::expressions::SMALL;
+use cryptiom_constants::frontend::ui::view::expressions::JUMBO;
 
 /// The names of the custom emoji written in `text` as `:name:`, in order, each once.
 pub(super) fn emoji_names(text: &str) -> Vec<String> {

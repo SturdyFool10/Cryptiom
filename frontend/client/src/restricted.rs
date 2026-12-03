@@ -19,8 +19,7 @@ use cryptiom_wire::{Obj, Reader, Value, cbor};
 
 use crate::{ClientError, Result};
 
-/// Most devices one restricted message is wrapped for; beyond that the message cannot be sent restricted.
-pub const MAX_RECIPIENT_DEVICES: usize = 2000;
+pub use cryptiom_constants::frontend::client::restricted::MAX_RECIPIENT_DEVICES;
 
 fn local(m: impl Into<String>) -> ClientError {
     ClientError::Local(m.into())

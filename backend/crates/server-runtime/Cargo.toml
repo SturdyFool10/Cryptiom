@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 anyhow = { workspace = true }
 cryptiom-adapter-local-eventing = { workspace = true }
 cryptiom-adapter-sqlite = { workspace = true }

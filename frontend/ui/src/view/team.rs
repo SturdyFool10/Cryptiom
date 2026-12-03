@@ -28,9 +28,8 @@ pub(super) struct TeamEdit {
     origins: usize,
 }
 
-/// The most questions the application form may have, and the most origins passkeys accept (the server enforces both too).
-const MAX_QUESTIONS: usize = 8;
-const MAX_ORIGINS: usize = 8;
+use cryptiom_constants::frontend::ui::view::team::MAX_QUESTIONS;
+use cryptiom_constants::frontend::ui::view::team::MAX_ORIGINS;
 
 impl ClientView {
     /// Whether this account has any part in running its identity server.

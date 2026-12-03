@@ -123,8 +123,7 @@ pub struct Parcel {
     pub ping: Ping,
 }
 
-/// The most parcels one delivery carries.
-pub const MAX_PARCELS: usize = 2000;
+pub use cryptiom_constants::shared::pings::MAX_PARCELS;
 
 /// The body of a delivery: `[{0: subject, 1: token, 2: ping}, ...]`.
 pub fn parcels_to_value(parcels: &[Parcel]) -> Value {

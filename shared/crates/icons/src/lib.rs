@@ -10,8 +10,7 @@
 /// The Tabler licence text; show it wherever the app lists third-party notices.
 pub const LICENSE: &str = include_str!("../LICENSE-TABLER.txt");
 
-/// A one-paragraph attribution for an "About / legal" screen.
-pub const NOTICE: &str = "Icons are from Tabler Icons (https://tabler.io/icons), Copyright (c) 2018-2026 The Tabler Authors, used under the MIT licence.";
+pub use cryptiom_constants::shared::icons::NOTICE;
 
 macro_rules! icons {
     ($($variant:ident => $file:literal, $purpose:literal;)+) => {

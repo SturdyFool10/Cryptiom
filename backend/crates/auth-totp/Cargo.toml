@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 cryptiom-core = { workspace = true }
 data-encoding = { workspace = true }
 hmac = { workspace = true }

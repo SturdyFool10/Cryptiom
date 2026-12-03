@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use cryptiom_client_model::app::PreviewSnap;
 
-const MAX_BYTES: u64 = 256 * 1024;
-const MAX_REDIRECTS: usize = 3;
-const TIMEOUT: Duration = Duration::from_secs(5);
+use cryptiom_constants::frontend::app::preview::MAX_BYTES;
+use cryptiom_constants::frontend::app::preview::MAX_REDIRECTS;
+use cryptiom_constants::frontend::app::preview::TIMEOUT;
 
 /// Whether an address is one a link has no business reaching: this computer, its network, or anything not on the public internet.
 pub fn is_private(ip: IpAddr) -> bool {
@@ -62,11 +62,9 @@ pub fn fetch(url: &str) -> Result<Page, String> {
     fetch_with(url, false)
 }
 
-/// The largest picture taken for a preview (embeds have big pictures, so this is generous; it is still looked at on this computer before it shows).
-const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+use cryptiom_constants::frontend::app::preview::MAX_IMAGE_BYTES;
 
-/// The largest picture taken for one a message names in its Markdown.
-const MAX_WEB_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+use cryptiom_constants::frontend::app::preview::MAX_WEB_IMAGE_BYTES;
 
 /// The bytes of a preview's picture, if `url` is a public address that serves a picture (any kind the engine can read), no bigger than 8 MiB.
 pub fn fetch_image(url: &str) -> Result<Vec<u8>, String> {
@@ -83,9 +81,8 @@ fn fetch_image_with(url: &str, allow_private: bool, max_bytes: u64, any_kind: bo
     fetch_media_with(url, allow_private, max_bytes, any_kind, "image/", TIMEOUT)
 }
 
-/// The largest video taken, and how long a download may take.
-const MAX_VIDEO_BYTES: u64 = 128 * 1024 * 1024;
-const VIDEO_TIMEOUT: Duration = Duration::from_secs(120);
+use cryptiom_constants::frontend::app::preview::MAX_VIDEO_BYTES;
+use cryptiom_constants::frontend::app::preview::VIDEO_TIMEOUT;
 
 /// The bytes of a video file a page names, if `url` is a public address that serves a video, no bigger than 128 MiB (it is played from memory). The same care as every fetch
 /// here: public addresses only, redirects checked.

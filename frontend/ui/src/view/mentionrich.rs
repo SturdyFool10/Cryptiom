@@ -12,8 +12,7 @@ use sturdy::widgets::{RichSpan, ScrollAreaState, ScrollbarStyle, ScrollbarVisibi
 
 use super::*;
 
-/// More drawn messages than this are kept for, before the cache starts over.
-const KEEP: usize = 3000;
+use cryptiom_constants::frontend::ui::view::mentionrich::KEEP;
 
 /// Whether `text` is nothing but ordinary lines of words: no construct that needs more than a styled line.
 pub(super) fn plain_enough(text: &str) -> bool {

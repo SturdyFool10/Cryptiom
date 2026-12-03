@@ -14,10 +14,8 @@ use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError};
 use crate::service::{GuildService, Session};
 use cryptiom_storage::GuildBackend;
 
-/// Most bytes of a signed card.
-pub const MAX_CARD_BYTES: usize = 4 * 1024;
-/// Most bytes of an avatar picture.
-pub const MAX_AVATAR_BYTES: usize = 192 * 1024;
+pub use cryptiom_constants::backend::guild_service::profiles::MAX_CARD_BYTES;
+pub use cryptiom_constants::backend::guild_service::profiles::MAX_AVATAR_BYTES;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }

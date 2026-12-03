@@ -7,11 +7,9 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_fr
 
 use crate::AccountKeyError;
 
-/// Certificates expire after at most 180 days.
-pub const MAX_CERT_LIFETIME_MICROS: i64 = 180 * 24 * 3600 * 1_000_000;
-/// Allowed clock difference between the issuing device and a verifier.
-const ISSUE_SKEW_MICROS: i64 = 300 * 1_000_000;
-const MAX_CERT_LEN: usize = 512;
+pub use cryptiom_constants::shared::account_keys::cert::MAX_CERT_LIFETIME_MICROS;
+use cryptiom_constants::shared::account_keys::cert::ISSUE_SKEW_MICROS;
+use cryptiom_constants::shared::account_keys::cert::MAX_CERT_LEN;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {

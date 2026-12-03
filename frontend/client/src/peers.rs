@@ -24,8 +24,7 @@ pub struct PeerKeys {
     realm_keys: HashMap<IssuerId, VerifyingKey>,
 }
 
-/// A log fetched this recently is not fetched again (revocations still take effect within this time).
-const FRESH: Duration = Duration::from_secs(30);
+use cryptiom_constants::frontend::client::peers::FRESH;
 
 impl PeerKeys {
     pub fn insert_log(&mut self, account: AccountRef, log: AccountKeyLog) {

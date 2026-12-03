@@ -30,6 +30,7 @@ cryptiom-auth-passkey = { path = "backend/crates/auth-passkey" }
 cryptiom-auth-password = { path = "backend/crates/auth-password" }
 cryptiom-auth-recovery = { path = "shared/crates/auth-recovery" }
 cryptiom-auth-totp = { path = "backend/crates/auth-totp" }
+cryptiom-constants = { path = "shared/crates/constants" }
 cryptiom-configuration = { path = "backend/crates/configuration" }
 cryptiom-client = { path = "frontend/client" }
 cryptiom-client-model = { path = "frontend/model" }

@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 base64 = { workspace = true }
 cryptiom-crypto-suite = { workspace = true }
 ed25519-dalek = { workspace = true }

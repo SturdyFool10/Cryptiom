@@ -62,10 +62,9 @@ pub struct TimedGrant {
 
 pub type EventId = [u8; 16];
 
-/// Limits of a scheduled event.
-pub const MAX_EVENT_TITLE: usize = 100;
-pub const MAX_EVENT_DESCRIPTION: usize = 1000;
-pub const MAX_EVENTS: usize = 100;
+pub use cryptiom_constants::shared::guild_state::model::MAX_EVENT_TITLE;
+pub use cryptiom_constants::shared::guild_state::model::MAX_EVENT_DESCRIPTION;
+pub use cryptiom_constants::shared::guild_state::model::MAX_EVENTS;
 
 /// Something planned for a time: a title, what it is about, when it starts and (maybe) ends, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,8 +123,7 @@ pub struct Expression {
     pub size: u64,
 }
 
-/// Longest an expression's name may be.
-pub const MAX_EXPRESSION_NAME: usize = 32;
+pub use cryptiom_constants::shared::guild_state::model::MAX_EXPRESSION_NAME;
 
 impl Expression {
     /// Whether `name` can be an expression's name.
@@ -360,7 +358,7 @@ pub struct Webhook {
     pub token_hash: [u8; 32],
 }
 
-pub const MAX_WEBHOOK_NAME: usize = 80;
+pub use cryptiom_constants::shared::guild_state::model::MAX_WEBHOOK_NAME;
 
 impl Webhook {
     pub(crate) fn to_value(&self) -> Value {

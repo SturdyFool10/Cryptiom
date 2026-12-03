@@ -14,7 +14,7 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError,
 
 use crate::error::MessagingError;
 
-const MAX_RECEIPT_LEN: usize = 512;
+use cryptiom_constants::shared::messaging::receipt::MAX_RECEIPT_LEN;
 
 /// `SHA-256(prev_chain_hash || channel_seq || envelope_hash)`. `prev` is all zeros before the first message.
 pub fn chain_hash(prev: &[u8; 32], channel_seq: u64, envelope_hash: &[u8; 32]) -> [u8; 32] {

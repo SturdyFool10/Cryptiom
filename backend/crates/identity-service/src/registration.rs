@@ -7,23 +7,19 @@
 
 use super::*;
 
-/// Most questions an application form may ask, and how long a question or an answer may be.
-pub const MAX_QUESTIONS: usize = 8;
-pub const MAX_QUESTION_CHARS: usize = 200;
-pub const MAX_ANSWER_CHARS: usize = 500;
+pub use cryptiom_constants::backend::identity_service::registration::MAX_QUESTIONS;
+pub use cryptiom_constants::backend::identity_service::registration::MAX_QUESTION_CHARS;
+pub use cryptiom_constants::backend::identity_service::registration::MAX_ANSWER_CHARS;
 
-/// A code made with this many uses never runs out.
-pub const UNLIMITED_USES: u32 = u32::MAX;
+pub use cryptiom_constants::backend::identity_service::registration::UNLIMITED_USES;
 
-/// What a switch to public or approval registration asks of a newcomer when the configuration did not say: a little proof of work
-/// (a second or so on a laptop) and a daily cap per network.
-const DEFAULT_POW_BITS: u32 = 4;
+use cryptiom_constants::backend::identity_service::registration::DEFAULT_POW_BITS;
 const DEFAULT_POW_PARAMS: Argon2Params = Argon2Params { memory_kib: 64 * 1024, iterations: 2, parallelism: 1 };
-const DEFAULT_PER_PREFIX_PER_DAY: u32 = 20;
-const DEFAULT_MAX_PENDING: usize = 200;
+use cryptiom_constants::backend::identity_service::registration::DEFAULT_PER_PREFIX_PER_DAY;
+use cryptiom_constants::backend::identity_service::registration::DEFAULT_MAX_PENDING;
 
-const MODE_KEY: &str = "registration.mode";
-const QUESTIONS_KEY: &str = "registration.questions";
+use cryptiom_constants::backend::identity_service::registration::MODE_KEY;
+use cryptiom_constants::backend::identity_service::registration::QUESTIONS_KEY;
 
 /// How new accounts get in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

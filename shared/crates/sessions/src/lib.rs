@@ -14,9 +14,9 @@ use cryptiom_crypto_suite::{CryptoError, random};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, cbor};
 use thiserror::Error;
 
-pub const ACCESS_TTL_MICROS: i64 = 15 * 60 * 1_000_000;
-pub const REFRESH_TTL_MICROS: i64 = 30 * 24 * 3600 * 1_000_000;
-pub const ASSERTION_MAX_TTL_MICROS: i64 = 5 * 60 * 1_000_000;
+pub use cryptiom_constants::shared::sessions::ACCESS_TTL_MICROS;
+pub use cryptiom_constants::shared::sessions::REFRESH_TTL_MICROS;
+pub use cryptiom_constants::shared::sessions::ASSERTION_MAX_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SessionError {

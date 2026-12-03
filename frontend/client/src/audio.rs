@@ -83,7 +83,7 @@ const MIN_PRIME: usize = FRAME_SAMPLES * 2;
 const MAX_EXTRA: usize = FRAME_SAMPLES * 2 * 6;
 const GROW: usize = FRAME_SAMPLES;
 const SHRINK: usize = FRAME_SAMPLES / 2;
-const SHRINK_AFTER: Duration = Duration::from_secs(10);
+use cryptiom_constants::frontend::client::audio::SHRINK_AFTER;
 /// The biggest piece counted as a packet (20 ms): a push of more is several.
 const MAX_CHUNK: usize = FRAME_SAMPLES * 2;
 /// The hard limit of what is kept for one person (250 ms).
@@ -91,8 +91,7 @@ const MAX_QUEUE: usize = FRAME_SAMPLES * 2 * 12;
 /// What a queue starts with before it has been through a hiccup, for the tests: two packets of 20 ms.
 #[cfg(test)]
 const PRIME_SAMPLES: usize = FRAME_SAMPLES * 2 * 2;
-/// How long to leave a device alone after it failed to open.
-const RETRY_AFTER: Duration = Duration::from_secs(5);
+use cryptiom_constants::frontend::client::audio::RETRY_AFTER;
 
 /// The layout to use when `requested` was asked for and the device gave `got` channels: what was asked for if the device has that many, else what the device is.
 fn effective(requested: Speakers, got: u16) -> Speakers {

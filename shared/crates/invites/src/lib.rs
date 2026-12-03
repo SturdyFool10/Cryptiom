@@ -11,8 +11,8 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError,
 use data_encoding::BASE32_NOPAD;
 use thiserror::Error;
 
-const MAX_INVITE_LEN: usize = 1024;
-pub const SCHEME: &str = "cryptiom";
+use cryptiom_constants::shared::invites::MAX_INVITE_LEN;
+pub use cryptiom_constants::shared::invites::SCHEME;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum InviteError {

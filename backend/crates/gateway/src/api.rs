@@ -19,7 +19,7 @@ use cryptiom_storage::GuildBackend;
 use cryptiom_wire::{Limits, Obj, Reader, Value, cbor, error::encode_error};
 use serde::Deserialize;
 
-pub const MAX_BODY: usize = 128 * 1024;
+pub use cryptiom_constants::backend::gateway::api::MAX_BODY;
 
 /// What the accept loop learns about one TLS connection and hands to every request on it.
 #[derive(Clone, Debug)]
@@ -816,10 +816,8 @@ async fn get_epoch<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid, 
     Ok(cbor_response(StatusCode::OK, bytes))
 }
 
-const MAX_REPORT_BODY: usize = 4 * 1024 * 1024 + 4096;
-/// Request bodies for attachment uploads may be this large (the service enforces the real limit).
-/// A webhook post is at most 2000 characters; four bytes each, plus slack.
-const MAX_WEBHOOK_BODY: usize = 8 * 1024 + 256;
+use cryptiom_constants::backend::gateway::api::MAX_REPORT_BODY;
+use cryptiom_constants::backend::gateway::api::MAX_WEBHOOK_BODY;
 
 /// The request API under `/v1/`. Bodies are `application/cbor`.
 /// The End User License Agreement, as Markdown, with its version in a header. Every Cryptiom server serves the same text.

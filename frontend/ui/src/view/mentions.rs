@@ -5,7 +5,7 @@ use cryptiom_client_model::members::{self, Member};
 
 use super::*;
 
-const MAX_SUGGESTIONS: usize = 6;
+use cryptiom_constants::frontend::ui::view::mentions::MAX_SUGGESTIONS;
 
 /// The names in a server and the accounts that go by them, for finding mentions in a text. Two people who go by the same name are told apart
 /// (`Name #1a2b`, the last four digits of the account), so every entry names one person.

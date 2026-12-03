@@ -14,11 +14,11 @@ use spake2::{Ed25519Group, Identity, Password, Spake2};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-const C: [u8; 16] = *b"bdfghjklmnprstvz";
-const V1: [u8; 4] = *b"aeio";
-const V2: [u8; 2] = *b"au";
-const WORDS: usize = 4;
-const DIGITS: u32 = 4;
+use cryptiom_constants::shared::account_keys::pairing::C;
+use cryptiom_constants::shared::account_keys::pairing::V1;
+use cryptiom_constants::shared::account_keys::pairing::V2;
+use cryptiom_constants::shared::account_keys::pairing::WORDS;
+use cryptiom_constants::shared::account_keys::pairing::DIGITS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PairingError {

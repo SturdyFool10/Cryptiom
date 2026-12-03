@@ -15,12 +15,9 @@ use cryptiom_crypto_suite::aead::{self, AeadKey, NONCE_LEN};
 use cryptiom_crypto_suite::{CryptoError, kdf};
 use thiserror::Error;
 
-/// Private-use SFrame cipher suite: ChaCha20-Poly1305 with a 16-byte tag.
-pub const CIPHER_SUITE_CHACHA20_POLY1305: u16 = 0xFF01;
-/// Leaf indices occupy the low 20 bits of a KID (up to 1,048,576 call participants).
-pub const LEAF_BITS: u32 = 20;
-/// Duplicates and reordering beyond this many frames are refused.
-pub const REPLAY_WINDOW: u64 = 128;
+pub use cryptiom_constants::shared::voice::sframe::CIPHER_SUITE_CHACHA20_POLY1305;
+pub use cryptiom_constants::shared::voice::sframe::LEAF_BITS;
+pub use cryptiom_constants::shared::voice::sframe::REPLAY_WINDOW;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SframeError {

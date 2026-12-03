@@ -4,8 +4,7 @@ use cryptiom_client_model::app::{GuildSnap, perm};
 
 use super::*;
 
-/// Most questions the server can ask (the same limit the guild enforces).
-const MAX_QUESTIONS: usize = 5;
+use cryptiom_constants::frontend::ui::view::applications::MAX_QUESTIONS;
 
 impl ClientView {
     /// The form an applicant fills in before their application is sent.

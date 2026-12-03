@@ -20,9 +20,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::GroupKeyError;
 use crate::ces::ChannelEpochSecret;
 
-/// Receivers keep at most this many skipped keys per sender, for at most [`SKIPPED_KEY_TTL_MICROS`].
-pub const MAX_SKIPPED_KEYS: usize = 2000;
-pub const SKIPPED_KEY_TTL_MICROS: i64 = 7 * 24 * 3600 * 1_000_000;
+pub use cryptiom_constants::shared::group_keys::ratchet::MAX_SKIPPED_KEYS;
+pub use cryptiom_constants::shared::group_keys::ratchet::SKIPPED_KEY_TTL_MICROS;
 
 fn initial_chain(ces: &ChannelEpochSecret, device: &DeviceId, generation: u64) -> Result<[u8; 32], GroupKeyError> {
     let mut info = Vec::with_capacity(6 + 16 + 8);

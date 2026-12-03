@@ -16,10 +16,8 @@ use cryptiom_voice::CallKeyGrant;
 use crate::call::CallKeys;
 use crate::media::key_id;
 
-/// A key is replaced at least this often, even if nothing changed.
-pub const REKEY_EVERY: Duration = Duration::from_secs(10 * 60);
-/// How many generations of another sender's key are kept, so frames already in flight still play.
-const KEPT: usize = 2;
+pub use cryptiom_constants::frontend::client::keyring::REKEY_EVERY;
+use cryptiom_constants::frontend::client::keyring::KEPT;
 
 /// A sender's leaf and its keys by generation, newest first.
 type Held = (u32, Vec<(u64, [u8; 32])>);

@@ -9,7 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use cryptiom_wire::{Obj, Reader, Value, cbor};
 use rustls::pki_types::{CertificateDer, ServerName};
 
-const PREFIX: &str = "cryptiom://server/";
+use cryptiom_constants::shared::pinned_tls::enroll::PREFIX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enrollment {

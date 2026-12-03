@@ -8,10 +8,8 @@ use tract_onnx::prelude::*;
 use crate::classes::{self, CANDIDATE_SCORE, NMS_IOU};
 use crate::{DetectError, Feature};
 
-/// The input of the small (320n) model: a square this many pixels on a side.
-pub const SIDE: usize = 320;
-/// The input of the large (640m) model.
-pub const LARGE_SIDE: usize = 640;
+pub use cryptiom_constants::frontend::detect::infer::SIDE;
+pub use cryptiom_constants::frontend::detect::infer::LARGE_SIDE;
 
 /// How many places in the picture the model may have found something: one per cell at each of its three scales (8, 16 and 32 pixels).
 const fn places(side: usize) -> usize {

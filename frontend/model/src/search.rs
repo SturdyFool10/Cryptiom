@@ -66,7 +66,7 @@ impl Tag {
     }
 }
 
-const KEYS: [(&str, &str); 3] = [("server", "From server"), ("user", "From user"), ("in", "In channel")];
+use cryptiom_constants::frontend::model::search::KEYS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerEntry {

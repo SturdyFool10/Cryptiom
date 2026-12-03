@@ -204,9 +204,8 @@ impl Tier {
     }
 }
 
-/// The most a stream can be asked to carry (kilobits per second): 20 ms of it plus the encryption and relay framing must fit one network packet.
-pub const MAX_KBPS: u32 = 384;
-pub const MIN_KBPS: u32 = 8;
+pub use cryptiom_constants::frontend::model::audio::MAX_KBPS;
+pub use cryptiom_constants::frontend::model::audio::MIN_KBPS;
 
 impl VoiceFormat {
     pub const ALL: [VoiceFormat; 4] = [VoiceFormat::OpusVoice, VoiceFormat::OpusMusic, VoiceFormat::OpusLowDelay, VoiceFormat::FlacMusicians];
@@ -339,8 +338,7 @@ pub fn megabytes_per_hour(kbps: u32) -> f32 {
     kbps as f32 * 1000.0 / 8.0 * 3600.0 * 1.07 / 1_000_000.0
 }
 
-/// The most a volume can be set to by typing it: a thousand times the original. (A number past that only distorts.)
-pub const MAX_PERCENT: f32 = 100_000.0;
+pub use cryptiom_constants::frontend::model::audio::MAX_PERCENT;
 
 /// What this computer does for one person in a call.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

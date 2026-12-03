@@ -123,10 +123,10 @@ pub struct Assertion {
     pub user_verified: bool,
 }
 
-const UP: u8 = 0x01;
-const UV: u8 = 0x04;
-const BE: u8 = 0x08;
-const AT: u8 = 0x40;
+use cryptiom_constants::backend::auth_passkey::UP;
+use cryptiom_constants::backend::auth_passkey::UV;
+use cryptiom_constants::backend::auth_passkey::BE;
+use cryptiom_constants::backend::auth_passkey::AT;
 
 struct ClientData;
 

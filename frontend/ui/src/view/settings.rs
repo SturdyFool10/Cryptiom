@@ -15,7 +15,7 @@ const NAV: [(&str, &[(SettingsPage, &str)]); 4] = [
     ("ADVANCED", &[(SettingsPage::Advanced, "Advanced")]),
 ];
 
-const NAV_WIDTH: f32 = 232.0;
+use cryptiom_constants::frontend::ui::view::settings::NAV_WIDTH;
 
 impl ClientView {
     /// A group of settings under a heading you click to open or close. `head` is its id and its title. Call it again inside `body` to nest groups; `depth` (1 and up

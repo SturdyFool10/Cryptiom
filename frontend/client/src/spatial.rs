@@ -10,12 +10,10 @@ use cryptiom_client_model::audio::Speakers;
 
 use crate::media::SAMPLE_RATE;
 
-/// The most channels an output is mixed for (7.1).
-pub const MAX_CHANNELS: usize = 8;
-const HEAD_RADIUS: f32 = 0.0875;
-const SPEED_OF_SOUND: f32 = 343.0;
-/// A delay line long enough for the largest time difference at 48 kHz (about 32 samples) with room to interpolate.
-const DELAY: usize = 64;
+pub use cryptiom_constants::frontend::client::spatial::MAX_CHANNELS;
+use cryptiom_constants::frontend::client::spatial::HEAD_RADIUS;
+use cryptiom_constants::frontend::client::spatial::SPEED_OF_SOUND;
+use cryptiom_constants::frontend::client::spatial::DELAY;
 
 /// Where each speaker of a layout is (channel index in the stream, azimuth), leaving out the bass channel, which carries no voice.
 pub fn speaker_angles(layout: Speakers) -> &'static [(usize, f32)] {

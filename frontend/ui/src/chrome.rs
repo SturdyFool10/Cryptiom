@@ -7,28 +7,19 @@
 
 use sturdy::window::{HitTestRegions, WindowRect};
 
-pub const BAR_HEIGHT: f32 = 36.0;
-/// Width of each window button.
-pub const BUTTON_WIDTH: f32 = 46.0;
-/// Invisible resize border inside each edge, in logical pixels.
-pub const RESIZE_BORDER: u32 = 6;
-/// The smallest window we lay out for.
-pub const MIN_SIZE: (u32, u32) = (900, 560);
+pub use cryptiom_constants::frontend::ui::chrome::BAR_HEIGHT;
+pub use cryptiom_constants::frontend::ui::chrome::BUTTON_WIDTH;
+pub use cryptiom_constants::frontend::ui::chrome::RESIZE_BORDER;
+pub use cryptiom_constants::frontend::ui::chrome::MIN_SIZE;
 
-pub const BAR_ID: &str = "chrome.bar";
-pub const MINIMIZE_ID: &str = "chrome.minimize";
-pub const MAXIMIZE_ID: &str = "chrome.maximize";
-pub const CLOSE_ID: &str = "chrome.close";
-/// The title area at the left of the bar. The OS swallows every click in a drag region (SDL hands them to the window
-/// manager, so the app never sees them), which means a double-click can only be counted where the OS is *not* dragging.
-/// This zone is that place: double-click it to maximize or restore. The rest of the bar drags the window natively.
-pub const TITLE_ID: &str = "chrome.title";
-pub const TITLE_ZONE_WIDTH: f32 = 220.0;
-/// Everything in the bar that must stay clickable instead of dragging the window. Anything added to the bar later
-/// (a menu, a search box, a status area) goes here too.
-pub const CONTROL_IDS: [&str; 4] = [TITLE_ID, MINIMIZE_ID, MAXIMIZE_ID, CLOSE_ID];
-/// The window buttons, right-aligned in the bar.
-pub const BUTTON_IDS: [&str; 3] = [MINIMIZE_ID, MAXIMIZE_ID, CLOSE_ID];
+pub use cryptiom_constants::frontend::ui::chrome::BAR_ID;
+pub use cryptiom_constants::frontend::ui::chrome::MINIMIZE_ID;
+pub use cryptiom_constants::frontend::ui::chrome::MAXIMIZE_ID;
+pub use cryptiom_constants::frontend::ui::chrome::CLOSE_ID;
+pub use cryptiom_constants::frontend::ui::chrome::TITLE_ID;
+pub use cryptiom_constants::frontend::ui::chrome::TITLE_ZONE_WIDTH;
+pub use cryptiom_constants::frontend::ui::chrome::CONTROL_IDS;
+pub use cryptiom_constants::frontend::ui::chrome::BUTTON_IDS;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {

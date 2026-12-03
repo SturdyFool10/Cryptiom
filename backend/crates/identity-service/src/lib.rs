@@ -127,12 +127,9 @@ struct Ticket {
     expires_at: UtcMicros,
 }
 
-/// The id of every account's password credential (there is one per account).
-pub const PASSWORD_CREDENTIAL_ID: &[u8] = b"password";
-/// A signed-in password has this long to be completed with its passkey.
-const MFA_TTL: i64 = 5 * 60 * 1_000_000;
-/// Most sign-ins waiting for a passkey at once, so a flood of correct passwords cannot grow memory without bound.
-const MAX_PENDING_MFA: usize = 10_000;
+pub use cryptiom_constants::backend::identity_service::PASSWORD_CREDENTIAL_ID;
+use cryptiom_constants::backend::identity_service::MFA_TTL;
+use cryptiom_constants::backend::identity_service::MAX_PENDING_MFA;
 
 /// A password that was right for an account that has a passkey: waiting for the passkey.
 struct PendingMfa {
@@ -162,9 +159,9 @@ pub enum PasswordLogin {
     Mfa(MfaRequest),
 }
 
-const RESERVATION_TTL: i64 = 10 * 60 * 1_000_000;
-const TICKET_TTL: i64 = 15 * 60 * 1_000_000;
-const ASSERTION_TTL: i64 = 5 * 60 * 1_000_000;
+use cryptiom_constants::backend::identity_service::RESERVATION_TTL;
+use cryptiom_constants::backend::identity_service::TICKET_TTL;
+use cryptiom_constants::backend::identity_service::ASSERTION_TTL;
 
 pub struct IdentityService<S> {
     /// The code the first account has to present, while the server has none. See [`IdentityService::arm_setup_code`].

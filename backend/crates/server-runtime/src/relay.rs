@@ -55,10 +55,8 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     serve(socket, relay, async { let _ = tokio::signal::ctrl_c().await; }).await
 }
 
-/// How often each call is told how the relay is doing.
-const REPORT_EVERY: Duration = Duration::from_secs(2);
-/// The share of its time the relay may spend handling datagrams before it counts as unable to keep up.
-const OVERLOADED_AT: f64 = 0.8;
+use cryptiom_constants::backend::server_runtime::relay::REPORT_EVERY;
+use cryptiom_constants::backend::server_runtime::relay::OVERLOADED_AT;
 
 /// The receive loop, split out so tests can drive it on a loopback socket.
 pub async fn serve(socket: UdpSocket, mut relay: Relay, stop: impl std::future::Future<Output = ()>) -> anyhow::Result<()> {

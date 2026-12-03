@@ -13,10 +13,8 @@ use tract_onnx::prelude::*;
 use crate::DetectError;
 use crate::infer::{Plan, load_plan};
 
-/// The model's input is a square this many pixels on a side.
-const SIDE: usize = 224;
-/// How likely the model must think gore is before a picture counts as gore.
-pub const GORE_MIN: f32 = 0.65;
+use cryptiom_constants::frontend::detect::safety::SIDE;
+pub use cryptiom_constants::frontend::detect::safety::GORE_MIN;
 
 /// How likely the model thinks a picture is each kind, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]

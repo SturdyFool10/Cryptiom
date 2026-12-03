@@ -14,7 +14,7 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_fr
 use crate::cert::{DeviceCert, DeviceKind, MAX_CERT_LIFETIME_MICROS};
 use crate::AccountKeyError;
 
-const MAX_EVENT_LEN: usize = 1024;
+use cryptiom_constants::shared::account_keys::log::MAX_EVENT_LEN;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventBody {

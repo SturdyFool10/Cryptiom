@@ -5,11 +5,10 @@ use cryptiom_client_model::app::{CardSnap, MemberSnap, Status};
 
 use super::*;
 
-pub(super) const HANDLE_W: f32 = 6.0;
-/// Half the height it had.
-pub(super) const TOP_BAR_H: f32 = 20.0;
-pub(super) const PANEL_MIN: f32 = 180.0;
-pub(super) const PANEL_MAX: f32 = 440.0;
+pub(super) use cryptiom_constants::frontend::ui::view::layout::HANDLE_W;
+pub(super) use cryptiom_constants::frontend::ui::view::layout::TOP_BAR_H;
+pub(super) use cryptiom_constants::frontend::ui::view::layout::PANEL_MIN;
+pub(super) use cryptiom_constants::frontend::ui::view::layout::PANEL_MAX;
 
 /// Which side panel a drag is resizing.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,8 +32,7 @@ pub(super) enum HomeTab {
     Friends,
 }
 
-/// How long a value glides to its target, in seconds (the engine's tween, eased in and out).
-pub(super) const GLIDE_SECONDS: f32 = 0.25;
+pub(super) use cryptiom_constants::frontend::ui::view::layout::GLIDE_SECONDS;
 
 /// The value of the glide `id` this frame, moving toward `target`. The engine keeps the state; the first call returns `target` itself.
 pub(super) fn glide(ui: &Ui<'_>, id: &str, target: f32) -> f32 {

@@ -25,14 +25,12 @@ use cryptiom_storage::{AccountStatus, DmItem, DmLimits, DmPolicy, DmRelation, Dm
 
 use crate::{IdentityService, perr, store_err};
 
-/// Unread messages are kept this long.
-pub const RETENTION_MICROS: i64 = 30 * 86_400 * 1_000_000;
-/// A message that could not be relayed after this many attempts is parked for an operator.
-pub const MAX_RELAY_ATTEMPTS: u32 = 80;
+pub use cryptiom_constants::backend::identity_service::dm::RETENTION_MICROS;
+pub use cryptiom_constants::backend::identity_service::dm::MAX_RELAY_ATTEMPTS;
 pub const LIMITS: DmLimits = DmLimits { max_items: 10_000, max_requests_per_sender: 5, max_request_senders: 50 };
 
-const OP_SEND: u8 = 20;
-const OP_INCOMING: u8 = 21;
+use cryptiom_constants::backend::identity_service::dm::OP_SEND;
+use cryptiom_constants::backend::identity_service::dm::OP_INCOMING;
 
 /// Which other realms this server talks to, and the installation key each is pinned to.
 pub trait PeerDirectory: Send + Sync {

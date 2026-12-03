@@ -103,10 +103,10 @@ impl SvgAa {
     }
 }
 
-pub const FRAME_LIMIT_FPS: (u32, u32) = (30, 240);
-pub const HDR_UI_WHITE_SCALE: (f32, f32) = (0.1, 8.0);
-pub const HDR_PAPER_WHITE_NITS: (u32, u32) = (0, 1000);
-pub const HDR_LIGHT_LEVEL_NITS: (u32, u32) = (50, 10_000);
+pub use cryptiom_constants::frontend::model::graphics::FRAME_LIMIT_FPS;
+pub use cryptiom_constants::frontend::model::graphics::HDR_UI_WHITE_SCALE;
+pub use cryptiom_constants::frontend::model::graphics::HDR_PAPER_WHITE_NITS;
+pub use cryptiom_constants::frontend::model::graphics::HDR_LIGHT_LEVEL_NITS;
 
 /// Every graphics and performance setting.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

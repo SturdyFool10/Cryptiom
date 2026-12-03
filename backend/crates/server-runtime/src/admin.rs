@@ -65,7 +65,7 @@ pub fn write_backup(db: &dyn cryptiom_storage::Backup, dest: &Path, key: Option<
     result.map_err(|e| e.to_string())
 }
 
-pub const HELP: &str = "commands: identity suspend|unsuspend|delete <issuer-hex> <subject-hex> | identity invite <code> <days> <uses> | identity pending | identity approve|reject <issuer-hex> <subject-hex> | backup identity|guild <new-file-path>";
+pub use cryptiom_constants::backend::server_runtime::admin::HELP;
 
 /// Runs one command line and returns the reply (`ok ...` or `error ...`).
 pub fn handle(ctx: &AdminCtx, line: &str) -> String {

@@ -11,7 +11,7 @@ use cryptiom_client_model::layout::{self, DropAt};
 use super::layout::root_float;
 use super::*;
 
-const ROW_H: f32 = 30.0;
+use cryptiom_constants::frontend::ui::view::channels::ROW_H;
 
 /// The open "Text Channel / Voice Channel / Category" menu.
 pub(super) struct ChanMenu {

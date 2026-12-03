@@ -11,10 +11,8 @@
 use cryptiom_core::AccountRef;
 use cryptiom_wire::{Reader, Value, WireError, account_from_value, account_to_value};
 
-/// The most accounts one message can name. For more, use a role or `@everyone`.
-pub const MAX_MENTIONED_ACCOUNTS: usize = 32;
-/// The most roles one message can name.
-pub const MAX_MENTIONED_ROLES: usize = 8;
+pub use cryptiom_constants::shared::messaging::mention::MAX_MENTIONED_ACCOUNTS;
+pub use cryptiom_constants::shared::messaging::mention::MAX_MENTIONED_ROLES;
 
 /// Whom a message names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

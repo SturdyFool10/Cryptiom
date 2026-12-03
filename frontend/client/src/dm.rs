@@ -18,9 +18,8 @@ use cryptiom_wire::{Obj, Reader, Value, cbor};
 use crate::identity::DeviceIdentity;
 use crate::{ClientError, Result};
 
-const INFO: &[u8] = b"RFC0001 dm payload";
-/// Most devices a payload is sealed to (an account has few).
-const MAX_DEVICES: usize = 16;
+use cryptiom_constants::frontend::client::dm::INFO;
+use cryptiom_constants::frontend::client::dm::MAX_DEVICES;
 
 fn aad(sender: &AccountRef, recipient: &AccountRef, sent_at: UtcMicros) -> Vec<u8> {
     [sender.issuer.as_bytes().as_slice(), sender.subject.as_bytes(), recipient.issuer.as_bytes(), recipient.subject.as_bytes(), &sent_at.as_unix_micros().to_be_bytes()].concat()

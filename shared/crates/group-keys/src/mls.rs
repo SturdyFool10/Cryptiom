@@ -22,10 +22,9 @@ use openmls_traits::types::SignatureScheme;
 use crate::GroupKeyError;
 use crate::ces::ChannelEpochSecret;
 
-/// A private-use MLS credential type that carries a [`DeviceCert`].
-pub const DEVICE_CREDENTIAL_TYPE: u16 = 0xF0A1;
+pub use cryptiom_constants::shared::group_keys::mls::DEVICE_CREDENTIAL_TYPE;
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
-const EXPORTER_LABEL: &str = "RFC0001 channel epoch";
+use cryptiom_constants::shared::group_keys::mls::EXPORTER_LABEL;
 
 fn bad(m: &'static str) -> GroupKeyError {
     GroupKeyError::BadRecord(m)

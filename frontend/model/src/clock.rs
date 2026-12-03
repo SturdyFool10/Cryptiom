@@ -3,14 +3,10 @@
 //! Ordering never uses time (that is `channel_seq`); these rules decide what the person is *shown* and
 //! when to warn them that something is off.
 
-/// Largest clock offset before the user is warned (rule 2).
-pub const WARN_OFFSET_MICROS: i64 = 60 * 1_000_000;
-/// A message composed this long before it was sent is "written offline" (rule 5).
-pub const OFFLINE_MICROS: i64 = 5 * 60 * 1_000_000;
-/// A message that reached the server this long after it was sent is "delayed" (rule 5).
-pub const DELAYED_MICROS: i64 = 60 * 1_000_000;
-/// `client_composed_at` may not be more than this before `client_sent_at` (rule 4).
-pub const MAX_COMPOSE_AGE_MICROS: i64 = 30 * 86_400 * 1_000_000;
+pub use cryptiom_constants::frontend::model::clock::WARN_OFFSET_MICROS;
+pub use cryptiom_constants::frontend::model::clock::OFFLINE_MICROS;
+pub use cryptiom_constants::frontend::model::clock::DELAYED_MICROS;
+pub use cryptiom_constants::frontend::model::clock::MAX_COMPOSE_AGE_MICROS;
 
 /// How far this device's clock is from the server's, measured from `server_now` in HELLO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -14,8 +14,7 @@ use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError, UtcMicros};
 use crate::service::{GuildService, Session};
 use cryptiom_storage::GuildBackend;
 
-/// A declaration older than this is dropped. Clients refresh about every 30 seconds.
-pub const PRESENCE_TTL_MICROS: i64 = 90 * 1_000_000;
+pub use cryptiom_constants::backend::guild_service::presence::PRESENCE_TTL_MICROS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {

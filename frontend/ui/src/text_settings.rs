@@ -216,11 +216,11 @@ choice!(
     NumberStyle { Decimal => "1. 2. 3.", LowerAlpha => "a. b. c.", UpperAlpha => "A. B. C.", LowerRoman => "i. ii. iii.", UpperRoman => "I. II. III." }
 );
 
-pub const SIZE_RANGE: (u16, u16) = (10, 32);
-pub const HEADING_SCALE_RANGE: (f32, f32) = (0.8, 3.0);
-pub const GAP_RANGE: (u16, u16) = (0, 32);
-pub const INDENT_RANGE: (u16, u16) = (8, 60);
-pub const DEFAULT_SCALES: [f32; 6] = [1.8, 1.5, 1.3, 1.15, 1.05, 1.0];
+pub use cryptiom_constants::frontend::ui::text_settings::SIZE_RANGE;
+pub use cryptiom_constants::frontend::ui::text_settings::HEADING_SCALE_RANGE;
+pub use cryptiom_constants::frontend::ui::text_settings::GAP_RANGE;
+pub use cryptiom_constants::frontend::ui::text_settings::INDENT_RANGE;
+pub use cryptiom_constants::frontend::ui::text_settings::DEFAULT_SCALES;
 
 /// The constructs that can be turned off, by the name kept in the settings file, with what to call each in the settings.
 pub const FEATURES: [(&str, &str, &str); 21] = [
@@ -656,9 +656,8 @@ pub fn themes_dir() -> Option<PathBuf> {
     Some(config_dir()?.join("themes"))
 }
 
-/// The biggest theme file that is read, and the most that are: a folder of hundreds is fine, a runaway one is not.
-const MAX_THEME_FILE: u64 = 256 * 1024;
-const MAX_THEMES: usize = 10_000;
+use cryptiom_constants::frontend::ui::text_settings::MAX_THEME_FILE;
+use cryptiom_constants::frontend::ui::text_settings::MAX_THEMES;
 
 /// Every built-in theme, then the person's own from the themes folder (made if it is not there yet, so it can be found), in file-name order.
 /// A file that cannot be read, is not a theme, or names a theme that is already listed is skipped, and the reason is logged.

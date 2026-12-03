@@ -836,8 +836,7 @@ pub struct MarkdownColors {
     pub caution: Rgba,
 }
 
-/// The contrast every Markdown color has against the panels (WCAG's level AA for text).
-pub const MARKDOWN_CONTRAST: f32 = 4.5;
+pub use cryptiom_constants::frontend::model::theme::MARKDOWN_CONTRAST;
 
 impl Theme {
     /// The Markdown colors for this theme: a different hue for each kind of code token and each alert, kept apart from each other by

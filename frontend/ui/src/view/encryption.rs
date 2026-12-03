@@ -34,8 +34,7 @@ pub(super) struct PendingPlain {
     pub(super) reply_ping: bool,
 }
 
-/// The warning shown before every unencrypted message.
-pub(super) const PLAIN_WARNING: &str = "Unencrypted mode means that the server can see what you say, if you are OK with the server program being able to see the content of your message then go ahead";
+pub(super) use cryptiom_constants::frontend::ui::view::encryption::PLAIN_WARNING;
 
 impl ClientView {
     /// How the next message in this channel will be sent.

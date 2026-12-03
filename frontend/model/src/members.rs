@@ -411,9 +411,8 @@ pub fn linked_mentions(text: &str, label_of: &dyn Fn(&Target) -> String) -> Stri
     })
 }
 
-/// The marks put round a mention's name by [`marked_mentions`].
-pub const MARK_OPEN: char = '\u{E000}';
-pub const MARK_CLOSE: char = '\u{E001}';
+pub use cryptiom_constants::frontend::model::members::MARK_OPEN;
+pub use cryptiom_constants::frontend::model::members::MARK_CLOSE;
 
 /// The text with each stored mention as `@name` between [`MARK_OPEN`] and [`MARK_CLOSE`], so that after the text has been through Markdown the
 /// places the mentions ended up can be found and colored.
@@ -438,7 +437,7 @@ pub fn disambiguate(roster: &[(String, String)]) -> Vec<(String, String)> {
         .collect()
 }
 
-pub const BOT_BADGE: &str = "BOT";
+pub use cryptiom_constants::frontend::model::members::BOT_BADGE;
 
 /// The consent text shown before adding a bot. It names every channel the bot would read, and says
 /// plainly that its operator receives the plaintext.

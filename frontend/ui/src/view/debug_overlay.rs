@@ -10,19 +10,15 @@ use sturdy::ui::ElementScope;
 
 use super::*;
 
-/// Frames of history the graph and the FPS average cover.
-const HISTORY: usize = 180;
-/// The frame time one 60 Hz display refresh allows, for the budget line.
-const BUDGET_MS: f32 = 1000.0 / 60.0;
-const PANEL_WIDTH: f32 = 400.0;
-const MARGIN: f32 = 12.0;
-const HISTORY_HEIGHT: f32 = 48.0;
-const BAR_WIDTH: f32 = 150.0;
-const BAR_HEIGHT: f32 = 8.0;
-/// The most rows shown per list; the rest are summed into one "more" row.
-const MAX_ROWS: usize = 14;
-/// The frame graph's pass lists are re-read at this interval so the numbers stay legible.
-const TIMINGS_REFRESH_SECONDS: f32 = 0.1;
+use cryptiom_constants::frontend::ui::view::debug_overlay::HISTORY;
+use cryptiom_constants::frontend::ui::view::debug_overlay::BUDGET_MS;
+use cryptiom_constants::frontend::ui::view::debug_overlay::PANEL_WIDTH;
+use cryptiom_constants::frontend::ui::view::debug_overlay::MARGIN;
+use cryptiom_constants::frontend::ui::view::debug_overlay::HISTORY_HEIGHT;
+use cryptiom_constants::frontend::ui::view::debug_overlay::BAR_WIDTH;
+use cryptiom_constants::frontend::ui::view::debug_overlay::BAR_HEIGHT;
+use cryptiom_constants::frontend::ui::view::debug_overlay::MAX_ROWS;
+use cryptiom_constants::frontend::ui::view::debug_overlay::TIMINGS_REFRESH_SECONDS;
 
 pub(super) struct DebugOverlay {
     /// Milliseconds between frames, newest last.

@@ -89,17 +89,13 @@ pub struct Emoji {
 
 mod emoji_data;
 
-/// The Unicode emoji version of the data, times ten.
-pub const DATA_VERSION: u16 = 180;
+pub use cryptiom_constants::frontend::model::emoji::DATA_VERSION;
 
-/// The picker's categories, in Unicode's order.
-pub const GROUPS: [&str; 9] = ["Smileys & Emotion", "People & Body", "Animals & Nature", "Food & Drink", "Travel & Places", "Activities", "Objects", "Symbols", "Flags"];
+pub use cryptiom_constants::frontend::model::emoji::GROUPS;
 
-/// One emoji standing for each category, for its tab.
-pub const GROUP_ICONS: [&str; 9] = ["😀", "🧑", "🐻", "🍔", "🚗", "⚽", "💡", "🔣", "🏁"];
+pub use cryptiom_constants::frontend::model::emoji::GROUP_ICONS;
 
-/// The skin tones, light to dark, with a color to show for each.
-pub const TONE_SWATCHES: [(&str, u32); 5] = [("Light", 0xF7DEC6), ("Medium-light", 0xE6B98E), ("Medium", 0xC48E5E), ("Medium-dark", 0x8D5A33), ("Dark", 0x4B2D1B)];
+pub use cryptiom_constants::frontend::model::emoji::TONE_SWATCHES;
 
 /// Every emoji, grouped and in Unicode's order, without skin-tone variants.
 pub fn all() -> &'static [Emoji] {

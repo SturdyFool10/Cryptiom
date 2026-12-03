@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 flacenc = { workspace = true }
 claxon = { workspace = true }
 cryptiom-account-keys = { workspace = true }

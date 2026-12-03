@@ -1132,6 +1132,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 name = "cryptiom-account-keys"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1145,6 +1146,7 @@ dependencies = [
 name = "cryptiom-account-vault"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1207,6 +1209,7 @@ version = "0.1.0"
 dependencies = [
  "cryptiom-account-vault",
  "cryptiom-auth-recovery",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-eventing",
@@ -1236,6 +1239,7 @@ dependencies = [
  "cryptiom-client",
  "cryptiom-client-model",
  "cryptiom-client-passkey",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-detect",
@@ -1253,6 +1257,7 @@ dependencies = [
 name = "cryptiom-attachments"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1271,6 +1276,7 @@ dependencies = [
 name = "cryptiom-auth-native"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1283,6 +1289,7 @@ name = "cryptiom-auth-passkey"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cryptiom-constants",
  "cryptiom-crypto-suite",
  "ed25519-dalek 3.0.0",
  "p256 0.13.2",
@@ -1304,6 +1311,7 @@ dependencies = [
 name = "cryptiom-auth-recovery"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1315,6 +1323,7 @@ dependencies = [
 name = "cryptiom-auth-totp"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "data-encoding",
  "hmac 0.13.0",
@@ -1336,6 +1345,7 @@ dependencies = [
  "cryptiom-auth-native",
  "cryptiom-auth-recovery",
  "cryptiom-client-model",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-dm",
@@ -1365,6 +1375,7 @@ dependencies = [
 name = "cryptiom-client-model"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "serde",
  "serde_json",
 ]
@@ -1391,6 +1402,7 @@ dependencies = [
 name = "cryptiom-client-qr"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "png 0.17.16",
  "qrcode",
  "thiserror 2.0.21",
@@ -1410,9 +1422,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cryptiom-constants"
+version = "0.1.0"
+
+[[package]]
 name = "cryptiom-core"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "rand 0.10.4",
  "sha2 0.11.1",
  "thiserror 2.0.21",
@@ -1425,6 +1442,7 @@ version = "0.1.0"
 dependencies = [
  "argon2 0.6.0",
  "chacha20poly1305 0.11.0",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-wire",
  "ed25519-dalek 3.0.0",
@@ -1453,6 +1471,7 @@ name = "cryptiom-detect"
 version = "0.1.0"
 dependencies = [
  "cryptiom-client-model",
+ "cryptiom-constants",
  "cryptiom-crypto-suite",
  "image",
  "thiserror 2.0.21",
@@ -1465,6 +1484,7 @@ dependencies = [
 name = "cryptiom-dm"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1475,6 +1495,7 @@ dependencies = [
 name = "cryptiom-eula"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-crypto-suite",
 ]
 
@@ -1482,6 +1503,7 @@ dependencies = [
 name = "cryptiom-eventing"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
 ]
 
@@ -1501,6 +1523,7 @@ dependencies = [
  "cryptiom-auth-recovery",
  "cryptiom-client",
  "cryptiom-client-passkey",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-dm",
@@ -1543,6 +1566,7 @@ name = "cryptiom-group-keys"
 version = "0.1.0"
 dependencies = [
  "cryptiom-account-keys",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-guild-state",
@@ -1574,6 +1598,7 @@ dependencies = [
  "cryptiom-adapter-local-eventing",
  "cryptiom-adapter-sqlite",
  "cryptiom-attachments",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-delivery",
@@ -1597,6 +1622,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "cryptiom-account-keys",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-invites",
@@ -1609,6 +1635,7 @@ dependencies = [
 name = "cryptiom-history"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-group-keys",
@@ -1620,6 +1647,9 @@ dependencies = [
 [[package]]
 name = "cryptiom-icons"
 version = "0.1.0"
+dependencies = [
+ "cryptiom-constants",
+]
 
 [[package]]
 name = "cryptiom-identity-core"
@@ -1652,6 +1682,7 @@ dependencies = [
  "cryptiom-auth-native",
  "cryptiom-auth-passkey",
  "cryptiom-auth-recovery",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-dm",
@@ -1669,6 +1700,7 @@ dependencies = [
 name = "cryptiom-invites"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1681,6 +1713,7 @@ name = "cryptiom-messaging"
 version = "0.1.0"
 dependencies = [
  "cryptiom-account-keys",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-group-keys",
@@ -1696,6 +1729,7 @@ version = "0.1.0"
 dependencies = [
  "cryptiom-account-keys",
  "cryptiom-attachments",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-group-keys",
@@ -1719,6 +1753,7 @@ dependencies = [
 name = "cryptiom-pings"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-wire",
 ]
@@ -1728,6 +1763,7 @@ name = "cryptiom-pinned-tls"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cryptiom-constants",
  "cryptiom-server-trust",
  "cryptiom-wire",
  "rustls",
@@ -1739,6 +1775,7 @@ dependencies = [
 name = "cryptiom-rate-limit"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "rand 0.10.4",
  "thiserror 2.0.21",
@@ -1748,6 +1785,7 @@ dependencies = [
 name = "cryptiom-server-pki"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-pinned-tls",
  "cryptiom-server-trust",
@@ -1768,6 +1806,7 @@ dependencies = [
  "cryptiom-adapter-sqlite",
  "cryptiom-auth-passkey",
  "cryptiom-configuration",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-delivery",
@@ -1791,6 +1830,7 @@ dependencies = [
 name = "cryptiom-server-trust"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1803,6 +1843,7 @@ name = "cryptiom-sessions"
 version = "0.1.0"
 dependencies = [
  "cryptiom-account-keys",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1837,6 +1878,7 @@ version = "0.1.0"
 dependencies = [
  "cryptiom-account-vault",
  "cryptiom-auth-recovery",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-guild-state",
@@ -1872,6 +1914,7 @@ dependencies = [
  "cryptiom-audio",
  "cryptiom-client-model",
  "cryptiom-client-qr",
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-eula",
  "cryptiom-icons",
@@ -1888,6 +1931,7 @@ name = "cryptiom-video"
 version = "0.1.0"
 dependencies = [
  "cryptiom-audio",
+ "cryptiom-constants",
  "ffmpeg-next",
  "ffmpeg-sys-next",
  "tracing",
@@ -1897,6 +1941,7 @@ dependencies = [
 name = "cryptiom-voice"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
  "cryptiom-wire",
@@ -1917,6 +1962,7 @@ dependencies = [
 name = "cryptiom-wire"
 version = "0.1.0"
 dependencies = [
+ "cryptiom-constants",
  "cryptiom-core",
  "thiserror 2.0.21",
 ]

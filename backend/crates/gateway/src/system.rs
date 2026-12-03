@@ -28,7 +28,7 @@ use tokio::sync::watch;
 use crate::tests::{Conn, connect, decode, err_code, hex};
 use crate::{GatewayState, IdentityState, identity_router, serve, serve_router};
 
-const DAY: i64 = 86_400_000_000;
+use cryptiom_constants::backend::gateway::system::DAY;
 
 struct InProcess(Arc<IdentityService<SqliteStore>>);
 

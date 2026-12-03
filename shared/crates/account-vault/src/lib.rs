@@ -13,10 +13,9 @@ use cryptiom_crypto_suite::{CryptoError, random};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
 use thiserror::Error;
 
-/// Default vault quota (section 13.3).
-pub const DEFAULT_QUOTA_BYTES: usize = 10 * 1024 * 1024;
-const BUCKET: usize = 1024;
-const MAX_CONTENT: usize = 1024 * 1024;
+pub use cryptiom_constants::shared::account_vault::DEFAULT_QUOTA_BYTES;
+use cryptiom_constants::shared::account_vault::BUCKET;
+use cryptiom_constants::shared::account_vault::MAX_CONTENT;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum VaultError {

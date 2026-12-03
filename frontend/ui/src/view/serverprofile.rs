@@ -5,9 +5,8 @@ use cryptiom_client_model::app::{GuildSnap, NotifyLevel};
 use super::typography::OptionKind;
 use super::*;
 
-const TRAIT_FIELDS: usize = 5;
-/// The longest description the server accepts (the same limit the client enforces).
-const MAX_DESCRIPTION: usize = 300;
+use cryptiom_constants::frontend::ui::view::serverprofile::TRAIT_FIELDS;
+use cryptiom_constants::frontend::ui::view::serverprofile::MAX_DESCRIPTION;
 
 impl ClientView {
     /// Fills the dialog's fields from the server's current profile.

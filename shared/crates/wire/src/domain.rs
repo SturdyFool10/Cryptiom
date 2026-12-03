@@ -9,10 +9,9 @@
 //! `dCBOR(Header) || SHA-256(dCBOR(Inner without key 5))`, section 11.2); the caller builds that
 //! byte string and passes it as `body`.
 
-/// Version 1 is defined by RFC 0001.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub use cryptiom_constants::shared::wire::domain::PROTOCOL_VERSION;
 
-const PREFIX: &[u8] = b"RFC0001";
+use cryptiom_constants::shared::wire::domain::PREFIX;
 
 macro_rules! labels {
     ($($variant:ident => $text:literal),+ $(,)?) => {

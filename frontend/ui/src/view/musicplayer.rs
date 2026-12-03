@@ -15,12 +15,11 @@ use super::previews::clock_text;
 use super::videoplayer::{VideoTexture, upload};
 use super::*;
 
-const BAR_W: f32 = 500.0;
-const BAR_H: f32 = 76.0;
-const CARD_W: f32 = 420.0;
-const COVER: f32 = 340.0;
-/// Past this many seconds into a song, "previous" goes to its start instead of the song before.
-const RESTART_AFTER: f64 = 3.0;
+use cryptiom_constants::frontend::ui::view::musicplayer::BAR_W;
+use cryptiom_constants::frontend::ui::view::musicplayer::BAR_H;
+use cryptiom_constants::frontend::ui::view::musicplayer::CARD_W;
+use cryptiom_constants::frontend::ui::view::musicplayer::COVER;
+use cryptiom_constants::frontend::ui::view::musicplayer::RESTART_AFTER;
 
 /// One sound of a message.
 #[derive(Clone)]

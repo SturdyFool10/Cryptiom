@@ -5,10 +5,8 @@ use cryptiom_client_model::app::{GuildSnap, MessageSnap, perm};
 use super::typography::OptionKind;
 use super::*;
 
-/// How long a new poll takes votes, as the form offers (seconds; 0 is until closed by nobody: never).
-pub(super) const POLL_LENGTHS: [(&str, u64); 4] = [("Never closes", 0), ("1 hour", 3600), ("1 day", 86_400), ("1 week", 604_800)];
-/// Options the form has room for (the most a poll holds is ten).
-pub(super) const POLL_FIELDS: usize = 6;
+pub(super) use cryptiom_constants::frontend::ui::view::threads::POLL_LENGTHS;
+pub(super) use cryptiom_constants::frontend::ui::view::threads::POLL_FIELDS;
 
 impl ClientView {
     /// A poll under its question: each option with a bar of the votes it has. Clicking one votes (and clicking yours again takes it back).
@@ -306,8 +304,7 @@ impl ClientView {
     }
 }
 
-/// How many replies in a row it takes to offer a thread.
-const REPLY_RUN: usize = 3;
+use cryptiom_constants::frontend::ui::view::threads::REPLY_RUN;
 
 /// The message a chain of replies started from, and how many replies deep message `i` is (each answers the one before; a message that is not
 /// a reply is 0 deep). `None` for a message that is not a reply, or whose chain leaves the list.

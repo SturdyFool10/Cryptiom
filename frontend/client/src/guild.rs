@@ -65,8 +65,7 @@ impl Presence {
     }
 }
 
-/// How long "never" is: far enough that no clock reaches it, small enough that time arithmetic cannot overflow.
-pub const NEVER_EXPIRES: i64 = i64::MAX / 4;
+pub use cryptiom_constants::frontend::client::guild::NEVER_EXPIRES;
 
 /// What someone choosing the options of a new invite decides, as on Discord.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,10 +115,9 @@ pub enum MessageKind {
     Vote { target: String, choices: Vec<u32> },
 }
 
-/// Limits of a poll.
-pub const MAX_POLL_QUESTION: usize = 300;
-pub const MAX_POLL_OPTION: usize = 100;
-pub const MAX_POLL_OPTIONS: usize = 10;
+pub use cryptiom_constants::frontend::client::guild::MAX_POLL_QUESTION;
+pub use cryptiom_constants::frontend::client::guild::MAX_POLL_OPTION;
+pub use cryptiom_constants::frontend::client::guild::MAX_POLL_OPTIONS;
 
 /// Something to send into a channel.
 pub enum Outgoing<'a> {
@@ -244,11 +242,9 @@ impl Sealing {
     }
 }
 
-/// The content type of an unencrypted message's signed content: a text and the sender's display name.
-/// Longest unencrypted message, in characters.
-pub const MAX_PLAIN_TEXT: usize = 4000;
+pub use cryptiom_constants::frontend::client::guild::MAX_PLAIN_TEXT;
 
-const PLAIN_CONTENT_TYPE: &str = "application/vnd.cryptiom.message+cbor";
+use cryptiom_constants::frontend::client::guild::PLAIN_CONTENT_TYPE;
 
 struct EpochKeys {
     ces: ChannelEpochSecret,

@@ -11,9 +11,9 @@ use zeroize::ZeroizeOnDrop;
 
 use crate::CryptoError;
 
-pub const PUBLIC_KEY_LEN: usize = 32;
-pub const SECRET_KEY_LEN: usize = 32;
-pub const SIGNATURE_LEN: usize = 64;
+pub use cryptiom_constants::shared::crypto_suite::sign::PUBLIC_KEY_LEN;
+pub use cryptiom_constants::shared::crypto_suite::sign::SECRET_KEY_LEN;
+pub use cryptiom_constants::shared::crypto_suite::sign::SIGNATURE_LEN;
 
 #[derive(ZeroizeOnDrop)]
 pub struct SigningKey(ed25519_dalek::SigningKey);

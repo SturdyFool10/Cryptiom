@@ -17,9 +17,8 @@ use cryptiom_crypto_suite::CryptoError;
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-const MAX_LEN: usize = 2 * 1024;
-/// A grant older than this is refused (it cannot be held back and replayed much later).
-pub const GRANT_TTL_MICROS: i64 = 15 * 60 * 1_000_000;
+use cryptiom_constants::shared::voice::call_key::MAX_LEN;
+pub use cryptiom_constants::shared::voice::call_key::GRANT_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CallKeyError {

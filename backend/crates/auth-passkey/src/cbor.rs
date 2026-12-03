@@ -19,8 +19,8 @@ pub enum Cbor {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Malformed;
 
-const MAX_DEPTH: u32 = 6;
-const MAX_ITEMS: usize = 64;
+use cryptiom_constants::backend::auth_passkey::cbor::MAX_DEPTH;
+use cryptiom_constants::backend::auth_passkey::cbor::MAX_ITEMS;
 
 /// Parses one item from the front of `b` and returns it with the number of bytes it used.
 pub fn parse(b: &[u8]) -> Result<(Cbor, usize), Malformed> {

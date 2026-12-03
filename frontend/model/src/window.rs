@@ -104,8 +104,8 @@ choice! {
     }
 }
 
-pub const UI_OPACITY_PERCENT: (u8, u8) = (0, 100);
-pub const TINT_OPACITY_PERCENT: (u8, u8) = (0, 100);
+pub use cryptiom_constants::frontend::model::window::UI_OPACITY_PERCENT;
+pub use cryptiom_constants::frontend::model::window::TINT_OPACITY_PERCENT;
 
 /// Every setting of how the window is composed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

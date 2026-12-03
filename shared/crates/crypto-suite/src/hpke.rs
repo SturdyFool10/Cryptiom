@@ -17,9 +17,9 @@ use crate::CryptoError;
 
 type Kem = X25519HkdfSha256;
 
-pub const PUBLIC_KEY_LEN: usize = 32;
-pub const SECRET_KEY_LEN: usize = 32;
-pub const ENC_LEN: usize = 32;
+pub use cryptiom_constants::shared::crypto_suite::hpke::PUBLIC_KEY_LEN;
+pub use cryptiom_constants::shared::crypto_suite::hpke::SECRET_KEY_LEN;
+pub use cryptiom_constants::shared::crypto_suite::hpke::ENC_LEN;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct HpkePublicKey(<Kem as KemTrait>::PublicKey);

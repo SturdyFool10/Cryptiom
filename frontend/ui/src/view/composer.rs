@@ -11,8 +11,7 @@ use sturdy::widgets::{RichSpan, ScrollbarStyle};
 
 use super::*;
 
-/// The most files one message can carry.
-pub(super) const MAX_PENDING: usize = 10;
+pub(super) use cryptiom_constants::frontend::ui::view::composer::MAX_PENDING;
 
 /// A file waiting to be sent with the next message.
 pub(super) struct PendingFile {
@@ -45,10 +44,9 @@ fn kind_of(name: &str) -> Kind {
     }
 }
 
-/// A picture bigger than this is not read just to show its preview.
-const PREVIEW_READ_MAX: u64 = 32 * 1024 * 1024;
-const PREVIEW_W: f32 = 180.0;
-const PREVIEW_H: f32 = 130.0;
+use cryptiom_constants::frontend::ui::view::composer::PREVIEW_READ_MAX;
+use cryptiom_constants::frontend::ui::view::composer::PREVIEW_W;
+use cryptiom_constants::frontend::ui::view::composer::PREVIEW_H;
 
 fn next_key() -> String {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -98,10 +96,9 @@ impl PendingFile {
     }
 }
 
-/// The box grows to this many lines and then scrolls.
-const MAX_LINES: u32 = 3;
-const PAD_X: i32 = 10;
-const PAD_Y: i32 = 8;
+use cryptiom_constants::frontend::ui::view::composer::MAX_LINES;
+use cryptiom_constants::frontend::ui::view::composer::PAD_X;
+use cryptiom_constants::frontend::ui::view::composer::PAD_Y;
 
 /// A span of `len` characters with nothing special about it.
 fn plain(start: usize, len: usize) -> RichSpan {

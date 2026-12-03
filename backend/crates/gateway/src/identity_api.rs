@@ -58,8 +58,7 @@ impl<S: IdentityStore + 'static> IdentityState<S> {
     }
 }
 
-/// Longest a client may be held waiting for mail.
-const MAX_WAIT_SECS: u64 = 30;
+use cryptiom_constants::backend::gateway::identity_api::MAX_WAIT_SECS;
 
 type St<S> = State<Arc<IdentityState<S>>>;
 type Api<T> = Result<T, ApiError>;
@@ -472,8 +471,7 @@ async fn team_invite<S: IdentityStore + 'static>(State(st): St<S>, headers: Head
 
 // ---- direct messages (amendment 21) ----
 
-/// An envelope or relay frame: a 64 KiB payload plus framing.
-const DM_BODY: usize = 72 * 1024;
+use cryptiom_constants::backend::gateway::identity_api::DM_BODY;
 
 #[derive(serde::Deserialize)]
 struct DmPage {
@@ -616,8 +614,7 @@ async fn ping_list<S: IdentityStore + 'static>(State(st): St<S>, Query(p): Query
     Ok(reply(items?))
 }
 
-/// The largest delivery body: a couple of thousand parcels.
-const PING_BODY: usize = 1024 * 1024;
+use cryptiom_constants::backend::gateway::identity_api::PING_BODY;
 
 
 async fn dm_inbox<S: IdentityStore + 'static>(State(st): St<S>, Query(p): Query<DmPage>, headers: HeaderMap) -> Api<Response> {

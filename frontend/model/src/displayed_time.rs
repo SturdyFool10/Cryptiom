@@ -94,8 +94,8 @@ choice! {
     }
 }
 
-const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+use cryptiom_constants::frontend::model::displayed_time::MONTHS;
+use cryptiom_constants::frontend::model::displayed_time::WEEKDAYS;
 
 /// Every setting for how dates and times are written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

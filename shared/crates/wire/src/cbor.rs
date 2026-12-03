@@ -56,8 +56,7 @@ impl Value {
     }
 }
 
-/// Critical keys are 0-999, optional keys are 1000 and above (RFC 0001 section 5.1).
-pub const FIRST_OPTIONAL_KEY: u64 = 1000;
+pub use cryptiom_constants::shared::wire::cbor::FIRST_OPTIONAL_KEY;
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum CborError {

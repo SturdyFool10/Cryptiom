@@ -127,8 +127,8 @@ pub struct SearchSession {
     pub cursor: usize,
 }
 
-pub const MAX_SUGGESTIONS: usize = 6;
-pub const MAX_RESULTS: usize = 40;
+pub use cryptiom_constants::frontend::model::shell::MAX_SUGGESTIONS;
+pub use cryptiom_constants::frontend::model::shell::MAX_RESULTS;
 
 #[derive(Clone, Debug)]
 pub struct Shell {

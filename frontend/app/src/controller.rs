@@ -14,10 +14,8 @@ use cryptiom_client_model::emoji;
 use cryptiom_client_model::app::{NotifyLevel, PingKind, PingSnap, CardSnap, DeviceSnap, SafetyState, KeyedSnap, WebhookSnap, CallSnap, MemberSnap, RoleSnap, ParticipantSnap, ChannelSnap, LayoutKind, LayoutSnap, Command, DmSnap, Event, FileSnap, GuildSnap, InviteSnap, MessageSnap, DisclosureSnap, PersonSnap, Protection, ReactionSnap, ReportItemSnap, ReportSnap, SendMode, SentReportSnap, Snapshot, Status, TeamMemberSnap, TeamRoleSnap, TeamSnap, WaitingSnap, RegistrationSnap, PasskeyPolicySnap, safe_file_name};
 use cryptiom_client::StoredMessage;
 
-/// How often the worker looks for new messages when nothing else is happening.
-const POLL_EVERY: Duration = Duration::from_millis(1500);
-/// How often to ask who is typing in the channel on screen.
-const TYPING_LOOK_EVERY: Duration = Duration::from_millis(1500);
+use cryptiom_constants::frontend::app::controller::POLL_EVERY;
+use cryptiom_constants::frontend::app::controller::TYPING_LOOK_EVERY;
 
 /// Where a security key's PIN request waits for the person's answer.
 type PinSlot = std::sync::Arc<std::sync::Mutex<Option<StdSender<String>>>>;

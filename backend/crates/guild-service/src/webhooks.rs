@@ -16,8 +16,7 @@ use cryptiom_storage::{GuildBackend, WebhookPost, WebhookStore};
 
 use crate::service::{GuildService, Session};
 
-/// The longest post, in characters.
-pub const MAX_WEBHOOK_TEXT: usize = 2000;
+pub use cryptiom_constants::backend::guild_service::webhooks::MAX_WEBHOOK_TEXT;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }

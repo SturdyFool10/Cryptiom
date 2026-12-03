@@ -24,8 +24,7 @@ const BOLD_ITALIC: &[u8] = include_bytes!("../assets/fonts/MapleMono-NF-BoldItal
 /// offers draws the same on every computer, instead of depending on how recent the installed emoji font is.
 const BUNDLED_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoColorEmoji.ttf");
 
-/// Color emoji installed on the computer, first match wins (used only if the bundled one cannot be).
-const EMOJI: &[&str] = &["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", "Twemoji Mozilla", "EmojiOne Color"];
+use cryptiom_constants::frontend::ui::fonts::EMOJI;
 
 /// Other scripts, in the order they are tried. Each is used if installed.
 const SCRIPTS: &[&str] = &[
@@ -69,8 +68,7 @@ fn open_type_features(settings: &TextSettings) -> String {
     if own.is_empty() { list(DEFAULT_FEATURES) } else { own }
 }
 
-/// What is on when the person has not named any: kerning, ligatures, contextual alternates, old-style and proportional numbers.
-const DEFAULT_FEATURES: &str = "kern, liga, calt, onum, pnum";
+use cryptiom_constants::frontend::ui::fonts::DEFAULT_FEATURES;
 
 /// The stack for one kind of text: the chosen family (or the built-in face), then emoji, then the scripts it lacks. Also returns the
 /// families used, for the log. `family` is used only if it is installed.

@@ -17,15 +17,11 @@ use crate::audio::{Output, Ring};
 use crate::hw;
 use crate::{Command, Cue, Frame, Info, Shared, State, Tags, Track, lock};
 
-/// The picture queue holds this many; the worker waits when it is full.
-const MAX_QUEUED_FRAMES: usize = 6;
-/// The sound queue holds about this many seconds; the worker waits when it has that much.
-const MAX_QUEUED_AUDIO: f64 = 1.0;
-/// Pictures are no bigger than this (a bigger video is scaled down as it is decoded: a 4K picture every frame is a lot to copy).
-const MAX_WIDTH: u32 = 1920;
-const MAX_HEIGHT: u32 = 1080;
-/// The tallest a cover picture is made.
-const COVER_HEIGHT: u32 = 1024;
+use cryptiom_constants::frontend::video::decode::MAX_QUEUED_FRAMES;
+use cryptiom_constants::frontend::video::decode::MAX_QUEUED_AUDIO;
+use cryptiom_constants::frontend::video::decode::MAX_WIDTH;
+use cryptiom_constants::frontend::video::decode::MAX_HEIGHT;
+use cryptiom_constants::frontend::video::decode::COVER_HEIGHT;
 
 fn err(what: &str) -> impl Fn(ffmpeg::Error) -> String + '_ {
     move |e| format!("{what}: {e}")

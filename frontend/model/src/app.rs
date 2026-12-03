@@ -746,8 +746,7 @@ pub struct CallSnap {
     pub started_micros: i64,
 }
 
-/// The share of packets lost (in thousandths) from which a connection is said not to keep up.
-pub const LOSS_WARNING_PERMILLE: u16 = 50;
+pub use cryptiom_constants::frontend::model::app::LOSS_WARNING_PERMILLE;
 
 /// How the call is doing, as far as this computer can tell: what the voice server reports about itself and about what reaches it, what reaches this computer,
 /// and whether this computer keeps up with the work.
@@ -940,10 +939,8 @@ pub fn duration_words(secs: i64) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
-/// How long a new invite lasts, as the invite dialog offers (seconds; 0 is never).
-pub const EXPIRY_CHOICES: [(&str, u64); 8] = [("30 minutes", 1800), ("1 hour", 3600), ("6 hours", 21_600), ("12 hours", 43_200), ("1 day", 86_400), ("7 days", 604_800), ("30 days", 2_592_000), ("Never", 0)];
-/// How many people a new invite admits (0 is no limit).
-pub const USE_CHOICES: [(&str, u64); 10] = [("No limit", 0), ("1 use", 1), ("5 uses", 5), ("10 uses", 10), ("25 uses", 25), ("50 uses", 50), ("100 uses", 100), ("250 uses", 250), ("500 uses", 500), ("1000 uses", 1000)];
+pub use cryptiom_constants::frontend::model::app::EXPIRY_CHOICES;
+pub use cryptiom_constants::frontend::model::app::USE_CHOICES;
 
 /// What a person tells everyone they are doing. They choose it; nothing is guessed from activity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1038,8 +1035,7 @@ pub struct FileSnap {
     pub spoiler: bool,
 }
 
-/// Pictures over this size (100 MB) are previewed only when the person asks; smaller ones are fetched and shown by themselves.
-pub const PREVIEW_ASK_BYTES: u64 = 100_000_000;
+pub use cryptiom_constants::frontend::model::app::PREVIEW_ASK_BYTES;
 
 impl FileSnap {
     /// Pictures the window can show inline (any size: see [`FileSnap::asks_before_preview`]).
@@ -1298,8 +1294,7 @@ pub fn call_protection(epoch: u64, live: &CallQuality) -> String {
     )
 }
 
-/// Voice bitrate, in kilobits per second (full-band mono Opus, VBR).
-pub const VOICE_KBPS: u32 = 48;
+pub use cryptiom_constants::frontend::model::app::VOICE_KBPS;
 
 impl Snapshot {
     pub fn dm(&self, peer: &str) -> Option<&DmSnap> {
@@ -1424,8 +1419,7 @@ thread_local! {
     static NOW_MICROS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
 }
 
-/// How old a message must be (in microseconds) before it shows its date as well as the time.
-const DATED_AFTER_MICROS: i64 = 86_400 * 1_000_000;
+use cryptiom_constants::frontend::model::app::DATED_AFTER_MICROS;
 
 /// Chooses how dates and times are written (on this thread).
 pub fn set_displayed_time(display: crate::displayed_time::DisplayedTime) {
@@ -1542,8 +1536,7 @@ pub fn date_time(at_micros: i64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} {}", day / 3600, day % 3600 / 60, zone_label(at_micros))
 }
 
-/// Why someone may report a message, as the report dialog offers.
-pub const REPORT_REASONS: [&str; 5] = ["Spam or scams", "Harassment or hate", "Threats or violence", "Illegal content", "Something else"];
+pub use cryptiom_constants::frontend::model::app::REPORT_REASONS;
 
 #[cfg(test)]
 mod tests {

@@ -19,8 +19,7 @@ use cryptiom_voice::relay::MediaTicket;
 
 use crate::service::{GuildService, Session};
 
-/// How long one relay session lasts before the client renews its ticket (which re-checks it still belongs in the call).
-pub const MEDIA_SESSION_SECS: i64 = 60;
+pub use cryptiom_constants::backend::guild_service::voice::MEDIA_SESSION_SECS;
 
 /// Where the media relay is and the key tickets are sealed to.
 #[derive(Clone)]
@@ -40,8 +39,7 @@ pub struct MediaGrant {
     pub session_until: UtcMicros,
 }
 
-/// A participant with no sign of life for this long is dropped.
-pub const IDLE_TTL_MICROS: i64 = 120 * 1_000_000;
+pub use cryptiom_constants::backend::guild_service::voice::IDLE_TTL_MICROS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Participant {
@@ -102,11 +100,9 @@ struct Inner {
     started: HashMap<(GuildId, ChannelId), UtcMicros>,
 }
 
-/// Most sealed keys held for one device; older ones are dropped (a newer key from the same sender replaces them anyway).
-const MAX_MAIL: usize = 64;
-/// Most recipients in one post, and the largest sealed key.
-const MAX_RECIPIENTS: usize = 256;
-const MAX_SEALED_KEY: usize = 1024;
+use cryptiom_constants::backend::guild_service::voice::MAX_MAIL;
+use cryptiom_constants::backend::guild_service::voice::MAX_RECIPIENTS;
+use cryptiom_constants::backend::guild_service::voice::MAX_SEALED_KEY;
 
 #[derive(Default)]
 pub struct VoiceRegistry {

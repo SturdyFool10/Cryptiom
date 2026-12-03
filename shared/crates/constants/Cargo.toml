@@ -1,0 +1,10 @@
+[package]
+name = "cryptiom-constants"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Every named constant of the app, grouped by crate and module"
+
+[lints]
+workspace = true

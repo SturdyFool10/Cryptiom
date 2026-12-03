@@ -10,8 +10,7 @@ use std::path::{Path, PathBuf};
 
 use cryptiom_crypto_suite::hash::Sha256Stream;
 
-/// How much the cache may hold before the oldest files are removed (at start-up).
-pub const CACHE_LIMIT_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub use cryptiom_constants::frontend::client::filecache::CACHE_LIMIT_BYTES;
 
 /// Where the ciphertext of received files is kept: only this account may enter.
 pub fn cache_dir() -> PathBuf {

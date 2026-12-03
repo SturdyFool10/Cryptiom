@@ -140,11 +140,9 @@ pub(super) fn copy_text(ui: &mut Ui<'_>, text: &str) {
     }
 }
 
-/// The bullet sets to choose from (one character per list level, cycling).
-const BULLET_SETS: [&str; 5] = ["\u{2022}\u{25E6}\u{25AA}", "-*+", "\u{25AA}\u{25AB}", "\u{2192}\u{21D2}", "\u{25CF}\u{25CB}\u{25C6}"];
+use cryptiom_constants::frontend::ui::view::typography::BULLET_SETS;
 
-/// The color settings, in the groups they are shown in: (id, title).
-const COLOR_GROUPS: [(&str, &str); 4] = [("text", "Text and links"), ("blocks", "Blocks"), ("alerts", "Alerts"), ("code", "Code")];
+use cryptiom_constants::frontend::ui::view::typography::COLOR_GROUPS;
 
 fn color_group(slot: ColorSlot) -> &'static str {
     match slot {

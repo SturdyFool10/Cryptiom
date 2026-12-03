@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true }
 bytes = { workspace = true }

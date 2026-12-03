@@ -106,8 +106,7 @@ impl PinnedTls {
     }
 }
 
-/// The most an ordinary answer may be.
-const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+use cryptiom_constants::frontend::client::transport::MAX_RESPONSE;
 
 impl Transport for PinnedTls {
     fn transfer(&mut self, method: &str, path: &str, bearer: Option<&str>, upload: Option<(u64, &mut dyn Read)>, sink: Option<(&mut dyn Write, u64)>) -> Result<Response> {

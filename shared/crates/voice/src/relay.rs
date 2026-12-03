@@ -29,14 +29,13 @@ use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, cbor};
 use thiserror::Error;
 
-pub const WIRE_VERSION: u8 = 1;
-/// Largest datagram either side sends: under a typical path MTU after IP and UDP headers.
-pub const MAX_DATAGRAM: usize = 1400;
-const HEADER: usize = 14;
+pub use cryptiom_constants::shared::voice::relay::WIRE_VERSION;
+pub use cryptiom_constants::shared::voice::relay::MAX_DATAGRAM;
+use cryptiom_constants::shared::voice::relay::HEADER;
 /// Largest media payload (an SFrame packet) inside a datagram.
 pub const MAX_PAYLOAD: usize = MAX_DATAGRAM - HEADER - aead::TAG_LEN;
-const MAX_TICKET: usize = 700;
-const HPKE_INFO: &[u8] = b"RFC0001 media-ticket";
+use cryptiom_constants::shared::voice::relay::MAX_TICKET;
+use cryptiom_constants::shared::voice::relay::HPKE_INFO;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -292,8 +291,7 @@ struct Session {
     up_lost: u32,
 }
 
-/// The most participants a report names (only the ones losing packets are named).
-const MAX_REPORT_ENTRIES: usize = 150;
+use cryptiom_constants::shared::voice::relay::MAX_REPORT_ENTRIES;
 
 /// What the relay tells everyone in a call every couple of seconds: whether it can keep up, and who is losing packets on the way up to it. A client works out its own
 /// losses on the way down from the counters of what it receives.

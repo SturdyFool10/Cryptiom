@@ -11,9 +11,9 @@ use cryptiom_crypto_suite::aead::{self, AeadKey};
 use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
 use cryptiom_crypto_suite::random;
 
-const MAGIC: &[u8; 16] = b"CRYPTIOM-BACKUP1";
-const INFO: &[u8] = b"RFC0001 backup";
-const CHUNK: usize = 64 * 1024;
+use cryptiom_constants::backend::storage::backup_crypt::MAGIC;
+use cryptiom_constants::backend::storage::backup_crypt::INFO;
+use cryptiom_constants::backend::storage::backup_crypt::CHUNK;
 
 fn nonce(index: u64, last: bool) -> [u8; 12] {
     let mut n = [0u8; 12];

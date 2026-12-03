@@ -11,9 +11,7 @@ use cryptiom_detect::model::Model;
 use cryptiom_detect::{DetectError, Detector, Safety};
 use std::path::Path;
 
-/// After the model could not be had, the next picture waits this long before it tries again, so a computer with no network is not asked
-/// to try for every picture.
-const RETRY_AFTER: Duration = Duration::from_secs(60);
+use cryptiom_constants::frontend::app::scanner::RETRY_AFTER;
 
 struct Job {
     file_id: String,

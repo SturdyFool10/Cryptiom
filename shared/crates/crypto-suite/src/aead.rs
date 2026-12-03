@@ -12,9 +12,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::CryptoError;
 
-pub const KEY_LEN: usize = 32;
-pub const NONCE_LEN: usize = 12;
-pub const TAG_LEN: usize = 16;
+pub use cryptiom_constants::shared::crypto_suite::aead::KEY_LEN;
+pub use cryptiom_constants::shared::crypto_suite::aead::NONCE_LEN;
+pub use cryptiom_constants::shared::crypto_suite::aead::TAG_LEN;
 
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct AeadKey([u8; KEY_LEN]);

@@ -6,12 +6,10 @@
 
 use std::collections::HashSet;
 
-/// What the link of spoiler number `n` points at: `cryptiom-spoiler:n`.
-pub const SCHEME: &str = "cryptiom-spoiler:";
+pub use cryptiom_constants::frontend::model::spoiler::SCHEME;
 
-/// The longest bar drawn for a hidden spoiler, so a long secret does not give away its length or fill the screen.
-const BAR_MAX: usize = 14;
-const HIDDEN_GLYPH: char = '\u{2592}';
+use cryptiom_constants::frontend::model::spoiler::BAR_MAX;
+use cryptiom_constants::frontend::model::spoiler::HIDDEN_GLYPH;
 
 /// A message ready to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]

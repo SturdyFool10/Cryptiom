@@ -16,10 +16,9 @@ use opus::{Application, Channels, Decoder, Encoder};
 
 use crate::{ClientError, Result};
 
-pub const SAMPLE_RATE: u32 = 48_000;
-/// 20 ms at 48 kHz.
-pub const FRAME_SAMPLES: usize = 960;
-const MAX_PACKET: usize = 1400;
+pub use cryptiom_constants::frontend::client::media::SAMPLE_RATE;
+pub use cryptiom_constants::frontend::client::media::FRAME_SAMPLES;
+use cryptiom_constants::frontend::client::media::MAX_PACKET;
 
 /// An Opus encoder for one channel (a voice) or two (a stereo microphone; a mono receiver still decodes it, as both sides mixed), tuned as `format` says and
 /// held to `kbps` kilobits per second for the whole stream. Every format is Opus, which describes itself in each packet, so receivers need to be told nothing.
@@ -41,14 +40,10 @@ fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder>
     Ok(encoder)
 }
 
-/// What kind of audio a frame carries: the first byte of what is encrypted (so the relay cannot see it, and anyone can decode whatever anyone sends).
-const TAG_OPUS: u8 = 1;
-const TAG_FLAC: u8 = 2;
-/// A lossless frame is a quarter of a 20 ms frame (5 ms, 240 samples a channel): small enough that even noise, which does not compress, fits one network packet
-/// (240 samples of stereo is 960 bytes), and the least delay.
-const FLAC_CHUNK: usize = FRAME_SAMPLES / 4;
-/// The most a lossless piece may be on the wire; bigger is refused rather than split.
-const MAX_FLAC_BYTES: usize = 1100;
+use cryptiom_constants::frontend::client::media::TAG_OPUS;
+use cryptiom_constants::frontend::client::media::TAG_FLAC;
+use cryptiom_constants::frontend::client::media::FLAC_CHUNK;
+use cryptiom_constants::frontend::client::media::MAX_FLAC_BYTES;
 
 /// One 5 ms piece of `channels` interleaved 16-bit samples as a standalone FLAC stream (the stream header is 42 bytes; each piece can be decoded alone).
 fn flac_encode(pcm: &[i16], channels: u8) -> Result<Vec<u8>> {
@@ -125,12 +120,9 @@ pub struct LinkQuality {
     pub up_loss: HashMap<u32, u16>,
 }
 
-/// How long a relay report is believed (it comes every two seconds; a silent relay is not "all well" for long).
-const REPORT_VALID: Duration = Duration::from_secs(7);
-/// How long the loss on the way down is counted over before it is read.
-const DOWN_WINDOW: Duration = Duration::from_secs(3);
-/// Fewer datagrams than this in a window say nothing about loss.
-const DOWN_MIN_SAMPLES: u32 = 20;
+use cryptiom_constants::frontend::client::media::REPORT_VALID;
+use cryptiom_constants::frontend::client::media::DOWN_WINDOW;
+use cryptiom_constants::frontend::client::media::DOWN_MIN_SAMPLES;
 
 pub struct MediaPipe {
     link: LinkQuality,

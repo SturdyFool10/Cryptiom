@@ -89,11 +89,9 @@ pub(super) struct ReportState {
     checked: Option<Instant>,
 }
 
-/// The permission bits that mean you handle reports: MODERATE_REPORTS and ADMINISTRATOR.
-const HANDLE_REPORTS: u64 = (1 << 16) | (1 << 18);
+use cryptiom_constants::frontend::client::client::reports::HANDLE_REPORTS;
 
-/// How often a moderator's client looks for new reports.
-const CHECK_EVERY: Duration = Duration::from_secs(45);
+use cryptiom_constants::frontend::client::client::reports::CHECK_EVERY;
 
 fn devices_of(log: &cryptiom_account_keys::AccountKeyLog) -> Vec<(DeviceId, HpkePublicKey)> {
     let now = UtcMicros::now();

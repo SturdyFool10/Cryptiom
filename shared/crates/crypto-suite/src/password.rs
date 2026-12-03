@@ -27,9 +27,9 @@ pub const STORED_COST: Argon2Params = Argon2Params { memory_kib: 19 * 1024, iter
 /// The default cost of the device-side hash. Heavy, because it is the one that slows guessing.
 pub const DEFAULT_CLIENT_COST: Argon2Params = Argon2Params { memory_kib: 64 * 1024, iterations: 3, parallelism: 1 };
 
-const SALT_DOMAIN: &[u8] = b"cryptiom password salt v1\0";
-const RECORD_VERSION: u8 = 1;
-const RECORD_LEN: usize = 1 + 12 + 16 + 32;
+use cryptiom_constants::shared::crypto_suite::password::SALT_DOMAIN;
+use cryptiom_constants::shared::crypto_suite::password::RECORD_VERSION;
+use cryptiom_constants::shared::crypto_suite::password::RECORD_LEN;
 
 /// What a client will accept as the device-side cost. A realm cannot make a phone allocate gigabytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub fn derive_verifier(password: &str, realm_address: &str, handle: &str, cost: 
     derive_key(password.as_bytes(), &password_salt(realm_address, handle), cost.0)
 }
 
-const SEAL_DOMAIN: &[u8] = b"cryptiom password seal v1\0";
+use cryptiom_constants::shared::crypto_suite::password::SEAL_DOMAIN;
 
 /// A second key from the same password, unrelated to the verifier (different salt), used on the person's devices to seal the
 /// account's secret keys so a new computer can open them with the password alone. The realm never receives it, but anyone

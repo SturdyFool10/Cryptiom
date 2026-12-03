@@ -36,15 +36,11 @@ impl Default for Palette {
     }
 }
 
-/// Pixels per module in the finished image, and the width of the empty border in modules.
-const MODULE_PX: u32 = 10;
-const QUIET_MODULES: usize = 2;
-/// The drawing is made this many times larger and then averaged down.
-const SUPERSAMPLE: u32 = 4;
-/// How round the corners are, as a fraction of a module.
-const ROUNDNESS: f32 = 0.40;
-/// Cubic Bezier constant for a quarter circle.
-const K: f32 = 0.5523;
+use cryptiom_constants::frontend::qr::MODULE_PX;
+use cryptiom_constants::frontend::qr::QUIET_MODULES;
+use cryptiom_constants::frontend::qr::SUPERSAMPLE;
+use cryptiom_constants::frontend::qr::ROUNDNESS;
+use cryptiom_constants::frontend::qr::K;
 
 /// The QR matrix for `text`: its width and whether each module is dark (row by row).
 pub fn matrix(text: &str) -> Result<(usize, Vec<bool>), QrError> {

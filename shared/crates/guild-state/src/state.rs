@@ -15,9 +15,8 @@ use cryptiom_invites::{Invite, InviteId, InviteSecret};
 use crate::error::GuildError;
 use crate::event::{EventBody, GuildEvent, MAX_ANSWER_BYTES, MAX_NICKNAME_CHARS, MAX_QUESTIONS, MAX_QUESTION_BYTES};
 
-/// The longest a timeout or other temporary change may run (as on Discord).
-const MAX_TIMED_MICROS: i64 = 28 * 24 * 3600 * 1_000_000;
-const MAX_TIMED_PER_MEMBER: usize = 8;
+use cryptiom_constants::shared::guild_state::state::MAX_TIMED_MICROS;
+use cryptiom_constants::shared::guild_state::state::MAX_TIMED_PER_MEMBER;
 use crate::model::{Channel, ChannelKind, EventId, Expression, ExpressionId, MAX_EVENTS, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE, OverwriteTarget, Role, RoleId, ScheduledEvent, TimedGrant, Webhook, WebhookId};
 use crate::perms::Permissions;
 

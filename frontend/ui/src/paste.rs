@@ -6,8 +6,7 @@
 
 use std::path::PathBuf;
 
-/// Picture kinds the clipboard may offer, best first, with the ending the name gets.
-const IMAGES: [(&str, &str); 5] = [("image/png", "png"), ("image/jpeg", "jpg"), ("image/webp", "webp"), ("image/gif", "gif"), ("image/bmp", "bmp")];
+use cryptiom_constants::frontend::ui::paste::IMAGES;
 
 /// What the clipboard held that is not text.
 pub(crate) enum Pasted {

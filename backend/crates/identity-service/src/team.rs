@@ -22,8 +22,8 @@ pub mod perm {
     pub const ALL: u64 = (1 << 5) - 1;
 }
 
-pub const MAX_ROLES: usize = 50;
-const MAX_ROLE_NAME: usize = 32;
+pub use cryptiom_constants::backend::identity_service::team::MAX_ROLES;
+use cryptiom_constants::backend::identity_service::team::MAX_ROLE_NAME;
 
 /// What someone may do on this server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

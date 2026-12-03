@@ -7,10 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-/// How often a start is repeated while the person is still typing (the server's limit is 30 seconds).
-pub const HEARTBEAT: Duration = Duration::from_secs(25);
-/// Typing is over this long after the last keystroke or composition change, even with text still in the box.
-pub const IDLE: Duration = Duration::from_secs(8);
+pub use cryptiom_constants::frontend::model::typing::HEARTBEAT;
+pub use cryptiom_constants::frontend::model::typing::IDLE;
 
 /// What to tell the server.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -16,7 +16,7 @@ use cryptiom_guild_state::HistoryPolicy;
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-const MAX_SHARE_LEN: usize = 256 * 1024;
+use cryptiom_constants::shared::history::MAX_SHARE_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum HistoryError {

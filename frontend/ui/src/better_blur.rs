@@ -10,16 +10,11 @@ use std::time::{Duration, Instant};
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-/// The effect's id in KWin: the name of its plugin library, which is also what `kwinrc` uses (`<id>Enabled`).
-const PLUGIN_ID: &str = "better_blur_dx";
-/// The Desktop Effects page, for `kcmshell6`. The effect's own settings are a plugin of that page (they install under
-/// KWin's effect configs, not as a module of their own), so they open from the effect's configure button there.
-const CONFIG_MODULE: &str = "kcm_kwin_effects";
-const RECHECK_EVERY: Duration = Duration::from_secs(5);
-/// The window class (Wayland app id) the effect matches the window by.
-pub const WINDOW_CLASS: &str = "org.sturdyfool10.Cryptiom";
-/// The effect's settings group in `kwinrc`.
-const CONFIG_GROUP: &str = "Effect-better-blur-dx";
+use cryptiom_constants::frontend::ui::better_blur::PLUGIN_ID;
+use cryptiom_constants::frontend::ui::better_blur::CONFIG_MODULE;
+use cryptiom_constants::frontend::ui::better_blur::RECHECK_EVERY;
+pub use cryptiom_constants::frontend::ui::better_blur::WINDOW_CLASS;
+use cryptiom_constants::frontend::ui::better_blur::CONFIG_GROUP;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BetterBlurDx {

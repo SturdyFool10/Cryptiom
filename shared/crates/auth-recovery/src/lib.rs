@@ -10,12 +10,11 @@ use cryptiom_wire::{Obj, Reader, cbor};
 use thiserror::Error;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-pub const CODES_PER_KIT: usize = 10;
-const CODE_BYTES: usize = 16;
-const CODE_CHARS: usize = 26;
-const HKDF_SALT: &[u8] = b"RFC0001 recovery";
-/// Crockford base32 (no I, L, O, U).
-const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+pub use cryptiom_constants::shared::auth_recovery::CODES_PER_KIT;
+use cryptiom_constants::shared::auth_recovery::CODE_BYTES;
+use cryptiom_constants::shared::auth_recovery::CODE_CHARS;
+use cryptiom_constants::shared::auth_recovery::HKDF_SALT;
+use cryptiom_constants::shared::auth_recovery::ALPHABET;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RecoveryError {

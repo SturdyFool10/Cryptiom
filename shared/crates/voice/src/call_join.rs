@@ -9,10 +9,9 @@ use cryptiom_crypto_suite::{CryptoError, random};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-const MAX_LEN: usize = 8 * 1024;
-const MAX_KEY_PACKAGE: usize = 4 * 1024;
-/// A call-join is valid for this long after it was signed.
-pub const CALL_JOIN_TTL_MICROS: i64 = 5 * 60 * 1_000_000;
+use cryptiom_constants::shared::voice::call_join::MAX_LEN;
+use cryptiom_constants::shared::voice::call_join::MAX_KEY_PACKAGE;
+pub use cryptiom_constants::shared::voice::call_join::CALL_JOIN_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CallJoinError {

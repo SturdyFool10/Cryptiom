@@ -11,11 +11,10 @@ pub(super) struct ThemeWork {
 }
 use super::*;
 
-/// How tall a card of the list is, how big the square showing the theme is, and how much of the list shows at once.
-const ROW: f32 = 68.0;
-const CARD_SQUARE: f32 = 56.0;
-const LIST_HEIGHT: f32 = 340.0;
-const DROP_WIDTH: f32 = 360.0;
+use cryptiom_constants::frontend::ui::view::themes::ROW;
+use cryptiom_constants::frontend::ui::view::themes::CARD_SQUARE;
+use cryptiom_constants::frontend::ui::view::themes::LIST_HEIGHT;
+use cryptiom_constants::frontend::ui::view::themes::DROP_WIDTH;
 
 impl ClientView {
     /// The body of the Theme group: the dropdown and the buttons for the themes folder.

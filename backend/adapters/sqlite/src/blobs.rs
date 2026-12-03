@@ -8,8 +8,7 @@ fn arr<const N: usize>(b: Vec<u8>) -> Result<[u8; N]> {
     b.try_into().map_err(|_| StoreError::Corrupt("wrong-length id".into()))
 }
 
-/// The largest piece read from an upload at a time.
-const PIECE: usize = 64 * 1024;
+use cryptiom_constants::backend::adapters_sqlite::blobs::PIECE;
 
 impl SqliteStore {
     /// Where the file of a blob is (or would be): one folder per guild.

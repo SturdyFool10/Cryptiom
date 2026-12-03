@@ -1,0 +1,53 @@
+//! Constants of `cryptiom-guild-service` (backend/crates/guild-service), by the module they were in.
+
+pub mod pings {
+    /// A subscription not renewed in this long is dropped.
+    pub const SUBSCRIPTION_TTL_MICROS: i64 = 48 * 3600 * 1_000_000;
+}
+pub mod presence {
+    /// A declaration older than this is dropped. Clients refresh about every 30 seconds.
+    pub const PRESENCE_TTL_MICROS: i64 = 90 * 1_000_000;
+}
+pub mod profiles {
+    /// Most bytes of a signed card.
+    pub const MAX_CARD_BYTES: usize = 4 * 1024;
+    /// Most bytes of an avatar picture.
+    pub const MAX_AVATAR_BYTES: usize = 192 * 1024;
+}
+pub mod service {
+    /// Messages for the previous epoch are still accepted this long after a change, unless a removal closed it.
+    pub const PREVIOUS_EPOCH_GRACE_MICROS: i64 = 5 * 60 * 1_000_000;
+    /// Largest GroupInfo (with its ratchet tree) the server will store.
+    pub const MAX_GROUP_INFO: usize = 512 * 1024;
+    /// Largest handshake message.
+    pub const MAX_MLS_MESSAGE: usize = 256 * 1024;
+    /// Per-account upload volume per hour.
+    pub const UPLOAD_BYTES_PER_HOUR: u64 = 4 * 1024 * 1024 * 1024;
+    /// Unbound uploads are deleted after this long.
+    pub const UNBOUND_UPLOAD_TTL_MICROS: i64 = 24 * 3600 * 1_000_000;
+    pub const MAX_REPORT_BYTES: usize = 4 * 1024 * 1024;
+    /// The most one emoji or sound file may be. There is no limit on how many a guild has; this only stops one request filling the disk.
+    pub const MAX_EXPRESSION_BYTES: usize = 32 * 1024 * 1024;
+}
+pub mod typing {
+    /// The server treats typing as stopped this long after the last start.
+    pub const TYPING_TTL_SECS: u64 = 30;
+    /// Clients repeat a start this often while the person is still typing (inside the expiry, with room for a slow network).
+    pub const TYPING_HEARTBEAT_SECS: u64 = 25;
+    pub const TTL_MICROS: i64 = TYPING_TTL_SECS as i64 * 1_000_000;
+}
+pub mod voice {
+    /// How long one relay session lasts before the client renews its ticket (which re-checks it still belongs in the call).
+    pub const MEDIA_SESSION_SECS: i64 = 60;
+    /// A participant with no sign of life for this long is dropped.
+    pub const IDLE_TTL_MICROS: i64 = 120 * 1_000_000;
+    /// Most sealed keys held for one device; older ones are dropped (a newer key from the same sender replaces them anyway).
+    pub const MAX_MAIL: usize = 64;
+    /// Most recipients in one post, and the largest sealed key.
+    pub const MAX_RECIPIENTS: usize = 256;
+    pub const MAX_SEALED_KEY: usize = 1024;
+}
+pub mod webhooks {
+    /// The longest post, in characters.
+    pub const MAX_WEBHOOK_TEXT: usize = 2000;
+}

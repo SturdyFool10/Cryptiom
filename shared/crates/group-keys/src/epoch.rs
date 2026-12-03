@@ -17,7 +17,7 @@ use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError,
 use crate::GroupKeyError;
 use crate::ces::{ChannelEpochSecret, matches_commit};
 
-const MAX_RECORD_LEN: usize = 512 * 1024;
+use cryptiom_constants::shared::group_keys::epoch::MAX_RECORD_LEN;
 
 /// HPKE `info` for sealing a CES: `"RFC0001 ces" || channel_id || epoch || shard_id || shard_epoch`.
 pub fn seal_info(channel: &ChannelId, epoch: u64, shard_id: u32, shard_epoch: u64) -> Vec<u8> {

@@ -6,8 +6,7 @@
 
 use crate::spoiler;
 
-/// The most characters of the answered message that a reply shows.
-pub const MAX_CHARS: usize = 120;
+pub use cryptiom_constants::frontend::model::reply::MAX_CHARS;
 
 /// What is left of `text` to show in a reply: its first line with the markers of block content taken off, pictures and spoilers removed,
 /// and cut to [`MAX_CHARS`]. The result is Markdown for inline parsing. Empty when nothing of it can be shown (a picture alone).

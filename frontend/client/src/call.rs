@@ -17,15 +17,10 @@ use cryptiom_client_model::audio::Audio;
 use crate::media::{MediaPipe, level};
 use crate::{ClientError, Result};
 
-/// Frames quieter than this are not sent (voice activity detection), after a short hangover.
-const VAD_LEVEL: f32 = 0.008;
-/// How long the microphone stays open after the last loud frame, so the end of a word is not cut off (counted in frames of whatever size the format uses).
-const HANGOVER: Duration = Duration::from_millis(300);
-/// How often the call looks for work: sound captured, packets arrived. A packet that arrives waits at most this long to be played, and a frame this long to be sent, so
-/// it is small (the sound system's own buffers are about as big).
-const TICK: Duration = Duration::from_millis(5);
-/// A participant counts as speaking for this long after their last audible frame.
-pub const SPEAKING_FOR: Duration = Duration::from_millis(400);
+use cryptiom_constants::frontend::client::call::VAD_LEVEL;
+use cryptiom_constants::frontend::client::call::HANGOVER;
+use cryptiom_constants::frontend::client::call::TICK;
+pub use cryptiom_constants::frontend::client::call::SPEAKING_FOR;
 
 /// The SFrame keys in force: this device's own sender key (named by `epoch`, its generation, and `my_leaf`) and the
 /// sender keys other participants have sent it, each under its key id.
@@ -78,8 +73,7 @@ impl CallStatus {
     }
 }
 
-/// A tick of the call loop this much behind is late: the computer is not keeping up with the work.
-const LATE: Duration = Duration::from_millis(40);
+use cryptiom_constants::frontend::client::call::LATE;
 
 enum Cmd {
     Mute(bool),

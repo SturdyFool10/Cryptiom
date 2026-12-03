@@ -114,9 +114,9 @@ impl PersonCard {
     }
 }
 
-const ROW_H: f32 = 30.0;
-pub(super) const MENU_W: f32 = 290.0;
-const UNFOLD: f32 = 0.16;
+use cryptiom_constants::frontend::ui::view::menu::ROW_H;
+pub(super) use cryptiom_constants::frontend::ui::view::menu::MENU_W;
+use cryptiom_constants::frontend::ui::view::menu::UNFOLD;
 
 impl ClientView {
     /// The pointer position if element `id` was right-clicked this frame.

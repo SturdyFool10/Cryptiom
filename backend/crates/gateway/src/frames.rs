@@ -4,11 +4,10 @@
 
 use cryptiom_wire::{CborError, Limits, Obj, Reader, Value, WireError, cbor};
 
-pub const SUBPROTOCOL: &str = "rfc0001.v1.cbor";
-pub const MAX_FRAME_LEN: usize = 64 * 1024;
-pub const DEFAULT_HEARTBEAT_MS: u64 = 30_000;
-/// Dispatches are buffered this long per session so a client can resume.
-pub const RESUME_WINDOW_SECS: u64 = 300;
+pub use cryptiom_constants::backend::gateway::frames::SUBPROTOCOL;
+pub use cryptiom_constants::backend::gateway::frames::MAX_FRAME_LEN;
+pub use cryptiom_constants::backend::gateway::frames::DEFAULT_HEARTBEAT_MS;
+pub use cryptiom_constants::backend::gateway::frames::RESUME_WINDOW_SECS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+cryptiom-constants = { workspace = true }
 chrono = { workspace = true }
 cryptiom-eula = { workspace = true }
 cryptiom-client-model = { workspace = true }

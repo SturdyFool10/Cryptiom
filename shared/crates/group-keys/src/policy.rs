@@ -3,17 +3,13 @@
 use cryptiom_core::UtcMicros;
 use cryptiom_guild_state::HistoryPolicy;
 
-pub const ADD_BATCH_WINDOW_DEFAULT_SECS: u32 = 60;
-pub const ADD_BATCH_WINDOW_MIN_SECS: u32 = 10;
-pub const ADD_BATCH_WINDOW_MAX_SECS: u32 = 300;
-/// Single-shard: an MLS update commit at least this often per device.
-pub const MLS_UPDATE_INTERVAL_SECS: i64 = 7 * 24 * 3600;
-/// Multi-shard: a new CES at least this often.
-pub const CES_ROTATION_SECS: i64 = 24 * 3600;
-/// Multi-shard: a new CES after this many messages in one epoch.
-pub const CES_MAX_MESSAGES: u64 = 1 << 20;
-/// Keep a from_join epoch's secret this long after the epoch ends, for delayed messages.
-pub const FROM_JOIN_GRACE_SECS: i64 = 24 * 3600;
+pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_DEFAULT_SECS;
+pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MIN_SECS;
+pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MAX_SECS;
+pub use cryptiom_constants::shared::group_keys::policy::MLS_UPDATE_INTERVAL_SECS;
+pub use cryptiom_constants::shared::group_keys::policy::CES_ROTATION_SECS;
+pub use cryptiom_constants::shared::group_keys::policy::CES_MAX_MESSAGES;
+pub use cryptiom_constants::shared::group_keys::policy::FROM_JOIN_GRACE_SECS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {

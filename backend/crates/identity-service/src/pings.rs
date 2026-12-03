@@ -25,14 +25,10 @@ use cryptiom_storage::IdentityStore;
 
 use crate::IdentityService;
 
-/// The most pings kept for one person; the oldest go first.
-pub const KEEP_PER_ACCOUNT: usize = 500;
-/// How long a ping is kept.
-pub const KEEP_MICROS: i64 = 7 * 24 * 3600 * 1_000_000;
-/// The most pings one guild can put in a person's mailbox in a minute.
-const PER_GUILD_PER_MINUTE: u32 = 120;
-/// A person counts as online this long after their device last called in (it calls in at least every 30 seconds while it is running).
-pub const ONLINE_FOR_MICROS: i64 = 60 * 1_000_000;
+pub use cryptiom_constants::backend::identity_service::pings::KEEP_PER_ACCOUNT;
+pub use cryptiom_constants::backend::identity_service::pings::KEEP_MICROS;
+use cryptiom_constants::backend::identity_service::pings::PER_GUILD_PER_MINUTE;
+pub use cryptiom_constants::backend::identity_service::pings::ONLINE_FOR_MICROS;
 
 #[derive(Default)]
 struct Box_ {

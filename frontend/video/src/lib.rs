@@ -20,8 +20,7 @@ use std::time::Instant;
 
 use audio::Ring;
 
-/// The speeds the player offers.
-pub const SPEEDS: [f32; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+pub use cryptiom_constants::frontend::video::SPEEDS;
 
 /// How big the picture is made, at most: lower is lighter on a slow computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

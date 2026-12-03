@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ClientError, Result};
 
-const MAGIC: &[u8; 8] = b"CRYPTPF1";
+use cryptiom_constants::frontend::client::profile::MAGIC;
 
 fn bad(m: impl std::fmt::Display) -> ClientError {
     ClientError::Local(m.to_string())

@@ -4,8 +4,7 @@ use cryptiom_core::AccountRef;
 
 use crate::GroupKeyError;
 
-/// A channel with at most this many devices is a single MLS group.
-pub const MAX_SHARD_DEVICES: usize = 4096;
+pub use cryptiom_constants::shared::group_keys::shards::MAX_SHARD_DEVICES;
 
 /// Assigns accounts to shards of at most `cap` devices, keeping every device of one account in the
 /// same shard. Returns, per shard, the accounts in it.

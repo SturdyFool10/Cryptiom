@@ -16,13 +16,11 @@ pub(super) struct ReactTarget {
     pub(super) anchor: String,
 }
 
-const COLUMNS: usize = 9;
-const CELL: f32 = 36.0;
-const GRID_H: f32 = 252.0;
-/// Most recent picks kept.
-const RECENT_MAX: usize = 36;
-/// The tab of the emoji you used last; the categories follow it.
-const RECENT_TAB: usize = 0;
+use cryptiom_constants::frontend::ui::view::emoji::COLUMNS;
+use cryptiom_constants::frontend::ui::view::emoji::CELL;
+use cryptiom_constants::frontend::ui::view::emoji::GRID_H;
+use cryptiom_constants::frontend::ui::view::emoji::RECENT_MAX;
+use cryptiom_constants::frontend::ui::view::emoji::RECENT_TAB;
 
 fn swatch(v: u32) -> Rgba {
     [((v >> 16) & 0xFF) as f32 / 255.0, ((v >> 8) & 0xFF) as f32 / 255.0, (v & 0xFF) as f32 / 255.0, 1.0]

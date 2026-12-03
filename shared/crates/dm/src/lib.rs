@@ -17,15 +17,12 @@ use cryptiom_crypto_suite::{CryptoError, random};
 use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-/// Largest opaque payload (a Padme-padded ciphertext with its framing).
-pub const MAX_PAYLOAD: usize = 64 * 1024;
-const MAX_ENVELOPE: usize = MAX_PAYLOAD + 1024;
-const MAX_FRAME: usize = MAX_ENVELOPE + 512;
-/// An envelope must be this fresh when its own server first accepts it.
-pub const ENVELOPE_TTL_MICROS: i64 = 5 * 60 * 1_000_000;
-/// A relay frame is signed again on every delivery attempt, so it can be short-lived.
-pub const RELAY_TTL_MICROS: i64 = 10 * 60 * 1_000_000;
-const SKEW_MICROS: i64 = 60 * 1_000_000;
+pub use cryptiom_constants::shared::dm::MAX_PAYLOAD;
+use cryptiom_constants::shared::dm::MAX_ENVELOPE;
+use cryptiom_constants::shared::dm::MAX_FRAME;
+pub use cryptiom_constants::shared::dm::ENVELOPE_TTL_MICROS;
+pub use cryptiom_constants::shared::dm::RELAY_TTL_MICROS;
+use cryptiom_constants::shared::dm::SKEW_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DmError {
@@ -68,8 +65,7 @@ pub struct DmEnvelope {
     ext: Vec<(Value, Value)>,
 }
 
-/// Most members a group DM may have, the sender included. Clients enforce it; servers cannot see groups.
-pub const MAX_GROUP_MEMBERS: usize = 10;
+pub use cryptiom_constants::shared::dm::MAX_GROUP_MEMBERS;
 
 impl DmEnvelope {
     const KEYS: &'static [u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
