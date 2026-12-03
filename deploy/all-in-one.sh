@@ -27,8 +27,14 @@ for _ in $(seq 1 100); do
   # (`|| true`: until the server has printed it there is nothing to find, and that must not stop the script under `set -e`.)
   SETUP="$( { grep "setup code" "$W/log" 2>/dev/null || true; } | head -1 | sed 's/.*: *//')"
   if [ -n "$SETUP" ]; then
-    echo
-    echo "The FIRST account needs the setup code (it becomes the admin): ${SETUP}"
+    # A server that already has its first account prints "not needed (...)" instead of a code: there is nothing to tell then.
+    case "$SETUP" in
+      "not needed"*) ;;
+      *)
+        echo
+        echo "The FIRST account needs the setup code (it becomes the admin): ${SETUP}"
+        ;;
+    esac
     break
   fi
   sleep 0.3

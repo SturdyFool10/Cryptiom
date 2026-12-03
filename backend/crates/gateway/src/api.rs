@@ -472,7 +472,7 @@ async fn delete_report<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, r
 }
 
 fn participants_body(ps: Vec<cryptiom_guild_service::Participant>) -> Response {
-    let items = ps.into_iter().map(|p| Obj::new().put(0, p.account.issuer.as_bytes()).put(1, p.account.subject.as_bytes()).put_int(2, p.joined_at.as_unix_micros()).put(3, p.muted).put(4, p.deafened).put(5, p.speaker).put(6, p.hand_raised).put(7, p.slot).put(8, p.device.as_bytes()).put(9, p.server_muted).put(10, p.server_deafened).put(11, p.priority).build()).collect();
+    let items = ps.into_iter().map(|p| Obj::new().put(0, p.account.issuer.as_bytes()).put(1, p.account.subject.as_bytes()).put_int(2, p.joined_at.as_unix_micros()).put(3, p.muted).put(4, p.deafened).put(5, p.speaker).put(6, p.hand_raised).put(7, p.slot).put(8, p.device.as_bytes()).put(9, p.server_muted).put(10, p.server_deafened).put(11, p.priority).put(12, p.live).put_int(13, p.call_started_micros).put_int(14, p.server_now_micros).build()).collect();
     cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Array(items)))
 }
 
@@ -692,10 +692,12 @@ async fn voice_leave<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pat
 async fn voice_state<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
-    let r = Reader::new(&v, &[0, 1]).map_err(badreq)?;
+    let r = Reader::new(&v, &[0, 1, 2]).map_err(badreq)?;
     let (muted, deafened) = (r.bool(0).map_err(badreq)?, r.bool(1).map_err(badreq)?);
+    // Optional, so a client that does not know about it still works.
+    let live = matches!(r.get(2), Some(Value::Bool(true)));
     let guild = st.guild.clone();
-    blocking(move || guild.voice_update(&session, &gid, muted, deafened)).await?;
+    blocking(move || guild.voice_update(&session, &gid, muted, deafened, live)).await?;
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Map(vec![]))))
 }
 

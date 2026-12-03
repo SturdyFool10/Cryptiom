@@ -91,7 +91,7 @@ impl ClientView {
                 input.key_just_pressed(Key::Digit0) || input.key_just_pressed(Key::Numpad0),
             )
         };
-        let mut save = false;
+        let save;
         let mut close = false;
         let size_now = |v: &ImageViewer| Vec2::new(picture.0 as f32, picture.1 as f32) * base * v.zoom;
 

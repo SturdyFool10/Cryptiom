@@ -85,7 +85,7 @@ pub enum Command {
     SaveFile { guild: String, file_id: String, name: String },
     JoinCall { guild: String, channel: String },
     LeaveCall,
-    SetCallState { muted: bool, deafened: bool },
+    SetCallState { muted: bool, deafened: bool, live: bool },
     /// Where sound goes and how loud each person in a call is (see `audio`). Sent at start and whenever it changes; a call in progress follows it.
     SetAudio { audio: crate::audio::Audio },
     /// Sets the bitrate of a voice channel (kilobits per second; 0 for the default) and whether lossless voice (FLAC for Musicians) is allowed in it. Needs
@@ -725,6 +725,8 @@ pub struct ParticipantSnap {
     pub server_muted: bool,
     pub server_deafened: bool,
     pub priority: bool,
+    /// Broadcasting: the red LIVE mark.
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -740,6 +742,8 @@ pub struct CallSnap {
     pub epoch: u64,
     /// How the connections of the call are doing.
     pub quality: CallQuality,
+    /// When the call began, in Unix microseconds by this computer's clock (0 if not known). The server keeps the start; the length is this computer's to work out.
+    pub started_micros: i64,
 }
 
 /// The share of packets lost (in thousandths) from which a connection is said not to keep up.

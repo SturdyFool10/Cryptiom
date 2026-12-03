@@ -205,6 +205,11 @@ fn role_meta(name: &str, color: u32) -> Vec<u8> {
     cbor::to_bytes(&if color == 0 { obj } else { obj.put(1, u64::from(color)) }.build())
 }
 
+/// Whether two rosters have the same people in the same state. How long the call has lasted is left out: it is worked out afresh from every roster.
+fn same_people(a: &[Participant], b: &[Participant]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Participant { call_started_local_micros: 0, ..x.clone() } == Participant { call_started_local_micros: 0, ..y.clone() })
+}
+
 fn meta_color(meta: &[u8]) -> u32 {
     cbor::decode(meta, cbor::Limits::new(1024)).ok().and_then(|v| v.get(1).and_then(Value::as_u64)).map_or(0, |c| (c & 0xFF_FFFF) as u32)
 }
@@ -822,6 +827,8 @@ pub struct ParticipantView {
     pub server_deafened: bool,
     /// Holds priority speaker.
     pub priority: bool,
+    /// Broadcasting: the red LIVE mark.
+    pub live: bool,
 }
 
 /// The call this device is in.
@@ -838,6 +845,8 @@ pub struct CallView {
     pub epoch: u64,
     /// How the connections of the call are doing.
     pub quality: cryptiom_client_model::app::CallQuality,
+    /// When the call began by this computer's clock (Unix microseconds; 0 if unknown): the server keeps the start, and this works out the length from it.
+    pub started_micros: i64,
 }
 
 struct ActiveCall {
@@ -850,6 +859,8 @@ struct ActiveCall {
     /// What a moderator has done to this device's call state (the server's word, last seen).
     server_muted: bool,
     server_deafened: bool,
+    /// Whether this device says it is broadcasting (the red LIVE mark others see).
+    live: bool,
     slot: u32,
     ring: crate::keyring::Keyring,
 }
@@ -1617,6 +1628,7 @@ impl Client {
                                     server_muted: p.server_muted,
                                     server_deafened: p.server_deafened,
                                     priority: p.priority,
+                                    live: p.live,
                                     account,
                                 }
                             })
@@ -2692,6 +2704,7 @@ impl Client {
                 speaking,
                 epoch: c.ring.call_keys().epoch,
                 quality,
+                started_micros: roster.iter().map(|p| p.call_started_local_micros).filter(|n| *n > 0).min().unwrap_or(0),
             }
         })
     }
@@ -2751,6 +2764,12 @@ impl Client {
     /// Takes the sound settings (the devices, and each person's volume and output); a call in progress follows them at once.
     pub fn set_audio(&mut self, audio: cryptiom_client_model::audio::Audio) {
         self.audio_settings = audio;
+        self.push_call_audio();
+    }
+
+    /// Tells the call in progress (if any) the sound settings, who is in it, and how each person is to be heard. Done when the settings change, when a call starts,
+    /// and (for the people) on every poll, so the call never plays by defaults while the settings say otherwise.
+    fn push_call_audio(&self) {
         let Some(call) = self.call.as_ref() else { return };
         let roster = self.guilds.iter().flat_map(|g| &g.channels).find(|ch| ch.id == call.channel).map(|ch| ch.roster.clone()).unwrap_or_default();
         let me = self.me.account;
@@ -2852,9 +2871,12 @@ impl Client {
             deafened: false,
             server_muted: false,
             server_deafened: false,
+            live: false,
             slot: grant.slot,
             ring,
         });
+        // The call starts with the settings (the channel's bitrate, the person's devices, volumes and places), not with the defaults until the next poll.
+        self.push_call_audio();
         // Key everyone in the call right away rather than at the next poll.
         self.with_retry(gi, |c| {
             c.with_conn(gi, |conn, session, c| {
@@ -2887,20 +2909,21 @@ impl Client {
     }
 
     /// Mutes or deafens yourself. Deafening also mutes, as in every voice app.
-    pub fn set_call_state(&mut self, muted: bool, deafened: bool) -> Result<()> {
+    pub fn set_call_state(&mut self, muted: bool, deafened: bool, live: bool) -> Result<()> {
         let muted = muted || deafened;
         let Some(call) = self.call.as_mut() else {
             return Err(local("you are not in a call"));
         };
         call.muted = muted;
         call.deafened = deafened;
+        call.live = live;
         call.handle.set_muted(muted);
         call.handle.set_deafened(deafened);
         let guild = call.guild;
         let gi = self.index(&guild)?;
         self.with_retry(gi, |c| {
             c.with_conn(gi, |conn, session, _| {
-                conn.voice_state(session, &guild, muted, deafened)
+                conn.voice_state(session, &guild, muted, deafened, live)
             })
         })
     }
@@ -3045,7 +3068,12 @@ impl Client {
         session: &GuildSession,
     ) -> Result<()> {
         let (guild, channel) = (live_mut!(self, gi).id, live_channel_mut!(self, gi, ci).id);
-        live_channel_mut!(self, gi, ci).roster = conn.voice_roster(session, &guild, &channel)?;
+        let fresh = conn.voice_roster(session, &guild, &channel)?;
+        // Someone joined, left, muted, deafened or went live: the window's snapshot is made again, which is what the lists of people in calls are drawn from.
+        if !same_people(&live_channel_mut!(self, gi, ci).roster, &fresh) {
+            self.presence_changed = true;
+        }
+        live_channel_mut!(self, gi, ci).roster = fresh;
         conn.sync_channel(
             session,
             &self.me,

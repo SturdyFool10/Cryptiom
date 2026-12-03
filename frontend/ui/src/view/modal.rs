@@ -208,6 +208,8 @@ impl ClientView {
                 self.in_modal = false;
             });
             if i == top && (escape || (was_dismissed && scrim_closes && !was_new)) {
+                // Said every time, with why: a dialog that closes by itself is told apart here from one that was told to close elsewhere.
+                tracing::info!(dialog = kind.id(), escape_this_frame = escape, scrim_or_key_this_frame = was_dismissed, "a dialog is being closed by the dialog host");
                 dismissed = Some(kind);
             }
         }

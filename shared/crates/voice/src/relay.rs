@@ -433,7 +433,8 @@ impl Relay {
         match kind {
             Kind::Hello => self.hello(now, from, rest),
             Kind::Media | Kind::KeepAlive | Kind::Bye => self.data(now, from, data),
-            Kind::HelloOk => Vec::new(),
+            // Only the relay sends these; one arriving from a client is ignored.
+            Kind::HelloOk | Kind::Report => Vec::new(),
         }
     }
 

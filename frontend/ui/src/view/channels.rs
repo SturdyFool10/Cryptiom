@@ -105,7 +105,7 @@ impl ClientView {
                         // What this computer does for them, when it is not the default.
                         let mine = self.audio.person(&p.account);
                         let heard = if mine.silenced { " (silenced by you)".to_owned() } else if mine.percent() != 100.0 { format!(" ({}%)", cryptiom_client_model::audio::percent_text(mine.percent())) } else { String::new() };
-                        let mark = format!("{mark}{heard}");
+                        let mark = format!("{mark}{heard}{}", if p.live { " (LIVE)" } else { "" });
                         let row_id = format!("part.{}.{}", l.id, p.account);
                         // Why this person (or the call, or this computer) may not come through well, when there is a reason.
                         let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
@@ -222,6 +222,7 @@ impl ClientView {
         let Some(menu) = &self.chan_menu else { return };
         let (guild, parent, anchor) = (menu.guild.clone(), menu.parent.clone(), menu.anchor.clone());
         if ui.clicked_outside("chmenu") && !ui.hovered(&anchor) {
+            tracing::info!("the channel menu was closed by a press outside it");
             self.chan_menu = None;
             return;
         }

@@ -503,7 +503,7 @@ mod tests {
             <link rel="alternate" type="text/xml+oembed" href="https://www.youtube.com/oembed?url=x&amp;format=xml">
             <meta itemprop="duration" content="PT1H2M3S"></head>"#;
         assert_eq!(oembed_link(page), Some("https://www.youtube.com/oembed?url=x&format=json".into()), "the JSON one, with its entities decoded");
-        assert_eq!(oembed_link("<head><link rel="stylesheet" href="a.css"></head>"), None);
+        assert_eq!(oembed_link(r#"<head><link rel="stylesheet" href="a.css"></head>"#), None);
         assert_eq!(parse(page).unwrap().duration_secs, 3723);
         let o = parse_oembed(r#"{"type":"video","title":"Cat video","author_name":"Cat  Channel","provider_name":"YouTube","thumbnail_url":"https://i.ytimg.com/vi/x/hq.jpg","html":"<iframe></iframe>","width":480}"#).unwrap();
         assert_eq!((o.kind.as_str(), o.author.as_str(), o.provider.as_str()), ("video", "Cat Channel", "YouTube"));

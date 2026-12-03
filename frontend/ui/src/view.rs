@@ -332,6 +332,8 @@ pub struct ClientView {
     /// Your own mute, deafen and game-activity choices (applied to calls you join).
     pref_muted: bool,
     pref_deafened: bool,
+    /// Whether this person has said they are broadcasting in the call they are in (the red LIVE mark); cleared when the call ends.
+    pref_live: bool,
     pref_game_activity: bool,
     was_in_call: bool,
     /// The right-click menu that is open, where it was opened, a yes/no waiting, and the card of a person who was clicked.
@@ -588,6 +590,7 @@ impl ClientView {
             jump_to: None,
             pref_muted: false,
             pref_deafened: false,
+            pref_live: false,
             pref_game_activity: true,
             was_in_call: false,
             menu: None,
@@ -1071,8 +1074,12 @@ impl ClientView {
                     }
                 }
                 Event::Snapshot(s) => {
-                    self.busy = None;
-                    self.form = None;
+                    // A dialog closes when the thing it asked for has been done (the worker answers a command with a snapshot). A snapshot that was not asked for
+                    // (a message, someone's status, a poll that found news) is not that answer, and must not close a dialog somebody is typing in.
+                    let answered = self.busy.take().is_some();
+                    if answered && self.form.is_some() {
+                        self.form = None;
+                    }
                     self.adopt(s);
                 }
                 Event::OpenDm { peer } => {
@@ -1128,6 +1135,9 @@ impl ClientView {
                 }
                 Event::Call(c) => {
                     self.busy = None;
+                    if c.is_none() {
+                        self.pref_live = false;
+                    }
                     self.call = c;
                 }
                 Event::FileReady { file_id, bytes } => {
@@ -1209,6 +1219,7 @@ impl ClientView {
             _ => false,
         };
         if dialog_gone {
+            tracing::info!("the open dialog was closed: its server is not in the snapshot");
             self.form = None;
         }
         if self.call.as_ref().is_some_and(|c| !guild_ids.contains(c.guild.as_str())) {
@@ -1420,6 +1431,7 @@ impl ClientView {
         if !modal_open && self.escape && self.server_settings_open() {
             self.close_server_settings();
         } else if !modal_open && self.escape {
+            tracing::info!("Escape was read as pressed this frame (it closes menus and dialogs)");
             if self.editing.is_some() || self.replying.is_some() {
                 self.editing = None;
                 self.replying = None;
@@ -1469,7 +1481,6 @@ impl ClientView {
                         self.sidebar(ui, t);
                         self.resize_handle(ui, t, "resize.sidebar");
                     }
-                    self.call_bar(ui, t);
                     if self.shell.search_covers_sidebars() {
                         self.search_dropover(ui, t);
                     }
@@ -2005,12 +2016,24 @@ impl ClientView {
         if let Some(choice) = picked {
             self.act(Action::ChooseAdd(choice));
         } else if ui.clicked_outside("add.menu") && !ui.hovered("rail.add") {
+            tracing::info!("the add menu was closed by a press outside it");
             self.act(Action::Escape);
         }
     }
 
+    /// The navigation panel: what the destination lists (channels, direct messages, friends), and, pinned under it whichever server or conversation is open, the
+    /// controls of the call you are in.
     fn sidebar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let _s = ui.element(&ElementDesc::new().id("sidebar".into()).width(Sizing::Fixed(self.sidebar_w)).height(Sizing::Grow).direction(Direction::TopToBottom).background(c(t.sidebar)).padding(Padding::all(12)).child_gap(6));
+        {
+            // What the panel lists takes the room that is left, and is cut off rather than pushing the call controls out of the window.
+            let _content = ui.element(&ElementDesc::new().id("sidebar.content".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom).child_gap(6).clip(Clip::vertical()));
+            self.sidebar_content(ui, t);
+        }
+        self.call_bar(ui, t);
+    }
+
+    fn sidebar_content(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let guild_id = match &self.shell.here {
             Destination::Server(id) | Destination::Channel { server: id, .. } => Some(id.clone()),
             _ => None,
@@ -2072,24 +2095,82 @@ impl ClientView {
         }
     }
 
-    /// Who you are talking to, with mute, deafen and leave. Pinned at the bottom of the sidebar's content.
+    /// How many seconds the call has lasted: the start the server keeps, and the time now. `None` when there is no call or the server did not say.
+    pub(super) fn call_lasted(&self) -> Option<u32> {
+        let started = self.call.as_ref()?.started_micros;
+        (started > 0).then(|| u32::try_from(now_micros().saturating_sub(started).max(0) / 1_000_000).unwrap_or(u32::MAX))
+    }
+
+    /// The call you are in, pinned at the bottom of the navigation panel in every server and conversation: where, for how long (the server's count), who is in it
+    /// with what they are doing (muted, deafened, live), and mute, deafen, live and leave.
     fn call_bar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(call) = self.call.clone() else { return };
-        let name = self.snapshot.guild(&call.guild).and_then(|g| g.channels.iter().find(|c| c.id == call.channel)).map(|c| c.name.clone()).unwrap_or_default();
+        let (guild_name, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).cloned())).unwrap_or_default();
+        let name = channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         let _bar = ui.element(&ElementDesc::new().id("callbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)));
-        ui.text(&format!("Connected to {name}"), &TextStyle { color: c(t.success), font_size: 14, ..TextStyle::default() });
+        {
+            let _head = ui.element(&ElementDesc::new().id("callbar.head".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            {
+                let _title = ui.element(&ElementDesc::new().id("callbar.title".into()).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
+                ui.text(&format!("Connected to {name}"), &TextStyle { color: c(t.success), font_size: 14, ..TextStyle::default() });
+            }
+            // How long it has been going: from when the server says it began, by this computer's own clock.
+            if let Some(seconds) = self.call_lasted() {
+                ui.text(&previews::clock_text(seconds), &text(t, 13, true));
+                ui.engine().request_redraw_after(std::time::Duration::from_secs(1));
+            }
+        }
+        // It stays through every server and conversation, so it says whose call it is.
+        if !guild_name.is_empty() {
+            ui.text(&guild_name, &text(t, 12, true));
+        }
         if let Some(e) = &call.error {
             ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
         }
-        let _row = ui.element(&ElementDesc::new().id("callbar.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
+        // Everyone in the call: a small picture, the name as the sidebar shows it, and on the right what they are doing.
+        for p in channel.map(|c| c.participants).unwrap_or_default() {
+            self.call_person(ui, t, &p, call.speaking.contains(&p.account));
+        }
+        let _row = ui.element(&ElementDesc::new().id("callbar.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
         if icon_button(ui, t, &mut self.icons, "call.mute", Icon::microphone(call.muted), if call.muted { "Unmute" } else { "Mute" }, call.muted) {
             self.toggle_mute();
         }
         if icon_button(ui, t, &mut self.icons, "call.deafen", Icon::headphones(call.deafened), if call.deafened { "Undeafen" } else { "Deafen" }, call.deafened) {
             self.toggle_deafen();
         }
+        if button(ui, t, "call.live", if self.pref_live { "End live" } else { "Go live" }, self.pref_live) {
+            self.pref_live = !self.pref_live;
+            self.apply_call_prefs();
+        }
         if button(ui, t, "call.leave", "Leave", false) {
             self.cmd(Command::LeaveCall);
+        }
+    }
+
+    /// One person in the call bar: their picture (small), their name as the sidebar shows it (nickname included, in the plain text color), and on the right
+    /// deafened, or muted if not deafened, then a red LIVE. What a moderator did (server mute, server deafen) is drawn in red; what the person did themselves in
+    /// the quiet color.
+    fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, p: &cryptiom_client_model::app::ParticipantSnap, talking: bool) {
+        let id = format!("callbar.person.{}", p.account);
+        let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
+        let card = self.find_member(&p.account).and_then(|m| m.card.clone());
+        let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fixed(26.0)).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+        self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_ref(), 22.0, 11.0);
+        {
+            let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
+            ui.text(&name, &text(t, 13, talking));
+        }
+        // Deafened covers muted (deafening mutes), so only one of the two is shown; LIVE comes after it.
+        let deaf = p.deafened || p.server_deafened;
+        let mute = p.muted || p.server_muted;
+        if deaf {
+            self.icons.draw(ui, &format!("{id}.deaf"), Icon::headphones(true), if p.server_deafened { t.danger } else { t.text_muted }, 15.0);
+        } else if mute {
+            self.icons.draw(ui, &format!("{id}.mute"), Icon::microphone(true), if p.server_muted { t.danger } else { t.text_muted }, 15.0);
+        }
+        if p.live {
+            let _live = ui.element(&ElementDesc::new().id(format!("{id}.live")).width(Sizing::Fit).height(Sizing::Fixed(16.0)).padding(Padding::symmetric(5, 0)).background(c(t.danger)).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::center()));
+            ui.text("LIVE", &TextStyle { color: Vec4::ONE, font_size: 10, ..TextStyle::default() });
         }
     }
 

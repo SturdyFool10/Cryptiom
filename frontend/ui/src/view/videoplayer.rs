@@ -32,7 +32,7 @@ pub(super) struct VideoTexture {
 
 /// The pages of the gear's menu.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu {
+pub(super) enum Menu {
     Main,
     Speed,
     Quality,
@@ -43,25 +43,25 @@ enum Menu {
 
 /// A video being played.
 pub(super) struct VideoView {
-    player: Player,
-    name: String,
-    texture: Option<VideoTexture>,
-    last_motion: Instant,
-    last_pointer: Vec2,
+    pub(super) player: Player,
+    pub(super) name: String,
+    pub(super) texture: Option<VideoTexture>,
+    pub(super) last_motion: Instant,
+    pub(super) last_pointer: Vec2,
     /// The page of the gear's menu that is open.
-    menu: Option<Menu>,
+    pub(super) menu: Option<Menu>,
     /// In a corner of the window while the app is used, instead of over the whole of it.
-    mini: bool,
+    pub(super) mini: bool,
     /// The caption track last turned on, so the CC button can turn it on again.
-    last_captions: Option<usize>,
+    pub(super) last_captions: Option<usize>,
     /// While the seek bar is being dragged: where it will go, and whether it was playing.
-    scrubbing: Option<(f64, bool)>,
+    pub(super) scrubbing: Option<(f64, bool)>,
     /// The big play or pause mark that shows for a moment after a toggle: when, and what it is now.
-    flash: Option<(Instant, bool)>,
-    last_click: Option<Instant>,
-    fullscreen: bool,
+    pub(super) flash: Option<(Instant, bool)>,
+    pub(super) last_click: Option<Instant>,
+    pub(super) fullscreen: bool,
     /// Paused by the layout (it was clipped away entirely), not by the person: it carries on when it is back.
-    auto_paused: bool,
+    pub(super) auto_paused: bool,
 }
 
 /// A video being fetched: an attachment (its file id) or a file a link names (no id; the answer carries it).

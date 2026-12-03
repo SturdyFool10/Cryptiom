@@ -63,6 +63,14 @@ pub struct Participant {
     pub server_deafened: bool,
     /// Holds PRIORITY_SPEAKER: the server says so, and every client turns the others down while they talk.
     pub priority: bool,
+    /// Broadcasting (the red LIVE mark beside their name): their own client says so.
+    pub live: bool,
+    /// When the call began, in Unix microseconds by the server's clock: the moment the first person joined an empty call, kept until it is empty again. The same for
+    /// everyone in it. Filled in when a roster is handed out (zero elsewhere).
+    pub call_started_micros: i64,
+    /// What the server's clock said when the roster was made, in Unix microseconds: with the start it gives the length of the call without the client having to
+    /// trust its own clock (the difference between this and the client's own clock is how far apart they are).
+    pub server_now_micros: i64,
 }
 
 /// What a moderator may do to someone in a call.
@@ -86,6 +94,8 @@ struct Inner {
     mail_seq: u64,
     /// Where a moderator sent someone, until their client has asked.
     moved: HashMap<(GuildId, AccountRef), ChannelId>,
+    /// When each call began: the moment its first person joined, kept until the last one leaves.
+    started: HashMap<(GuildId, ChannelId), UtcMicros>,
 }
 
 /// Most sealed keys held for one device; older ones are dropped (a newer key from the same sender replaces them anyway).
@@ -127,6 +137,8 @@ impl VoiceRegistry {
         if i.rooms.get(&(*guild, ch)).is_some_and(BTreeMap::is_empty) {
             i.rooms.remove(&(*guild, ch));
             i.next_slot.remove(&(*guild, ch));
+            // The call is over: the next person to join begins another.
+            i.started.remove(&(*guild, ch));
         }
         Some((ch, p))
     }
@@ -139,8 +151,17 @@ impl VoiceRegistry {
         *n
     }
 
+    /// When the call in this channel began, if there is one.
+    pub fn started(&self, guild: &GuildId, channel: &ChannelId) -> Option<UtcMicros> {
+        self.inner.lock_or_recover().started.get(&(*guild, *channel)).copied()
+    }
+
     fn put(&self, guild: GuildId, channel: ChannelId, p: Participant) {
         let mut i = self.inner.lock_or_recover();
+        // The first person into an empty room starts the call.
+        if i.rooms.get(&(guild, channel)).is_none_or(BTreeMap::is_empty) {
+            i.started.insert((guild, channel), p.joined_at);
+        }
         i.location.insert((guild, p.account), channel);
         i.rooms.entry((guild, channel)).or_default().insert(p.account, p);
     }
@@ -191,7 +212,7 @@ fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     fn announce_voice(&self, guild: GuildId, channel: ChannelId, p: &Participant, present: bool) {
-        self.publish(Event::VoiceStateChanged { guild, channel, account: p.account, present, speaker: p.speaker, muted: p.muted, deafened: p.deafened, hand_raised: p.hand_raised, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority });
+        self.publish(Event::VoiceStateChanged { guild, channel, account: p.account, present, speaker: p.speaker, muted: p.muted, deafened: p.deafened, hand_raised: p.hand_raised, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority, live: p.live });
     }
 
     fn voice_channel_state(&self, session: &Session, guild: &GuildId, channel: &ChannelId, need: Permissions) -> Result<(GuildState, ChannelKind), ProtocolError> {
@@ -235,10 +256,17 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             ChannelKind::Stage => perms.contains(Permissions::MANAGE_CHANNELS),
             _ => perms.contains(Permissions::SPEAK),
         };
-        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: perms.contains(Permissions::PRIORITY_SPEAKER) };
+        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: perms.contains(Permissions::PRIORITY_SPEAKER), live: false, call_started_micros: 0, server_now_micros: 0 };
         self.voice().put(*guild, *channel, p.clone());
         self.announce_voice(*guild, *channel, &p, true);
-        Ok(self.voice().participants(guild, channel))
+        Ok(self.roster_of(guild, channel))
+    }
+
+    /// Who is in the call, each with when the call began and what time the server thinks it is (the server's count, so everyone sees the same start).
+    fn roster_of(&self, guild: &GuildId, channel: &ChannelId) -> Vec<Participant> {
+        let now = self.directory_public().now();
+        let started = self.voice().started(guild, channel).unwrap_or(now).as_unix_micros();
+        self.voice().participants(guild, channel).into_iter().map(|p| Participant { call_started_micros: started, server_now_micros: now.as_unix_micros(), ..p }).collect()
     }
 
     /// Authorisation to use the media relay for the call the caller is in: a short-lived sealed ticket for
@@ -270,13 +298,14 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         })
     }
 
-    /// Self mute/deafen. Also counts as a sign of life.
-    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool) -> Result<(), ProtocolError> {
+    /// Self mute, deafen and live. Also counts as a sign of life.
+    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool) -> Result<(), ProtocolError> {
         self.authenticate_public(session)?;
         let now = self.directory_public().now();
         let (ch, p) = self.voice().update(guild, &session.account, |p| {
             p.muted = muted;
             p.deafened = deafened;
+            p.live = live;
             p.last_seen = now;
         }).ok_or_else(|| perr(ErrorCode::NotFound, "not in a voice channel"))?;
         self.announce_voice(*guild, ch, &p, true);
@@ -405,7 +434,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
     pub fn voice_participants(&self, session: &Session, guild: &GuildId, channel: &ChannelId) -> Result<Vec<Participant>, ProtocolError> {
         self.voice_channel_state(session, guild, channel, Permissions::VIEW_CHANNEL)?;
-        Ok(self.voice().participants(guild, channel))
+        Ok(self.roster_of(guild, channel))
     }
 
     /// Drops everyone who may no longer be there: removed or banned from the guild, lost VIEW_CHANNEL or

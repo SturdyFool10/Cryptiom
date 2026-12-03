@@ -19,7 +19,7 @@ pub enum Event {
     GuildStateChanged { guild: GuildId, guild_seq: u64 },
     /// Someone joined, left, or changed state in a voice or stage channel. Subscribers to the voice
     /// channel, or to its attached text channel, receive it.
-    VoiceStateChanged { guild: GuildId, channel: ChannelId, account: AccountRef, present: bool, speaker: bool, muted: bool, deafened: bool, hand_raised: bool, server_muted: bool, server_deafened: bool, priority: bool },
+    VoiceStateChanged { guild: GuildId, channel: ChannelId, account: AccountRef, present: bool, speaker: bool, muted: bool, deafened: bool, hand_raised: bool, server_muted: bool, server_deafened: bool, priority: bool, live: bool },
     /// A new channel epoch record was accepted. Members fetch it to learn the new epoch secret.
     ChannelEpochAdvanced { guild: GuildId, channel: ChannelId, epoch: u64 },
 }

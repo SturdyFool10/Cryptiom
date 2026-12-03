@@ -319,7 +319,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
                             name: emoji::clean(&ch.name),
                             voice: ch.voice,
                             keyed: ch.keyed.map(|k| KeyedSnap { keyed: k.keyed, waiting: k.waiting, unexpected: k.unexpected, unverified_devices: k.unverified_devices }),
-                            participants: ch.participants.into_iter().map(|p| ParticipantSnap { account: p.account, name: p.name, muted: p.muted, deafened: p.deafened, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority }).collect(),
+                            participants: ch.participants.into_iter().map(|p| ParticipantSnap { account: p.account, name: p.name, muted: p.muted, deafened: p.deafened, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority, live: p.live }).collect(),
                             messages,
                             thread_messages,
                             threads,
@@ -334,7 +334,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
 }
 
 fn call_snap(c: &Client) -> Option<CallSnap> {
-    c.call().map(|v| CallSnap { guild: hex(v.guild.as_bytes()), channel: hex(v.channel.as_bytes()), muted: v.muted, deafened: v.deafened, error: v.error, speaking: v.speaking, epoch: v.epoch, quality: v.quality })
+    c.call().map(|v| CallSnap { guild: hex(v.guild.as_bytes()), channel: hex(v.channel.as_bytes()), muted: v.muted, deafened: v.deafened, error: v.error, speaking: v.speaking, epoch: v.epoch, quality: v.quality, started_micros: v.started_micros })
 }
 
 fn hex(b: &[u8]) -> String {
@@ -1134,8 +1134,8 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                             let (g, ch) = ids(&guild, &channel)?;
                             c.set_voice_bitrate(&g, &ch, kbps, lossless)?;
                         }
-                        Command::SetCallState { muted, deafened } => {
-                            c.set_call_state(muted, deafened)?;
+                        Command::SetCallState { muted, deafened, live } => {
+                            c.set_call_state(muted, deafened, live)?;
                             send(Event::Call(call_snap(c)));
                         }
                         Command::Kick { guild, member } => c.kick(&gid16(&guild)?, &member)?,

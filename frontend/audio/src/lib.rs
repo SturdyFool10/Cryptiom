@@ -67,22 +67,33 @@ fn host(id: HostId) -> Option<cpal::Host> {
     guarded("opening a sound system", || cpal::host_from_id(id).ok())
 }
 
-fn info_of(device: &cpal::Device, default: Option<&str>, output: bool) -> Option<DeviceInfo> {
+/// `wanted` are the devices whose channel counts are read besides the default one: asking a device what it offers means opening it, and on Linux that wakes the
+/// whole chain of plugins behind its name (a sound server, JACK, OSS), each of which complains in the console when it is not there. So only the devices that
+/// will be used are asked, never all of them.
+fn info_of(device: &cpal::Device, default: Option<&str>, output: bool, wanted: &[String]) -> Option<DeviceInfo> {
     let id = device.id().ok()?.to_string();
     let name = device.description().map(|d| d.name().to_owned()).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
-    let max_channels = if output { device.supported_output_configs().ok().and_then(|c| c.map(|r| r.channels()).max()) } else { device.supported_input_configs().ok().and_then(|c| c.map(|r| r.channels()).max()) }.unwrap_or(0);
+    let asked = default == Some(id.as_str()) || wanted.iter().any(|w| *w == id);
+    let max_channels = if !asked {
+        None
+    } else if output { device.supported_output_configs().ok().and_then(|c| c.map(|r| r.channels()).max())
+    } else {
+        device.supported_input_configs().ok().and_then(|c| c.map(|r| r.channels()).max())
+    }
+    .unwrap_or(0);
     Some(DeviceInfo { is_default: default == Some(id.as_str()), id, name, max_channels })
 }
 
-/// Every device of the best sound system that works. Never fails: nothing found is an empty list.
-pub fn devices() -> Devices {
+/// Every device of the best sound system that works. Never fails: nothing found is an empty list. `wanted` are the ids of devices in use (the chosen outputs and
+/// microphone): their channel counts are read too, and the default's; the others' are left at 0.
+pub fn devices(wanted: &[String]) -> Devices {
     for id in systems() {
         let Some(found) = guarded("listing devices", || {
             let host = host(id)?;
             let default_out = host.default_output_device().and_then(|d| d.id().ok()).map(|i| i.to_string());
             let default_in = host.default_input_device().and_then(|d| d.id().ok()).map(|i| i.to_string());
-            let outputs: Vec<DeviceInfo> = host.output_devices().ok()?.filter_map(|d| info_of(&d, default_out.as_deref(), true)).collect();
-            let inputs: Vec<DeviceInfo> = host.input_devices().ok().map(|it| it.filter_map(|d| info_of(&d, default_in.as_deref(), false)).collect()).unwrap_or_default();
+            let outputs: Vec<DeviceInfo> = host.output_devices().ok()?.filter_map(|d| info_of(&d, default_out.as_deref(), true, wanted)).collect();
+            let inputs: Vec<DeviceInfo> = host.input_devices().ok().map(|it| it.filter_map(|d| info_of(&d, default_in.as_deref(), false, wanted)).collect()).unwrap_or_default();
             Some(Devices { outputs, inputs, system: id.name().to_owned() })
         }) else {
             continue;
@@ -257,7 +268,7 @@ where
             config,
             move |data: &[T], _| {
                 scratch.clear();
-                scratch.extend(data.iter().map(|s| f32::from_sample(*s)));
+                scratch.extend(data.iter().map(|s| <f32 as FromSample<T>>::from_sample_(*s)));
                 let mut take = take.lock().unwrap_or_else(PoisonError::into_inner);
                 take(&scratch);
             },
@@ -324,7 +335,7 @@ mod tests {
     #[test]
     fn listing_and_opening_never_panic_without_a_sound_system() {
         // On a machine with no sound (a build server) these are errors or empty lists, not panics.
-        let _ = devices();
+        let _ = devices(&[]);
         let _ = Output::open(Some("nonsense"), |_| Box::new(|out: &mut [f32]| out.fill(0.0)));
         let _ = Input::open(Some("nonsense:also"), |_| Box::new(|_: &[f32]| {}));
     }

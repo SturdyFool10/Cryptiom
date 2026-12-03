@@ -61,8 +61,14 @@ for _ in $(seq 1 100); do grep -q "ready; press Ctrl-C" "$W/guild/log" 2>/dev/nu
   link guild "$W/guild/log"
   echo
   SETUP="$( { grep "setup code" "$W/identity/log" || true; } | head -1 | sed 's/.*: *//')"
-  echo "SETUP CODE (the FIRST account on this server needs it; that account becomes the admin): ${SETUP}"
-  echo "Everyone after the first needs a code the admin makes (Settings, Identity Server)."
+  # Only while the server waits for its first account: afterwards the console says "not needed" and there is no code to give.
+  case "$SETUP" in
+    ""|"not needed"*) ;;
+    *)
+      echo "SETUP CODE (the FIRST account on this server needs it; that account becomes the admin): ${SETUP}"
+      echo "Everyone after the first needs a code the admin makes (Settings, Identity Server)."
+      ;;
+  esac
 } | tee "$W/LINKS.txt"
 echo
 echo "Running. Stop with Ctrl-C."

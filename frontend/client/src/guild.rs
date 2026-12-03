@@ -163,6 +163,11 @@ pub struct Participant {
     pub server_deafened: bool,
     /// Holds priority speaker: others are turned down while they talk.
     pub priority: bool,
+    /// Broadcasting: the red LIVE mark.
+    pub live: bool,
+    /// When the call began, in Unix microseconds by THIS computer's clock (0 when the server did not say): the server's start, moved by how far its clock was from
+    /// this one's when the roster arrived. The same for everyone in the call, give or take the network's delay.
+    pub call_started_local_micros: i64,
 }
 
 /// What the media relay needs, from the Guild Server.
@@ -695,6 +700,11 @@ impl<T: Transport> GuildServer<T> {
                     server_muted: flag(9),
                     server_deafened: flag(10),
                     priority: flag(11),
+                    live: flag(12),
+                    call_started_local_micros: match (i.get(13).and_then(Value::as_i64), i.get(14).and_then(Value::as_i64)) {
+                        (Some(started), Some(server_now)) if started > 0 => started - (server_now - UtcMicros::now().as_unix_micros()),
+                        _ => 0,
+                    },
                 })
             })
             .collect()
@@ -826,8 +836,8 @@ impl<T: Transport> GuildServer<T> {
         check(self.call("DELETE", &format!("/v1/guilds/{}/voice", hex(guild.as_bytes())), Some(&s.token), &[])?, &[200]).map(|_| ())
     }
 
-    pub fn voice_state(&mut self, s: &GuildSession, guild: &GuildId, muted: bool, deafened: bool) -> Result<()> {
-        let body = cbor::encode(&Obj::new().put(0, muted).put(1, deafened).build()).map_err(local)?;
+    pub fn voice_state(&mut self, s: &GuildSession, guild: &GuildId, muted: bool, deafened: bool, live: bool) -> Result<()> {
+        let body = cbor::encode(&Obj::new().put(0, muted).put(1, deafened).put(2, live).build()).map_err(local)?;
         check(self.call("POST", &format!("/v1/guilds/{}/voice/state", hex(guild.as_bytes())), Some(&s.token), &body)?, &[200]).map(|_| ())
     }
 

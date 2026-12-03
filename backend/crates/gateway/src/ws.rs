@@ -138,7 +138,7 @@ fn spawn_pump<S: GuildBackend + 'static>(st: Arc<GatewayState<S>>, sess: Arc<WsS
                                 sess.push(dispatch("guild_state", &guild, None, vec![(3, Value::Uint(guild_seq)), (6, Value::Bool(member))]));
                             }
                         }
-                        Ok(Event::VoiceStateChanged { guild, channel, account, present, speaker, muted, deafened, hand_raised, server_muted, server_deafened, priority }) => {
+                        Ok(Event::VoiceStateChanged { guild, channel, account, present, speaker, muted, deafened, hand_raised, server_muted, server_deafened, priority, live }) => {
                             // Subscribers of the call or of its attached text channel hear about it, if they may see the call.
                             let companion = cryptiom_guild_service::companion_id(&channel);
                             let wanted = {
@@ -148,7 +148,7 @@ fn spawn_pump<S: GuildBackend + 'static>(st: Arc<GatewayState<S>>, sess: Arc<WsS
                             if wanted && st.guild.viewers(&guild, &channel).is_ok_and(|v| v.contains(&sess.account)) {
                                 sess.push(dispatch("voice_state", &guild, Some(&channel), vec![
                                     (3, Value::Bytes(account.issuer.as_bytes().to_vec())), (4, Value::Bytes(account.subject.as_bytes().to_vec())),
-                                    (5, Value::Bool(present)), (6, Value::Bool(speaker)), (7, Value::Bool(muted)), (8, Value::Bool(deafened)), (9, Value::Bool(hand_raised)), (10, Value::Bool(server_muted)), (11, Value::Bool(server_deafened)), (12, Value::Bool(priority)),
+                                    (5, Value::Bool(present)), (6, Value::Bool(speaker)), (7, Value::Bool(muted)), (8, Value::Bool(deafened)), (9, Value::Bool(hand_raised)), (10, Value::Bool(server_muted)), (11, Value::Bool(server_deafened)), (12, Value::Bool(priority)), (13, Value::Bool(live)),
                                 ]));
                             }
                         }

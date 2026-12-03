@@ -595,6 +595,29 @@ fn call_join(g: &Guild, who: &Acct, ch: ChannelId) -> Vec<u8> {
 }
 
 #[test]
+fn the_server_counts_a_call_from_the_first_person_in_until_the_last_one_out_and_says_who_is_live() {
+    let g = with_guild();
+    let (alice, bob) = (g.w.account(true), g.w.account(true));
+    g.join(&alice);
+    g.join(&bob);
+    let vc = call_channel(&g, ChannelKind::Voice, 0);
+    assert!(g.w.svc.voice().started(&g.id, &vc).is_none(), "no call, no start");
+    g.w.svc.voice_join(&alice.session, &g.id, &vc, &call_join(&g, &alice, vc)).unwrap();
+    let began = g.w.svc.voice().started(&g.id, &vc).expect("the first person starts the call");
+    g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
+    assert_eq!(g.w.svc.voice().started(&g.id, &vc), Some(began), "a second person does not restart it");
+    // The first person leaving does not end a call that others are in.
+    assert!(g.w.svc.voice_leave(&alice.session, &g.id).unwrap());
+    assert_eq!(g.w.svc.voice().started(&g.id, &vc), Some(began));
+    let roster = g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap();
+    assert!(roster.iter().all(|p| p.call_started_micros == began.as_unix_micros() && p.call_started_micros <= p.server_now_micros), "everyone is told the same start, and it is not in the future");
+    g.w.svc.voice_update(&bob.session, &g.id, false, false, true).unwrap();
+    assert!(g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.live), "live is the person's own word, shown to all");
+    assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
+    assert!(g.w.svc.voice().started(&g.id, &vc).is_none(), "an empty call is over: the next one starts afresh");
+}
+
+#[test]
 fn voice_channels_have_a_text_companion_and_joining_follows_the_permissions() {
     let g = with_guild();
     let (alice, bob) = (g.w.account(true), g.w.account(true));
@@ -617,7 +640,7 @@ fn voice_channels_have_a_text_companion_and_joining_follows_the_permissions() {
 
     g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
     assert_eq!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().len(), 2);
-    g.w.svc.voice_update(&bob.session, &g.id, true, false).unwrap();
+    g.w.svc.voice_update(&bob.session, &g.id, true, false, false).unwrap();
     assert!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.muted));
     assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
     assert!(!g.w.svc.voice_leave(&bob.session, &g.id).unwrap());

@@ -15,8 +15,9 @@ use super::layout::root_float;
 use super::typography::OptionKind;
 use super::*;
 
-/// How often the list of devices is read again while a page or card that shows it is open.
-const RESCAN: Duration = Duration::from_secs(4);
+/// How old the list of devices may get before opening a page or card that shows it reads it again. Reading it opens devices, which on Linux makes every plugin behind a
+/// device's name speak up in the console when it is not there, so it is not done in the background: the Refresh button reads it again at once.
+const RESCAN: Duration = Duration::from_secs(300);
 /// How long a test chime plays.
 const CHIME: Duration = Duration::from_millis(900);
 
@@ -58,7 +59,10 @@ impl ClientView {
     /// `jobs_tick` picks the answer up, and until then the list is the one from last time.
     pub(super) fn scan_sound(&mut self) {
         if self.sound_scan.is_none() && self.sound_scanned.is_none_or(|at| at.elapsed() > RESCAN) {
-            self.sound_scan = Some(exec::job(cryptiom_audio::devices));
+            // The devices in use have their channel counts read as well.
+            let mut wanted: Vec<String> = [&self.audio.interface, &self.audio.voice, &self.audio.media, &self.audio.microphone].into_iter().flatten().cloned().collect();
+            wanted.extend(self.audio.people.values().filter_map(|p| p.output.clone()));
+            self.sound_scan = Some(exec::job(move || cryptiom_audio::devices(&wanted)));
         }
     }
 
@@ -191,7 +195,6 @@ impl ClientView {
     pub(super) fn sound_page(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         ui.text("Sound", &text(t, 26, false));
         self.scan_sound();
-        ui.engine().request_redraw_after(RESCAN);
         let system = self.sound_devices.system.clone();
         if self.sound_scanned.is_none() {
             ui.text("Looking for sound devices...", &text(t, 13, true));
@@ -199,6 +202,11 @@ impl ClientView {
             ui.text("No sound system was found on this computer, so there is no sound. Everything else works as usual; if a sound server is started, it is picked up here within a few seconds.", &text(t, 13, true));
         } else {
             ui.text(&format!("Using {system}."), &text(t, 13, true));
+        }
+        if self.sound_scan.is_none() && button(ui, t, "sound.refresh", "Look for devices again", false) {
+            // The list is made again at once (not waiting for it to get old): a pair of headphones was plugged in.
+            self.sound_scanned = None;
+            self.scan_sound();
         }
         self.group(ui, t, ("sound.outputs", "Where sound plays"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.sound_outputs(ui, t));
         self.group(ui, t, ("sound.microphone", "Microphone"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.sound_microphone(ui, t));
@@ -255,7 +263,11 @@ impl ClientView {
     fn device_channels(&self, output: bool, id: Option<&str>) -> u16 {
         let list = if output { &self.sound_devices.outputs } else { &self.sound_devices.inputs };
         let found = list.iter().find(|d| match id { Some(id) => d.id == id, None => d.is_default });
-        found.map_or(2, |d| d.max_channels).max(1)
+        // 0 is "not asked" (only devices in use are): two is the safe guess.
+        match found.map_or(2, |d| d.max_channels) {
+            0 => 2,
+            n => n,
+        }
     }
 
     fn sound_microphone(&mut self, ui: &mut Ui<'_>, t: &Theme) {

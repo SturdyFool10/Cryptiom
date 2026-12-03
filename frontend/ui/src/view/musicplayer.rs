@@ -122,7 +122,9 @@ impl ClientView {
                 let k = (side / texture.width.max(1) as f32).min(side / texture.height.max(1) as f32);
                 ui.image(&ElementDesc::new().id(format!("{id}.picture")).width(Sizing::Fixed((texture.width as f32 * k).max(1.0))).height(Sizing::Fixed((texture.height as f32 * k).max(1.0))), texture.handle);
             }
-            None => self.icons.draw(ui, &format!("{id}.note"), Icon::Music, t.text_muted, side * 0.45),
+            None => {
+                self.icons.draw(ui, &format!("{id}.note"), Icon::Music, t.text_muted, side * 0.45);
+            }
         }
     }
 

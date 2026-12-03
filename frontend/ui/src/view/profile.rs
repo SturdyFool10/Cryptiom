@@ -271,6 +271,17 @@ impl ClientView {
         }
         // Outside the button, which has a rounded shape of its own: the dot must not be part of what that clips.
         layout::status_dot(ui, t, "rail.account.avatar", ICON, status, t.rail, 50);
+        // In a call: a green mark on the picture, so it can be seen from any page that this button is where the call is run.
+        if self.call.is_some() {
+            let mut badge = Floating::new(FloatTarget::Element(id.to_owned()));
+            badge.element_attach_point = AttachPoint::RightTop;
+            badge.parent_attach_point = AttachPoint::RightTop;
+            badge.offset = Vec2::new(2.0, -2.0);
+            badge.z_index = UiLayer::Popover.z(5);
+            badge.capture_pointer = false;
+            let _b = ui.element(&ElementDesc::new().id("rail.account.call".into()).width(Sizing::Fixed(16.0)).height(Sizing::Fixed(16.0)).background(c(t.success)).border(Border::all(c(t.rail), 2)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::center()).floating(Some(badge)));
+            self.icons.draw(ui, "rail.account.call.icon", Icon::Volume, t.rail, 9.0);
+        }
         // Your card stays up for a moment after the pointer leaves, so it can be crossed over to without it closing.
         let now = std::time::Instant::now();
         if hovered || ui.hovered("accountcard") {
@@ -328,7 +339,7 @@ impl ClientView {
     /// Tells the call you are in (if any) what the buttons say; calls you join later start the same way.
     pub(super) fn apply_call_prefs(&mut self) {
         if self.call.is_some() {
-            self.cmd(Command::SetCallState { muted: self.pref_muted, deafened: self.pref_deafened });
+            self.cmd(Command::SetCallState { muted: self.pref_muted, deafened: self.pref_deafened, live: self.pref_live });
         }
     }
 
@@ -336,6 +347,23 @@ impl ClientView {
     fn account_bar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         {
             let _line = ui.element(&ElementDesc::new().id("accountbar.line".into()).width(Sizing::Grow).height(Sizing::Fixed(1.0)).background(c(t.divider)));
+        }
+        // In a call: where, and a way out. Mute and deafen below are the call's as well. This is how the call is run from a page with no navigation panel
+        // (settings, the inbox), where the call bar is not shown.
+        if let Some(call) = self.call.clone() {
+            let (guild, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).map(|c| c.name.clone()).unwrap_or_default())).unwrap_or_default();
+            let _row = ui.element(&ElementDesc::new().id("accountbar.call".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(10, 6)).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            {
+                let _text = ui.element(&ElementDesc::new().id("accountbar.call.text".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).clip(Clip::horizontal()));
+                ui.text(&format!("Connected to {channel}"), &TextStyle { color: c(t.success), font_size: 13, ..TextStyle::default() });
+                let lasted = self.call_lasted().map(|secs| format!("  -  {}", super::previews::clock_text(secs))).unwrap_or_default();
+                if !guild.is_empty() || !lasted.is_empty() {
+                    ui.text(&format!("{guild}{lasted}"), &text(t, 12, true));
+                }
+            }
+            if button(ui, t, "accountbar.leave", "Leave", false) {
+                self.cmd(Command::LeaveCall);
+            }
         }
         {
             let _row = ui.element(&ElementDesc::new().id("accountbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Center, AlignY::Center)));
