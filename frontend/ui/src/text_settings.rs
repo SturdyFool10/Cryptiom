@@ -265,6 +265,8 @@ pub struct TextSettings {
     /// The color emoji font and the font Chinese, Japanese and Korean text falls back to, by family; empty is the built-in or the first one installed.
     pub emoji_family: String,
     pub cjk_family: String,
+    /// More families tried, in this order, for what the fonts before them lack (a script, symbols); each is used only if installed.
+    pub extra_families: Vec<String>,
     /// OpenType features (kerning, ligatures, alternates, number styles) are on, and the tags to turn on or off, like `liga, ss01, -calt`; empty is the built-in list.
     pub open_type: bool,
     pub open_type_features: String,
@@ -349,6 +351,7 @@ impl Default for TextSettings {
             list_marker: FontChoice::default(),
             emoji_family: String::new(),
             cjk_family: String::new(),
+            extra_families: Vec::new(),
             open_type: true,
             open_type_features: String::new(),
             size: 15,
@@ -734,6 +737,8 @@ pub fn load() -> Saved {
 /// What the writer thread is asked to do with the settings file.
 enum Write {
     Save(Box<Saved>),
+    /// All of one account's settings.
+    Account(String, Box<Saved>),
     Erase,
 }
 
@@ -759,6 +764,75 @@ fn remove_file() {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("json.tmp"));
     }
+    // The sound settings of every account go with it.
+    if let Some(dir) = config_dir() {
+        let _ = std::fs::remove_dir_all(dir.join("accounts"));
+    }
+}
+
+/// Where one account's settings are: `cryptiom/accounts/<account>/settings.json` beside the computer's own file. The settings are the account's, not this computer's: the theme and
+/// fonts, the time zone and date format, what is hidden and how, the auto-lock, the graphics, the sound devices and each person's volume. (`appearance.json` is what this
+/// computer last used: it is how the sign-in screen looks, and where an account with no file of its own starts from.) The account's name for itself on this computer is made
+/// safe to be a folder.
+fn account_path(account: &str) -> Option<PathBuf> {
+    Some(config_dir()?.join("accounts").join(safe_folder_name(account)?).join("settings.json"))
+}
+
+/// An account's name for itself as a folder name: letters, digits, `-` and `_` kept, anything else (a path separator, a dot) made `_`, so it cannot name a place outside.
+fn safe_folder_name(account: &str) -> Option<String> {
+    let safe: String = account.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    (!safe.is_empty()).then_some(safe)
+}
+
+/// The settings kept for `account`, if it has any (an account that never changed them has none).
+pub fn load_for(account: &str) -> Option<Saved> {
+    let path = account_path(account)?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str::<Saved>(&text) {
+            Ok(mut saved) => {
+                saved.graphics = saved.graphics.clamped();
+                Some(saved)
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, file = %path.display(), "this account's saved settings are damaged; they are not used");
+                None
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            tracing::warn!(error = %e, file = %path.display(), "could not read this account's saved settings");
+            None
+        }
+    }
+}
+
+fn write_account(account: &str, saved: &Saved) {
+    let Some(path) = account_path(account) else { return };
+    let write = || -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let json = serde_json::to_vec_pretty(saved).map_err(std::io::Error::other)?;
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, json)?;
+        std::fs::rename(&temp, &path)
+    };
+    if let Err(e) = write() {
+        tracing::warn!(error = %e, file = %path.display(), "could not save this account's settings");
+    }
+}
+
+/// Saves `account`'s settings, on the writer thread (it returns at once).
+pub fn save_for(account: &str, saved: &Saved) {
+    if account.is_empty() {
+        return;
+    }
+    match writer() {
+        Some(w) => {
+            let _ = w.send(Write::Account(account.to_owned(), Box::new(saved.clone())));
+        }
+        None => write_account(account, saved),
+    }
 }
 
 /// The thread that does the writing, so the window never waits on a disk. It takes whatever has piled up while it was writing and does only the last of it
@@ -769,13 +843,33 @@ fn writer() -> Option<&'static std::sync::mpsc::Sender<Write>> {
         .get_or_init(|| {
             let (send, receive) = std::sync::mpsc::channel::<Write>();
             let started = std::thread::Builder::new().name("settings-writer".into()).spawn(move || {
-                while let Ok(mut latest) = receive.recv() {
+                while let Ok(first) = receive.recv() {
+                    // Everything that has piled up: of each kind only the last counts (an account's sound settings, the appearance file), but an erase drops what was asked
+                    // before it, so a save asked for just before cannot bring a wiped file back.
+                    let (mut save, mut erase, mut accounts): (Option<Box<Saved>>, bool, std::collections::HashMap<String, Box<Saved>>) = (None, false, std::collections::HashMap::new());
+                    let mut take = |message: Write| match message {
+                        Write::Save(saved) => save = Some(saved),
+                        Write::Account(account, settings) => {
+                            accounts.insert(account, settings);
+                        }
+                        Write::Erase => {
+                            save = None;
+                            accounts.clear();
+                            erase = true;
+                        }
+                    };
+                    take(first);
                     while let Ok(newer) = receive.try_recv() {
-                        latest = newer;
+                        take(newer);
                     }
-                    match latest {
-                        Write::Save(saved) => write_file(&saved),
-                        Write::Erase => remove_file(),
+                    if erase {
+                        remove_file();
+                    }
+                    if let Some(saved) = save {
+                        write_file(&saved);
+                    }
+                    for (account, settings) in accounts {
+                        write_account(&account, &settings);
                     }
                 }
             });
@@ -807,6 +901,14 @@ pub fn erase() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_accounts_settings_live_in_a_folder_that_cannot_name_another_place() {
+        assert_eq!(safe_folder_name("profile-2").as_deref(), Some("profile-2"));
+        assert_eq!(safe_folder_name("../../etc/passwd").as_deref(), Some("______etc_passwd"));
+        assert_eq!(safe_folder_name("a b/c").as_deref(), Some("a_b_c"));
+        assert_eq!(safe_folder_name(""), None, "no account, no file");
+    }
 
     #[test]
     fn settings_survive_a_round_trip_and_unknown_or_missing_fields_do_not_matter() {

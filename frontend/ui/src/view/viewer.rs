@@ -2,7 +2,7 @@
 //! moves the picture, a double click goes between fitting the window and one pixel to a pixel, and the buttons (and + - 0 on the keyboard) do the same.
 //! A click on the dark area, or Escape, closes it.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use sturdy::MouseButton;
 

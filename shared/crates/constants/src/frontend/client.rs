@@ -2,7 +2,6 @@
 
 pub mod audio {
     use std::time::Duration;
-    pub const SHRINK_AFTER: Duration = Duration::from_secs(10);
     /// How long to leave a device alone after it failed to open.
     pub const RETRY_AFTER: Duration = Duration::from_secs(5);
 }
@@ -104,6 +103,13 @@ pub mod keyring {
     pub const REKEY_EVERY: Duration = Duration::from_secs(10 * 60);
     /// How many generations of another sender's key are kept, so frames already in flight still play.
     pub const KEPT: usize = 2;
+    /// How long a call key that cannot be used yet (its sender is not known, in the call or in the channel's key group yet) is kept and tried again, before it is given up on.
+    pub const PENDING_FOR: Duration = Duration::from_secs(30);
+    /// How often the current key is sent again to everyone in the call: a key is sent once and read once, so one that was lost, or set aside for good, is made up for
+    /// this way. A key a device already holds is recognised and does nothing.
+    pub const RESEND_EVERY: Duration = Duration::from_secs(15);
+    /// How often the key log of a participant whose computer is not known is asked for again.
+    pub const LOOKUP_EVERY: Duration = Duration::from_secs(5);
 }
 pub mod media {
     use std::time::Duration;

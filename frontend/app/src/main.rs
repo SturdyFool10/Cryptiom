@@ -4,6 +4,9 @@ mod logging;
 mod preview;
 mod scanner;
 mod security;
+mod shutdown;
+mod sites;
+mod stream;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -44,6 +47,12 @@ impl GameLogic for App {
             let _ = w.set_minimum_size(sturdy::glam::UVec2::new(mw, mh));
         }
         Ok(())
+    }
+
+    /// The engine is shutting down: a call, its sound devices and the voice filters are told to stop, and the process is ended if it has not stopped in a few seconds.
+    fn shutdown(&mut self, engine: &mut Engine<'_>) {
+        let _ = engine;
+        shutdown::begin();
     }
 
     fn frame(&mut self, engine: &mut Engine<'_>, frame: &Frame) -> Option<FrameDescription> {
@@ -88,8 +97,11 @@ fn main() -> ExitCode {
     // A window saved as see-through is made able to show what is behind it; the applier then sets the real state live. The app id is the
     // window class a desktop (and the Better Blur DX effect) knows the window by.
     let alpha = cryptiom_ui::graphics::initial_alpha_window();
-    sturdy::run(
+    let code = sturdy::run(
         RuntimeConfig::new("Cryptiom").app_id(cryptiom_ui::better_blur::WINDOW_CLASS).size(1280, 800).decorated(!custom_chrome).device_request(device).transparent(alpha).transparent_composition(alpha),
         App { channels: Some(channels), worker: Some(Box::pin(worker)), custom_chrome, cursor: 0, graphics: cryptiom_ui::graphics::GraphicsState::new(alpha) },
-    )
+    );
+    // The window is gone (the engine's own shutdown ran just before); whatever is left is stopped, and the process ended if it will not.
+    shutdown::begin();
+    code
 }

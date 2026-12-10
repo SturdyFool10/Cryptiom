@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use cryptiom_client_model::app::PreviewSnap;
 
+use cryptiom_constants::frontend::app::preview::BROWSER_USER_AGENT;
 use cryptiom_constants::frontend::app::preview::MAX_BYTES;
+use cryptiom_constants::frontend::app::preview::MAX_PREVIEW_AUDIO_BYTES;
 use cryptiom_constants::frontend::app::preview::MAX_REDIRECTS;
 use cryptiom_constants::frontend::app::preview::TIMEOUT;
 
@@ -25,8 +27,16 @@ pub fn is_private(ip: IpAddr) -> bool {
     }
 }
 
+/// What this program calls itself to a website, except to YouTube (and the servers its pictures and video come from), which gets an ordinary browser's name: it answers a
+/// program that names itself with a consent page or nothing, where a browser gets the page.
+pub(crate) fn user_agent_for(url: &str) -> &'static str {
+    let host = url.split("://").nth(1).and_then(|rest| rest.split(['/', '?', '#']).next()).and_then(|a| a.split('@').next_back()).and_then(|h| h.split(':').next()).unwrap_or_default().to_ascii_lowercase();
+    let on = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
+    if ["youtube.com", "youtu.be", "ytimg.com", "googlevideo.com", "ggpht.com", "youtube-nocookie.com"].iter().any(|d| on(d)) { BROWSER_USER_AGENT } else { "Cryptiom-LinkPreview" }
+}
+
 /// Checks a URL and returns its host and port, refusing anything that is not a public web address.
-fn check(url: &str, allow_private: bool) -> Result<(), String> {
+pub(crate) fn check(url: &str, allow_private: bool) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     let rest = lower.strip_prefix("https://").map(|r| (r, 443)).or_else(|| lower.strip_prefix("http://").map(|r| (r, 80))).ok_or("only http and https links are previewed")?;
     let authority = rest.0.split(['/', '?', '#']).next().unwrap_or_default();
@@ -55,6 +65,8 @@ fn check(url: &str, allow_private: bool) -> Result<(), String> {
 pub struct Page {
     pub snap: PreviewSnap,
     pub image: Option<String>,
+    /// The sound the page names for itself (a song's preview), as a full address.
+    pub audio: Option<String>,
 }
 
 /// The title, description and site name of the page at `url`.
@@ -90,12 +102,20 @@ pub fn fetch_video(url: &str) -> Result<Vec<u8>, String> {
     fetch_media_with(url, false, MAX_VIDEO_BYTES, true, "video/", VIDEO_TIMEOUT)
 }
 
+/// The short preview of a song that the page at `url` (Spotify, Deezer, Apple Music) names for itself, and what the page calls it: the bytes of a small sound file.
+pub fn fetch_preview_audio(url: &str) -> Result<(Vec<u8>, String), String> {
+    let (page, _) = fetch_page(url, false)?;
+    let audio = page.audio.ok_or("that page names no sound to preview")?;
+    let bytes = fetch_media_with(&audio, false, MAX_PREVIEW_AUDIO_BYTES, true, "audio/", VIDEO_TIMEOUT)?;
+    Ok((bytes, page.snap.title))
+}
+
 fn fetch_media_with(url: &str, allow_private: bool, max_bytes: u64, any_kind: bool, family: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(timeout)).max_redirects(0).http_status_as_error(false).build().into();
     let mut current = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         check(&current, allow_private)?;
-        let mut response = agent.get(&current).header("User-Agent", "Cryptiom-LinkPreview").header("Accept", if any_kind { format!("{family}*") } else { "image/png,image/jpeg,image/gif,image/webp".to_owned() }).call().map_err(|e| e.to_string())?;
+        let mut response = agent.get(&current).header("User-Agent", user_agent_for(&current)).header("Accept", if any_kind { format!("{family}*") } else { "image/png,image/jpeg,image/gif,image/webp".to_owned() }).call().map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
             let to = response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or("a redirect with nowhere to go")?;
@@ -108,7 +128,7 @@ fn fetch_media_with(url: &str, allow_private: bool, max_bytes: u64, any_kind: bo
         let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
         let wanted: Vec<&str> = if any_kind { vec![family] } else { vec!["image/png", "image/jpeg", "image/gif", "image/webp"] };
         if !wanted.iter().any(|k| kind.starts_with(k)) {
-            return Err(format!("not {} this app plays", if family == "video/" { "a video" } else { "a picture" }));
+            return Err(format!("not {} this app plays", match family { "video/" => "a video", "audio/" => "a sound", _ => "a picture" }));
         }
         let mut bytes = Vec::new();
         response.body_mut().as_reader().take(max_bytes + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
@@ -121,11 +141,39 @@ fn fetch_media_with(url: &str, allow_private: bool, max_bytes: u64, any_kind: bo
 }
 
 fn fetch_with(url: &str, allow_private: bool) -> Result<Page, String> {
+    // The page itself first. Some sites answer a program with a consent page or a script instead of the page (YouTube does in places), so
+    // when that fails, or the page does not point at an oEmbed description, the well-known providers are asked directly.
+    let fetched = fetch_page(url, allow_private);
+    let (mut page, link) = match fetched {
+        Ok((page, link)) => (Some(page), link),
+        Err(e) => {
+            tracing::debug!(error = %e, "the page gave no preview");
+            (None, None)
+        }
+    };
+    if page.as_ref().is_none_or(|p| p.snap.kind.is_empty()) {
+        let endpoint = link.or_else(|| known_oembed(url));
+        if let Some(endpoint) = endpoint {
+            match fetch_oembed_with(&endpoint, allow_private) {
+                Ok(o) => {
+                    let mut p = page.take().unwrap_or(Page { snap: PreviewSnap::default(), image: None, audio: None });
+                    apply_oembed(&mut p.snap, &mut p.image, &o);
+                    page = Some(p);
+                }
+                Err(e) => tracing::debug!(error = %e, endpoint, "no oEmbed"),
+            }
+        }
+    }
+    page.filter(|p| !p.snap.title.is_empty()).ok_or_else(|| "the page has nothing to show".to_owned())
+}
+
+/// The page at `url` as a preview, with the address of its oEmbed description if it names one.
+fn fetch_page(url: &str, allow_private: bool) -> Result<(Page, Option<String>), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).max_redirects(0).http_status_as_error(false).build().into();
     let mut current = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         check(&current, allow_private)?;
-        let mut response = agent.get(&current).header("User-Agent", "Cryptiom-LinkPreview").header("Accept", "text/html,application/xhtml+xml").call().map_err(|e| e.to_string())?;
+        let mut response = agent.get(&current).header("User-Agent", user_agent_for(&current)).header("Accept", "text/html,application/xhtml+xml").call().map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
             let to = response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or("a redirect with nowhere to go")?;
@@ -145,16 +193,46 @@ fn fetch_with(url: &str, allow_private: bool) -> Result<Page, String> {
         let mut snap = parse(&html).ok_or_else(|| "the page has nothing to show".to_owned())?;
         let mut image = image_of(&html).map(|i| absolute(&current, &i));
         snap.video_url = video_of(&html).map(|v| absolute(&current, &v));
-        // The page's oEmbed description (YouTube, Vimeo, SoundCloud, Spotify, Bluesky, ...), if it points at one: what it is, who made it.
-        if let Some(link) = oembed_link(&html) {
-            match fetch_oembed_with(&absolute(&current, &link), allow_private) {
+        let link = oembed_link(&html).map(|l| absolute(&current, &l));
+        // The page's oEmbed description (YouTube, Vimeo, SoundCloud, Spotify, ...), if it points at one: what it is, who made it.
+        if let Some(link) = &link {
+            match fetch_oembed_with(link, allow_private) {
                 Ok(o) => apply_oembed(&mut snap, &mut image, &o),
                 Err(e) => tracing::debug!(error = %e, "no oEmbed"),
             }
         }
-        return Ok(Page { snap, image });
+        let audio = audio_of(&html).map(|a| absolute(&current, &a));
+        return Ok((Page { snap, image, audio }, link));
     }
     Err("too many redirects".into())
+}
+
+/// The oEmbed endpoint of a well-known site for the page at `url`, for when the page itself cannot be read.
+fn known_oembed(url: &str) -> Option<String> {
+    let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?.split('@').next_back()?.split(':').next()?.to_ascii_lowercase();
+    let host = host.trim_start_matches("www.").trim_start_matches("m.");
+    let endpoint = match host {
+        "youtube.com" | "youtu.be" | "music.youtube.com" => "https://www.youtube.com/oembed?format=json&url=",
+        "vimeo.com" => "https://vimeo.com/api/oembed.json?url=",
+        "soundcloud.com" => "https://soundcloud.com/oembed?format=json&url=",
+        "open.spotify.com" => "https://open.spotify.com/oembed?url=",
+        "x.com" | "twitter.com" => "https://publish.twitter.com/oembed?url=",
+        _ => return None,
+    };
+    Some(format!("{endpoint}{}", percent_encode(url)))
+}
+
+/// `text` written so it can sit in a query: everything but letters, digits and `-._~` as `%XX`.
+pub(crate) fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// The text of `s` from byte `from` on, or nothing if that is not a place a character starts.
@@ -276,6 +354,20 @@ fn duration_secs(s: &str) -> u32 {
 }
 
 /// The address of a video file the page names (`og:video` of a video type, or one that ends like a video file), as written (it may be relative).
+/// The sound a page names for itself: `og:audio` (Spotify, Deezer), or the preview Apple Music's pages name. Only an audio type, or a name that ends like a sound file, counts.
+pub fn audio_of(html: &str) -> Option<String> {
+    let all = html.to_ascii_lowercase();
+    let head_end = all.find("</head>").unwrap_or(html.len());
+    let (head, lower) = (part(html, 0, head_end), part(&all, 0, head_end));
+    let tags = metas(head, lower);
+    let kind = first_meta(&tags, &["og:audio:type"]).unwrap_or_default().to_ascii_lowercase();
+    let url = first_meta(&tags, &["og:audio:secure_url", "og:audio:url", "og:audio", "music:preview_url:secure_url", "music:preview_url:url"])?;
+    let url = url.trim().to_owned();
+    let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    let is_file = kind.starts_with("audio/") || [".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac"].iter().any(|e| path.ends_with(e));
+    (is_file && (url.starts_with("https://") || url.starts_with("http://"))).then_some(url)
+}
+
 pub fn video_of(html: &str) -> Option<String> {
     let all = html.to_ascii_lowercase();
     let head_end = all.find("</head>").unwrap_or(html.len());
@@ -347,7 +439,7 @@ fn fetch_oembed_with(url: &str, allow_private: bool) -> Result<OEmbed, String> {
     let mut current = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         check(&current, allow_private)?;
-        let mut response = agent.get(&current).header("User-Agent", "Cryptiom-LinkPreview").header("Accept", "application/json").call().map_err(|e| e.to_string())?;
+        let mut response = agent.get(&current).header("User-Agent", user_agent_for(&current)).header("Accept", "application/json").call().map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
             let to = response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or("a redirect with nowhere to go")?;
@@ -513,6 +605,30 @@ mod tests {
         apply_oembed(&mut snap, &mut image, &o);
         assert_eq!((snap.title.as_str(), snap.site.as_str(), snap.kind.as_str(), snap.author.as_str()), ("Mine", "YouTube", "video", "Cat Channel"));
         assert_eq!(image.as_deref(), Some("https://i.ytimg.com/vi/x/hq.jpg"));
+    }
+
+    #[test]
+    fn youtube_gets_a_browsers_name_and_the_rest_the_programs_own() {
+        assert!(user_agent_for("https://www.youtube.com/watch?v=x").contains("Chrome/") && user_agent_for("https://youtu.be/x").contains("Windows NT 10.0"));
+        assert!(user_agent_for("https://i.ytimg.com/vi/x/hq.jpg").contains("Chrome/") && user_agent_for("https://rr1---sn.googlevideo.com/videoplayback").contains("Chrome/"));
+        assert_eq!(user_agent_for("https://example.com/"), "Cryptiom-LinkPreview");
+        assert_eq!(user_agent_for("https://notyoutube.com/"), "Cryptiom-LinkPreview");
+    }
+
+    #[test]
+    fn a_pages_preview_sound_is_found() {
+        let page = r#"<head><meta property="og:audio" content="https://p.scdn.co/mp3-preview/abc?cid=1"><meta property="og:audio:type" content="audio/mpeg"></head>"#;
+        assert_eq!(audio_of(page).as_deref(), Some("https://p.scdn.co/mp3-preview/abc?cid=1"));
+        assert_eq!(audio_of(r#"<head><meta property="og:audio" content="https://x/player.html"></head>"#), None, "a web page is no sound");
+        assert_eq!(audio_of("<head></head>"), None);
+    }
+
+    #[test]
+    fn well_known_sites_have_their_oembed_endpoint() {
+        assert_eq!(known_oembed("https://www.youtube.com/watch?v=abc&t=1").as_deref(), Some("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc%26t%3D1"));
+        assert!(known_oembed("https://youtu.be/abc").is_some());
+        assert!(known_oembed("https://example.com/").is_none());
+        assert!(known_oembed("https://notyoutube.com/x").is_none());
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod app;
 pub mod client;
 pub mod detect;
 pub mod model;
+pub mod notify;
 pub mod qr;
 pub mod ui;
 pub mod video;

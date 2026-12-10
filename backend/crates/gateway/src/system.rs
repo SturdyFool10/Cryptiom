@@ -508,7 +508,8 @@ async fn a_wrongly_pinned_identity_peer_yields_no_logs_and_so_no_logins() {
     let sys = start_with(Source::HttpWrongPin).await;
     let alice = sys.register("alice", b"welcome-code").await.unwrap();
     // The identity server's proof does not match the pinned key, so the log fetch is refused: fail closed.
-    assert_eq!(sys.login_everywhere(&alice).await.err().map(|e| e.0), Some(403));
+    // Not answered as a refusal of the account (403): the server could not check it with its realm, which is "unavailable" (503).
+    assert_eq!(sys.login_everywhere(&alice).await.err().map(|e| e.0), Some(503));
 }
 
 #[tokio::test]
@@ -1265,7 +1266,7 @@ async fn two_people_join_a_voice_channel_and_hear_each_other_through_the_relay()
         assert_eq!(names.len(), 2, "{names:?}");
 
         // Mute and deafen flow to the server and to others.
-        alice.set_call_state(true, false).unwrap();
+        alice.set_call_state(true, false, false, false).unwrap();
         bob.poll().unwrap();
         let alice_row = bob.guilds()[0].channels.iter().find(|c| c.voice).unwrap().participants.iter().find(|p| p.muted).cloned();
         assert!(alice_row.is_some(), "others see that alice is muted");
@@ -1383,7 +1384,7 @@ async fn custom_emoji_and_the_soundboard_work_without_a_count_limit_and_a_sound_
         let loud = heard.lock_or_recover().iter().filter(|(_, pcm)| cryptiom_client::media::level(pcm) > 0.1).count();
         assert!(loud >= 15, "alice heard the sound bob played ({loud} loud frames)");
         // Muted, bob may not play one.
-        bob.set_call_state(true, false).unwrap();
+        bob.set_call_state(true, false, false, false).unwrap();
         assert!(bob.play_sound(&gid, &beep.hash).is_err());
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         std::fs::remove_dir_all(&dir).ok();

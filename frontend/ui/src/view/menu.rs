@@ -26,6 +26,8 @@ pub(super) enum Act {
     VoiceAudio(String),
     /// Opens the card that sets a voice channel's bitrate.
     VoiceQuality { guild: String, channel: String, kbps: u32, lossless: bool },
+    /// Opens the card that sets who may do what in a channel or category.
+    ChannelPermissions { guild: String, channel: String },
     MarkRead { channel: String, count: usize },
     ToggleCategory(String),
     NewEntry { guild: String, kind: LayoutKind, parent: Option<String> },
@@ -263,6 +265,7 @@ impl ClientView {
                 let at = self.menu_origin;
                 self.voice_card = Some(super::soundpanel::VoiceCard { account, at, shown: String::new() });
             }
+            Act::ChannelPermissions { guild, channel } => self.open_permissions(&guild, &channel),
             Act::VoiceQuality { guild, channel, kbps, lossless } => {
                 let at = self.menu_origin;
                 self.channel_card = Some(super::soundpanel::ChannelCard { guild, channel, at, draft: kbps, lossless });
@@ -292,7 +295,7 @@ impl ClientView {
                     let dialog = sturdy::desktop::FileDialog { kind: sturdy::desktop::FileDialogKind::OpenFile, title: "Upload a file".into(), accept_label: "Upload".into(), cancel_label: "Cancel".into(), default_location: std::env::var("HOME").unwrap_or_default(), filters: Vec::new(), allow_multiple: true };
                     match dialog.open() {
                         Ok(pending) => self.upload_dialog = Some(pending),
-                        Err(e) => self.notice = Some(format!("Could not open the file chooser: {e}")),
+                        Err(e) => self.notify(cryptiom_notify::Severity::Error, format!("Could not open the file chooser: {e}")),
                     }
                 }
             }
@@ -487,6 +490,15 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
                 out.push(Entry::new("Create text channel", Some(Icon::Hash), Act::NewEntry { guild: g.id.clone(), kind: LayoutKind::Text, parent: Some(l.id.clone()) }).after_line());
                 out.push(Entry::new("Create voice channel", Some(Icon::Volume), Act::NewEntry { guild: g.id.clone(), kind: LayoutKind::Voice, parent: Some(l.id.clone()) }));
             }
+        }
+    }
+    if l.can_manage {
+        out.push(Entry::new("Permissions", Some(Icon::LockKey), Act::ChannelPermissions { guild: g.id.clone(), channel: l.id.clone() }).after_line());
+        // A channel that no longer matches the category it is in can be made to match again.
+        if let Some(category) = l.parent.as_ref().and_then(|p| g.layout.iter().find(|x| x.id == *p))
+            && !cryptiom_client_model::app::same_overwrites(&l.overwrites, &category.overwrites)
+        {
+            out.push(Entry::new("Sync permissions with category", Some(Icon::Refresh), Act::Confirm { message: format!("Give \"{}\" the same permissions as its category \"{}\"? What it has now is replaced.", l.name, category.name), command: Command::SyncChannelPermissions { guild: g.id.clone(), channel: l.id.clone() } }));
         }
     }
     out.push(Entry::new(if l.kind == LayoutKind::Category { "Copy category ID" } else { "Copy channel ID" }, Some(Icon::Copy), Act::Copy(l.id.clone())).after_line());

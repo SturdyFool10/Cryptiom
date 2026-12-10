@@ -83,8 +83,12 @@ impl ClientView {
         let bare: String = m.text.chars().filter(|c| !c.is_whitespace()).collect();
         let only = found.iter().all(|e| bare.contains(&format!(":{}:", e.name))) && bare.replace(':', "").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').count() == found.iter().map(|e| e.name.chars().count()).sum::<usize>();
         let _row = ui.element(&ElementDesc::new().id(format!("msg.{i}.emoji")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
+        let t = self.theme.clone();
         for (k, e) in found.iter().enumerate() {
-            self.draw_emoji(ui, &format!("msg.{i}.emoji.{k}"), gid, e, if only { JUMBO } else { SMALL });
+            let pic = format!("msg.{i}.emoji.{k}");
+            if self.draw_emoji(ui, &pic, gid, e, if only { JUMBO } else { SMALL }) && ui.hovered(&pic) {
+                layout::tooltip_at(ui, &t, &pic, &format!(":{}:", e.name), "", false);
+            }
         }
     }
 

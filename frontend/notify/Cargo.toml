@@ -1,0 +1,14 @@
+[package]
+name = "cryptiom-notify"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "In-app notifications: a queue anything can post to, with stacking and natural wording"
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptiom-constants = { workspace = true }
+tracing = { workspace = true }

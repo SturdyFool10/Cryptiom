@@ -50,6 +50,9 @@ impl GuildError {
             Self::InvalidSignature | Self::UnknownDevice => ErrorCode::InvalidSignature,
             Self::NotFound(_) => ErrorCode::NotFound,
             Self::Wire(_) => ErrorCode::UnsupportedCriticalField,
+            Self::NotMember => ErrorCode::NotAMember,
+            Self::Banned => ErrorCode::Banned,
+            Self::MissingPermission(_) => ErrorCode::MissingPermission,
             _ => ErrorCode::Forbidden,
         }
     }

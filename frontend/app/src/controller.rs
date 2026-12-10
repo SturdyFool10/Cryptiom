@@ -289,7 +289,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
                     invites: admin.invites.iter().map(|i| InviteSnap { id: i.id.clone(), created_by: i.created_by.clone(), link: i.link.clone(), expires_at: i.expires_at, max_uses: i.max_uses, uses: i.uses, can_revoke: i.can_revoke }).collect(),
                     webhooks: admin.webhooks.iter().map(|w| WebhookSnap { id: w.id.clone(), name: w.name.clone(), channel: w.channel.clone(), created_by: w.created_by.clone(), url: w.url.clone(), can_revoke: w.can_revoke }).collect(),
                     warning: admin.warning.clone(),
-                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage, bitrate_kbps: l.bitrate_kbps, lossless: l.lossless }).collect(),
+                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage, bitrate_kbps: l.bitrate_kbps, lossless: l.lossless, overwrites: l.overwrites.clone() }).collect(),
                     id: hex(g.id.as_bytes()),
                     name: emoji::clean(&g.name),
                     pings: c.ping_unread().get(&hex(g.id.as_bytes())).map_or(0, |p| p.total),
@@ -477,6 +477,8 @@ async fn run(profile: PathBuf, rx: Receiver<Command>, tx: Sender<Event>, pin_slo
             return;
         }
     }
+    // Voice isolation runs as jobs on the engine's pool, started when there is sound to filter and over when there is none.
+    cryptiom_client::set_task_runner(Box::new(exec::spawn_blocking_boxed));
     exec::spawn(publisher(ctx.clone(), publish_rx));
     exec::spawn(messages_step(ctx.clone()));
     exec::spawn(directs_step(ctx.clone()));
@@ -512,7 +514,7 @@ async fn publisher(ctx: std::sync::Arc<Ctx>, mut wake: Receiver<()>) {
 async fn messages_step(ctx: std::sync::Arc<Ctx>) {
     loop {
         let in_call = ctx.core.lock().await.client.as_ref().is_some_and(|c| c.call().is_some());
-        sturdy::time::sleep(if in_call { Duration::from_millis(350) } else { POLL_EVERY }).await;
+        sturdy::time::sleep(if in_call { Duration::from_millis(120) } else { POLL_EVERY }).await;
         if ctx.is_closed() {
             return;
         }
@@ -853,6 +855,12 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                         Command::MoveChannels { guild, moves } => {
                             c.move_channels(&gid16(&guild)?, &moves)?;
                         }
+                        Command::SetChannelPermissions { guild, channel, overwrites } => {
+                            c.set_channel_permissions(&gid16(&guild)?, &channel, &overwrites)?;
+                        }
+                        Command::SyncChannelPermissions { guild, channel } => {
+                            c.sync_channel_permissions(&gid16(&guild)?, &channel)?;
+                        }
                         Command::DeleteChannel { guild, channel } => {
                             c.delete_channel(&gid16(&guild)?, &channel)?;
                         }
@@ -970,9 +978,30 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                             let events = tx.clone();
                             if BUSY.fetch_add(1, Ordering::SeqCst) >= 1 {
                                 BUSY.fetch_sub(1, Ordering::SeqCst);
+                                cryptiom_notify::warn("video", "Another video is still being fetched; try again in a moment.");
                                 let _ = events.send(Event::WebVideo { url, id: None });
                             } else {
                                 exec::spawn_blocking(move || {
+                                    if cryptiom_client_model::links::video_site(&url) {
+                                        // A video site: found out what it offers, then played as it arrives (nothing is fetched whole).
+                                        let id = match crate::stream::resolve(&url) {
+                                            Ok(source) => {
+                                                use std::hash::{Hash, Hasher};
+                                                let mut h = std::collections::hash_map::DefaultHasher::new();
+                                                url.hash(&mut h);
+                                                let id = format!("webs.{:016x}", h.finish());
+                                                cryptiom_video::stream::stash(&id, source);
+                                                Some(id)
+                                            }
+                                            Err(e) => {
+                                                cryptiom_notify::error("video", format!("That video could not be played: {e}"));
+                                                None
+                                            }
+                                        };
+                                        BUSY.fetch_sub(1, Ordering::SeqCst);
+                                        let _ = events.send(Event::WebVideo { url, id });
+                                        return;
+                                    }
                                     let id = match crate::preview::fetch_video(&url) {
                                         Ok(bytes) => {
                                             use std::hash::{Hash, Hasher};
@@ -983,12 +1012,59 @@ async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Command>) {
                                             Some(id)
                                         }
                                         Err(e) => {
-                                            tracing::debug!(error = %e, "no video");
+                                            cryptiom_notify::error("video", format!("That video could not be played: {e}"));
                                             None
                                         }
                                     };
                                     BUSY.fetch_sub(1, Ordering::SeqCst);
                                     let _ = events.send(Event::WebVideo { url, id });
+                                });
+                            }
+                        }
+                        Command::WebAudio { url } => {
+                            // One at a time, on its own thread. A whole song is read as it plays (nothing is fetched whole); a preview is a small file.
+                            static BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                            use std::sync::atomic::Ordering;
+                            let events = tx.clone();
+                            if BUSY.fetch_add(1, Ordering::SeqCst) >= 1 {
+                                BUSY.fetch_sub(1, Ordering::SeqCst);
+                                cryptiom_notify::warn("music", "Another song is still being fetched; try again in a moment.");
+                                let _ = events.send(Event::WebAudio { url, id: None, queue: Vec::new() });
+                            } else {
+                                exec::spawn_blocking(move || {
+                                    use std::hash::{Hash, Hasher};
+                                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                                    url.hash(&mut h);
+                                    let key = h.finish();
+                                    let (id, queue) = if cryptiom_client_model::links::music_stream_site(&url) {
+                                        match crate::stream::resolve_audio(&url) {
+                                            Ok((source, queue)) => {
+                                                let id = format!("webs.{key:016x}");
+                                                cryptiom_video::stream::stash(&id, source);
+                                                (Some(id), queue)
+                                            }
+                                            Err(e) => {
+                                                cryptiom_notify::error("music", format!("That song could not be played: {e}"));
+                                                (None, Vec::new())
+                                            }
+                                        }
+                                    } else if cryptiom_client_model::links::music_preview_site(&url) {
+                                        match crate::preview::fetch_preview_audio(&url) {
+                                            Ok((bytes, _title)) => {
+                                                let id = format!("webm.{key:016x}");
+                                                let _ = events.send(Event::FileReady { file_id: id.clone(), bytes });
+                                                (Some(id), Vec::new())
+                                            }
+                                            Err(e) => {
+                                                cryptiom_notify::error("music", format!("That preview could not be played: {e}"));
+                                                (None, Vec::new())
+                                            }
+                                        }
+                                    } else {
+                                        (None, Vec::new())
+                                    };
+                                    BUSY.fetch_sub(1, Ordering::SeqCst);
+                                    let _ = events.send(Event::WebAudio { url, id, queue });
                                 });
                             }
                         }

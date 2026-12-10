@@ -7,6 +7,7 @@ use cryptiom_adapter_sqlite::SqliteStore;
 use cryptiom_auth_recovery::{AccountSecretBundle, RecoveryCode, RecoveryKit, unwrap_recovery_key};
 use cryptiom_crypto_suite::hpke;
 use cryptiom_wire::Value;
+use cryptiom_auth_passkey::RelyingParty;
 
 use super::*;
 

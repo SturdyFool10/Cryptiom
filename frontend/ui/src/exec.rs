@@ -40,6 +40,11 @@ pub fn spawn_blocking(work: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// [`spawn_blocking`] for a job that is already boxed (what a library that knows nothing of the engine is given to start work with).
+pub fn spawn_blocking_boxed(work: Box<dyn FnOnce() + Send>) {
+    spawn_blocking(work);
+}
+
 /// A job running off the window thread, and how the window looks for its answer: once a frame, with [`Job::poll`], which never waits.
 ///
 /// This is how the window does anything that is not instant (reading a file, asking the sound system, starting a program): it starts the job and

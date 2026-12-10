@@ -13,11 +13,13 @@ mod viewer;
 mod videoplayer;
 mod musicplayer;
 mod soundpanel;
+mod permcard;
 mod info;
 mod graphics_page;
 mod settings_index;
 mod composer;
 mod emoji;
+mod toasts;
 mod encryption;
 mod layout;
 mod manage;
@@ -67,6 +69,7 @@ pub fn wanted_cursor() -> u8 {
 
 use cryptiom_constants::frontend::ui::view::RAIL_W;
 use cryptiom_constants::frontend::ui::view::SIDEBAR_W;
+use cryptiom_constants::frontend::ui::view::CALL_BUTTON_MIN;
 use cryptiom_constants::frontend::ui::view::ICON;
 
 fn c(v: Rgba) -> Vec4 {
@@ -171,7 +174,6 @@ pub struct ClientView {
     ready_after_recovery: Option<Snapshot>,
     busy: Option<String>,
     error: Option<String>,
-    notice: Option<String>,
     form: Option<Form>,
     selected: Option<(String, String)>,
     selected_dm: Option<String>,
@@ -209,6 +211,19 @@ pub struct ClientView {
     voice_card: Option<soundpanel::VoiceCard>,
     /// The card that sets a voice channel's bitrate.
     channel_card: Option<soundpanel::ChannelCard>,
+    /// The card that edits who may do what in a channel or category.
+    perm_card: Option<permcard::PermCard>,
+    /// How far each person in a call has faded to the not-speaking look (0 is speaking, 1 is quiet), by their row's id.
+    talk_fade: HashMap<String, f32>,
+    /// The microphone being listened to on the sound page, and whether that page was drawn this frame (it stops when it was not).
+    mic_test: Option<soundpanel::MicTest>,
+    mic_test_seen: bool,
+    /// What the gate's hold-time box said when it was last looked at, so typing can be told from the box being filled in.
+    gate_hold_seen: Option<String>,
+    /// Until when the noise gate in the voice test counts as open: the hold time after the last moment a channel was above the line.
+    gate_open_until: Option<std::time::Instant>,
+    /// The licences of the voice isolation filters are open on the sound page.
+    show_isolation_notice: bool,
     /// Looking for sound devices, and the test chime being started: both run off the window thread and are looked at once a frame (`jobs_tick`).
     sound_scan: Option<exec::Job<cryptiom_audio::Devices>>,
     chime_job: Option<exec::Job<Result<(), String>>>,
@@ -239,6 +254,8 @@ pub struct ClientView {
     /// The video being played over the window, and the one being fetched to play.
     video: Option<videoplayer::VideoView>,
     video_wait: Option<videoplayer::VideoWait>,
+    /// The address of the web video being loaded, and since when: its card shows the loading in place of its thumbnail, with no player controls until there is a picture.
+    video_loading: Option<(String, std::time::Instant)>,
     /// Textures of videos that were replaced, to give back.
     video_unload: Vec<sturdy::assets::Asset>,
     /// Pictures a message names in its Markdown, by address: asked for, had (the id of the picture in `images`), or not to be had.
@@ -497,7 +514,6 @@ impl ClientView {
             ready_after_recovery: None,
             busy: None,
             error: None,
-            notice: None,
             form: None,
             selected: None,
             selected_dm: None,
@@ -512,6 +528,13 @@ impl ClientView {
             sound_scanned: None,
             voice_card: None,
             channel_card: None,
+            perm_card: None,
+            talk_fade: HashMap::new(),
+            mic_test: None,
+            mic_test_seen: false,
+            gate_hold_seen: None,
+            gate_open_until: None,
+            show_isolation_notice: false,
             sound_scan: None,
             chime_job: None,
             notice_jobs: Vec::new(),
@@ -530,6 +553,7 @@ impl ClientView {
             viewer: None,
             video: None,
             video_wait: None,
+            video_loading: None,
             video_unload: Vec::new(),
             web_images: HashMap::new(),
             web_images_applied: false,
@@ -810,6 +834,33 @@ fn now_micros() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
+impl ClientView {
+    /// Takes up a set of settings as the window's own: the theme, how text looks, what is hidden and how, the time zone and format, the auto-lock, the graphics and the
+    /// sound. (The graphics and fonts are applied by the next frame, as when they are changed in the settings.)
+    fn apply_saved(&mut self, saved: text_settings::Saved) {
+        // A theme that is not on this computer (the account's settings came from elsewhere, or the file was removed) leaves the one that is shown.
+        if let Some(chosen) = self.themes.iter().find(|t| t.name == saved.theme).cloned() {
+            cryptiom_client_model::theme::store().set(chosen.clone());
+            self.theme = std::sync::Arc::new(chosen);
+        }
+        self.settings = saved.text;
+        self.fonts_dirty = true;
+        self.typing_hidden = saved.typing_hidden;
+        self.censor_level = cryptiom_client_model::censor::Level::from_key(&saved.censor);
+        self.censor_gore = saved.hide_gore;
+        self.blur_quality = cryptiom_client_model::censor::BlurQuality::from_key(&saved.blur);
+        self.reply_ping_off = saved.reply_ping_off;
+        self.zone = text_settings::zone_from_key(&saved.zone);
+        self.displayed_time = saved.displayed_time;
+        self.audio = saved.audio;
+        migrate_device_names(&mut self.audio);
+        self.audio.isolation = self.audio.isolation.upgraded();
+        self.graphics = saved.graphics.clamped();
+        self.autolock_minutes = saved.autolock_minutes;
+        self.send_censor();
+    }
+}
+
 /// Installs the view as the engine's per-frame UI. It sends `commands` to the client worker and draws what
 /// `events` bring back.
 pub fn install(commands: Sender<Command>, events: Receiver<Event>, theme: Theme, custom_chrome: bool) {
@@ -1050,6 +1101,14 @@ impl ClientView {
                 }
                 Event::Accounts { list, current } => {
                     self.accounts = list;
+                    // All settings are the account's: what the one being left had is kept (it is saved as it changes), and the one being opened has its own. An account
+                    // that has none yet starts from what this computer last used, which is what the window has now, and keeps its own from then on.
+                    if !current.is_empty() && current != self.current_account {
+                        match text_settings::load_for(&current) {
+                            Some(own) => self.apply_saved(own),
+                            None => text_settings::save_for(&current, &self.current_saved()),
+                        }
+                    }
                     self.current_account = current;
                 }
                 Event::ApplicationQuestions(q) => self.application_questions = q,
@@ -1059,7 +1118,7 @@ impl ClientView {
                 }
                 Event::Error(m) => {
                     self.busy = None;
-                    self.error = Some(m);
+                    self.notify(cryptiom_notify::Severity::Error, m);
                 }
                 Event::RecoveryCodes(codes) => self.screen = Screen::Recovery(codes),
                 Event::OwnerWelcome => self.owner_welcome = true,
@@ -1146,7 +1205,7 @@ impl ClientView {
                 }
                 Event::FileReady { file_id, bytes } => {
                     // A video that was asked to be played goes to the player, not to the picture decoder.
-                    let for_music = self.music_wait.as_ref().is_some_and(|w| w.queue.get(w.index).is_some_and(|t| t.id == file_id));
+                    let for_music = self.music_wait.as_ref().is_some_and(|w| w.queue.get(w.index).is_some_and(|t| t.id == file_id || (t.url.is_some() && file_id.starts_with("webm."))));
                     let for_video = self.video_wait.as_ref().filter(|w| if w.web { file_id.starts_with("webv.") } else { w.id == file_id }).cloned();
                     match (for_music, for_video) {
                         (true, _) => self.open_music(bytes),
@@ -1154,10 +1213,20 @@ impl ClientView {
                         (false, None) => self.pending_files.push((file_id, bytes)),
                     }
                 }
+                Event::WebAudio { id, queue, .. } => self.web_audio_ready(id, queue),
+                Event::WebVideo { id: Some(id), .. } if id.starts_with("webs.") => {
+                    // A video from a video site, to be read as it plays.
+                    if let Some(wait) = self.video_wait.clone().filter(|w| w.web)
+                        && let Some(source) = cryptiom_video::stream::take(&id)
+                    {
+                        self.open_stream(source, &wait.name);
+                    }
+                }
                 Event::WebVideo { id, .. } => {
                     if id.is_none() && self.video_wait.as_ref().is_some_and(|w| w.web) {
+                        // The app has said why (a notification); the card goes back to how it was.
                         self.video_wait = None;
-                        self.notice = Some("That video could not be had: the website did not serve a video this computer may fetch.".into());
+                        self.video_loading = None;
                     }
                 }
                 Event::Preview { url, page } => {
@@ -1168,7 +1237,7 @@ impl ClientView {
                 }
                 Event::Notice(m) => {
                     self.busy = None;
-                    self.notice = Some(m);
+                    self.say(m);
                     if matches!(self.form, Some(Form::Apply { .. })) {
                         self.form = None;
                     }
@@ -1291,7 +1360,7 @@ impl ClientView {
         // Graphics: the app (which has the engine and the window) is told what is wanted and applies it; how glyphs and icons are rasterised is set here.
         crate::graphics::publish(&self.graphics);
         if let Some(note) = crate::graphics::take_notice() {
-            self.notice = Some(note);
+            self.notify(cryptiom_notify::Severity::Warn, note);
         }
         {
             use cryptiom_client_model::graphics::TextRaster;
@@ -1370,7 +1439,7 @@ impl ClientView {
                 }
                 for path in paths {
                     if self.outgoing_files.len() >= composer::MAX_PENDING {
-                        self.notice = Some(format!("A message can carry at most {} files.", composer::MAX_PENDING));
+                        self.notify(cryptiom_notify::Severity::Warn, format!("A message can carry at most {}.", cryptiom_notify::natural::counted(composer::MAX_PENDING, "file")));
                         break;
                     }
                     self.outgoing_files.push(composer::PendingFile::new(path));
@@ -1400,12 +1469,12 @@ impl ClientView {
                             self.pending_for = Some((g.clone(), ch.clone()));
                         }
                         if self.outgoing_files.len() >= composer::MAX_PENDING {
-                            self.notice = Some(format!("A message can carry at most {} files.", composer::MAX_PENDING));
+                            self.notify(cryptiom_notify::Severity::Warn, format!("A message can carry at most {}.", cryptiom_notify::natural::counted(composer::MAX_PENDING, "file")));
                         } else {
                             self.outgoing_files.push(composer::PendingFile::new(path));
                         }
                     }
-                    _ => self.notice = Some("Open a channel first, then drop the file on the window.".into()),
+                    _ => self.notify(cryptiom_notify::Severity::Info, "Open a channel first, then drop the file on the window."),
                 }
             }
         }
@@ -1478,7 +1547,7 @@ impl ClientView {
                 // to list, so they get the rail only.
                 {
                     let sidebar = self.sidebar_visible();
-                    let width = RAIL_W + if sidebar { self.sidebar_w + layout::HANDLE_W } else { 0.0 };
+                    let width = RAIL_W + if sidebar { self.sidebar_width() + layout::HANDLE_W } else { 0.0 };
                     let _left = ui.element(&ElementDesc::new().id("left".into()).width(Sizing::Fixed(width)).height(Sizing::Grow).direction(Direction::LeftToRight));
                     self.rail(ui, t);
                     if sidebar {
@@ -1494,9 +1563,12 @@ impl ClientView {
         }
         // Popups are for when nothing else has the window; modals take everything, and are drawn last, on top.
         self.emoji_picker(ui, t);
+        // Notifications are drawn last, over everything else.
+        self.toasts(ui, t);
         self.person_card(ui, t);
         self.voice_card(ui, t);
         self.channel_card(ui, t);
+        self.permission_card(ui, t);
         self.context_menu(ui, t);
         self.modals(ui, t);
         self.link_status(ui, t);
@@ -2028,7 +2100,7 @@ impl ClientView {
     /// The navigation panel: what the destination lists (channels, direct messages, friends), and, pinned under it whichever server or conversation is open, the
     /// controls of the call you are in.
     fn sidebar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let _s = ui.element(&ElementDesc::new().id("sidebar".into()).width(Sizing::Fixed(self.sidebar_w)).height(Sizing::Grow).direction(Direction::TopToBottom).background(c(t.sidebar)).padding(Padding::all(12)).child_gap(6).clip(Clip::horizontal()));
+        let _s = ui.element(&ElementDesc::new().id("sidebar".into()).width(Sizing::Fixed(self.sidebar_width())).height(Sizing::Grow).direction(Direction::TopToBottom).background(c(t.sidebar)).padding(Padding::all(12)).child_gap(6).clip(Clip::horizontal()));
         {
             // What the panel lists takes the room that is left, and is cut off rather than pushing the call controls out of the window.
             let _content = ui.element(&ElementDesc::new().id("sidebar.content".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom).child_gap(6).clip(Clip::vertical()));
@@ -2107,6 +2179,20 @@ impl ClientView {
 
     /// The call you are in, pinned at the bottom of the navigation panel in every server and conversation: where, for how long (the server's count), who is in it
     /// with what they are doing (muted, deafened, live), and mute, deafen, live and leave.
+    /// The width the sidebar is drawn at: as wide as the person made it, but never narrower than the call controls need, or the last button is cut off at the right.
+    pub(super) fn sidebar_width(&self) -> f32 {
+        self.sidebar_w.max(self.call_min_width())
+    }
+
+    /// The narrowest the sidebar can be while a call is on (0 when there is none): the sidebar's and the call card's padding, and every button at its smallest.
+    pub(super) fn call_min_width(&self) -> f32 {
+        let Some(call) = &self.call else { return 0.0 };
+        // Mute, deafen, go live and leave, and priority speaking for those who may use it.
+        let priority = self.snapshot.guild(&call.guild).is_some_and(|g| g.can(1 << 40));
+        let buttons = if priority { 5.0 } else { 4.0 };
+        2.0 * 12.0 + 2.0 * 10.0 + buttons * CALL_BUTTON_MIN + (buttons - 1.0) * 4.0
+    }
+
     fn call_bar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(call) = self.call.clone() else { return };
         let (guild_name, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).cloned())).unwrap_or_default();
@@ -2131,19 +2217,7 @@ impl ClientView {
         if let Some(e) = &call.error {
             ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
         }
-        // Everyone in the call: a small picture, the name as the sidebar shows it, and on the right what they are doing.
-        // The list scrolls inside a share of the window's height, so a crowded call never pushes the navigation out of reach.
-        let people = channel.map(|c| c.participants).unwrap_or_default();
-        let room = (ui.viewport_size().y * 0.28).max(78.0);
-        let height = (people.len() as f32 * 28.0).min(room);
-        {
-            let _list = ui.element(&ElementDesc::new().id("callbar.people".into()).width(Sizing::Grow).height(Sizing::Fixed(height)).direction(Direction::TopToBottom).child_gap(2).clip(Clip::vertical()));
-            for p in &people {
-                let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
-                let reasons = call.quality.reasons(&p.account, is_me);
-                self.call_person(ui, t, &format!("callbar.person.{}", p.account), 0, p, &reasons);
-            }
-        }
+        // Who is in the call is shown under its channel in the channel list, so the controls do not list them again.
         // The buttons share the width the panel gives them, so a narrow panel makes them smaller instead of pushing the last one out.
         let _row = ui.element(&ElementDesc::new().id("callbar.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
         if self.call_button(ui, t, "call.mute", Icon::microphone(call.muted), if call.muted { "Unmute" } else { "Mute" }, "Stops your microphone from being heard.", call.muted, false) {
@@ -2188,16 +2262,40 @@ impl ClientView {
     /// included) in the plain text color, and on the right what they are doing: a crossed-out microphone for muted, a crossed-out headset for deafened, then a red
     /// LIVE. An icon in the quiet color is what the person chose; one in the danger color is a moderator's doing, whatever they wanted. `reasons` is why the call
     /// may not come through well for them (a warning mark with the tooltip), when there is one.
-    pub(super) fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, indent: u16, p: &cryptiom_client_model::app::ParticipantSnap, reasons: &[String]) {
+    pub(super) fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, indent: u16, p: &cryptiom_client_model::app::ParticipantSnap, reasons: &[String], talking: bool) {
         let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
         let card = self.find_member(&p.account).and_then(|m| m.card.clone());
         let warn = format!("{id}.warn");
         {
-            let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(26.0)).direction(Direction::LeftToRight).padding(Padding { left: indent, ..Padding::default() }).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(30.0)).direction(Direction::LeftToRight).padding(Padding { left: indent + 3, ..Padding::default() }).child_gap(9).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_ref(), 22.0, 11.0);
+            // Quiet: the picture is washed over with the muted text color and the name is in it. Speaking: a ring in the success color, the name in the plain text
+            // color, at once; when they stop, the picture and the name fade back.
+            let quiet = self.talk_fade(ui, id, talking);
+            {
+                let target = format!("{id}.avatar.box");
+                let mut over = Floating::new(FloatTarget::Element(target.clone()));
+                over.element_attach_point = AttachPoint::LeftTop;
+                over.parent_attach_point = AttachPoint::LeftTop;
+                over.z_index = UiLayer::Base.z(5);
+                over.capture_pointer = false;
+                let mut wash = t.text_muted;
+                wash[3] *= 0.5 * quiet;
+                let _wash = ui.element(&ElementDesc::new().id(format!("{id}.wash")).width(Sizing::Fixed(22.0)).height(Sizing::Fixed(22.0)).background(c(wash)).corner_radius(CornerRadius::all(11.0)).floating(Some(over)));
+            }
+            if talking {
+                let mut ring = Floating::new(FloatTarget::Element(format!("{id}.avatar.box")));
+                ring.element_attach_point = AttachPoint::LeftTop;
+                ring.parent_attach_point = AttachPoint::LeftTop;
+                ring.offset = Vec2::new(-3.0, -3.0);
+                ring.z_index = UiLayer::Base.z(6);
+                ring.capture_pointer = false;
+                let _ring = ui.element(&ElementDesc::new().id(format!("{id}.ring")).width(Sizing::Fixed(28.0)).height(Sizing::Fixed(28.0)).border(Border::all(c(t.success), 3)).corner_radius(CornerRadius::all(14.0)).floating(Some(ring)));
+            }
             {
                 let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
-                ui.text(&name, &TextStyle { color: c(t.text), font_size: 13, ..TextStyle::default() });
+                let color: Rgba = std::array::from_fn(|i| t.text[i] + (t.text_muted[i] - t.text[i]) * quiet);
+                ui.text(&name, &TextStyle { color: c(color), font_size: 13, ..TextStyle::default() });
             }
             if !reasons.is_empty() {
                 let _icon = ui.element(&ElementDesc::new().id(warn.clone()).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).align(ChildAlignment::center()).cursor(sturdy::ui::Cursor::Default));
@@ -2219,6 +2317,20 @@ impl ClientView {
         if !reasons.is_empty() && ui.hovered(&warn) {
             layout::tooltip(ui, t, &warn, "This call may not come through well", &reasons.join("\n\n"));
         }
+    }
+
+    /// How far a person in a call has faded to the not-speaking look: 0 while they speak (at once), and back up to 1 over a third of a second once they stop.
+    fn talk_fade(&mut self, ui: &mut Ui<'_>, id: &str, talking: bool) -> f32 {
+        let seconds = self.frame_seconds;
+        let fade = self.talk_fade.entry(id.to_owned()).or_insert(1.0);
+        if talking {
+            *fade = 0.0;
+        } else if *fade < 1.0 {
+            *fade = (*fade + seconds / 0.35).min(1.0);
+            // The app draws only when something changes: this is a change.
+            ui.engine().request_redraw_after(std::time::Duration::from_millis(16));
+        }
+        *fade
     }
 
     fn content(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -2324,9 +2436,6 @@ impl ClientView {
                     }
                     Destination::DirectMessages | Destination::Conversation(_) => self.home_manage(ui, t),
                     _ => ui.text("Create a server or join one with an invite link to start talking.", &text(t, 18, true)),
-                }
-                if let Some(n) = &self.notice {
-                    ui.text(n, &text(t, 14, true));
                 }
             }
         }
@@ -2475,7 +2584,7 @@ impl ClientView {
         }
         for item in found {
             if self.outgoing_files.len() >= composer::MAX_PENDING {
-                self.notice = Some(format!("A message can carry at most {} files.", composer::MAX_PENDING));
+                self.notify(cryptiom_notify::Severity::Warn, format!("A message can carry at most {}.", cryptiom_notify::natural::counted(composer::MAX_PENDING, "file")));
                 break;
             }
             self.outgoing_files.push(match item {
@@ -2540,8 +2649,6 @@ impl ClientView {
             let _left = ui.element(&ElementDesc::new().id("composer.status.text".into()).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
             if let Some(e) = &self.error {
                 ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, wrap: sturdy::ui::TextWrap::None, ..TextStyle::default() });
-            } else if let Some(n) = self.notice.clone() {
-                ui.text(&n, &TextStyle { wrap: sturdy::ui::TextWrap::None, ..text(t, 12, true) });
             } else if !self.typing_names.is_empty() && !self.typing_hidden.iter().any(|g| g == gid) {
                 ui.text(&cryptiom_client_model::typing::typing_text(&self.typing_names), &TextStyle { wrap: sturdy::ui::TextWrap::None, ..text(t, 12, true) });
             }
@@ -2696,7 +2803,7 @@ impl ClientView {
                     }
                 }
                 None => {
-                    self.notice = Some("That message is no longer here.".into());
+                    self.notify(cryptiom_notify::Severity::Info, "That message is no longer here.");
                     self.jump_to = None;
                 }
             }
@@ -2850,7 +2957,7 @@ impl ClientView {
                 }
                 if f.is_audio() && button(ui, t, &format!("play.{i}.{fi}"), "Play", true) {
                     // The sounds of this message are the list: previous and next go through them.
-                    let queue: Vec<musicplayer::Track> = m.files.iter().filter(|x| x.is_audio()).map(|x| musicplayer::Track { id: x.id.clone(), name: x.name.clone() }).collect();
+                    let queue: Vec<musicplayer::Track> = m.files.iter().filter(|x| x.is_audio()).map(|x| musicplayer::Track { id: x.id.clone(), name: x.name.clone(), url: None }).collect();
                     let index = queue.iter().position(|x| x.id == f.id).unwrap_or(0);
                     self.play_audio(gid, queue, index);
                 }
@@ -2880,6 +2987,12 @@ impl ClientView {
                         };
                         ui.text(&if drawn { format!(" {}", r.count) } else { format!("{} {}", r.emoji, r.count) }, &TextStyle { color: c(if r.mine { t.accent_text } else { t.text }), font_size: 13, ..TextStyle::default() });
                     }
+                    if hot {
+                        // Stock and custom alike say how they are written.
+                        if let Some(code) = emoji::code_of(&r.emoji) {
+                            layout::tooltip_at(ui, t, &id, &code, "", false);
+                        }
+                    }
                     if ui.clicked(&id) {
                         self.cmd(Command::React { guild: gid.to_owned(), channel: cid.to_owned(), message: m.id.clone(), emoji: r.emoji.clone(), add: !r.mine });
                     }
@@ -2907,6 +3020,8 @@ impl ClientView {
                     }
                 };
                 floating.z_index = 100;
+                // The bar does not block the pointer from what is under it: the wheel over it still scrolls the list (its buttons still get their clicks).
+                floating.capture_pointer = false;
                 let _bar = ui.element(&ElementDesc::new().id(format!("msg.{i}.actions")).width(Sizing::Fit).height(Sizing::Fixed(30.0)).direction(Direction::LeftToRight).padding(Padding::all(2)).child_gap(2).background(c(t.raised)).corner_radius(CornerRadius::all(6.0)).border(Border::all(c(t.divider), 1)).align(ChildAlignment::center()).floating(Some(floating)));
                 if tool_button(ui, t, &mut self.icons, &format!("act.{i}.1"), Icon::MoodSmile, false) {
                     self.react_target = Some(emoji::ReactTarget { guild: gid.to_owned(), channel: cid.to_owned(), message: m.id.clone(), anchor: row_id.clone() });
@@ -3116,6 +3231,18 @@ impl ClientView {
                 .child_gap(8)
                 .floating(Some(floating)),
         );
+        // The way out, at the top left of the panel (Escape and a click elsewhere also close it).
+        {
+            let hot = ui.hovered("search.close");
+            {
+                let _close = ui.element(&ElementDesc::new().id("search.close".into()).width(Sizing::Fixed(28.0)).height(Sizing::Fixed(28.0)).background(c(if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(14.0)).align(ChildAlignment::center()).cursor(HAND));
+                self.icons.draw(ui, "search.close.icon", Icon::X, t.text, 16.0);
+            }
+            if ui.clicked("search.close") {
+                self.act(Action::CloseSearch);
+                return;
+            }
+        }
         // Chips, then the field.
         let (tags, suggestions, results, cursor) = {
             let Some(s) = self.shell.search.as_ref() else { return };
@@ -3259,4 +3386,21 @@ fn button(ui: &mut Ui<'_>, t: &Theme, id: &str, label: &str, primary: bool) -> b
         ui.text(label, &TextStyle { color: c(fg), font_size: 14, ..TextStyle::default() });
     }
     ui.clicked(id)
+}
+
+/// Devices chosen before the engine took over the sound were kept by another kind of id, which the engine cannot find: those choices become the system's default.
+fn migrate_device_names(audio: &mut cryptiom_client_model::audio::Audio) {
+    let fix = |name: &mut Option<String>, _output: bool| {
+        if name.as_deref().is_some_and(cryptiom_audio::is_legacy_id) {
+            *name = None;
+        }
+    };
+    fix(&mut audio.interface, true);
+    fix(&mut audio.voice, true);
+    fix(&mut audio.media, true);
+    fix(&mut audio.microphone, false);
+    fix(&mut audio.soundboard_device, false);
+    for person in audio.people.values_mut() {
+        fix(&mut person.output, true);
+    }
 }

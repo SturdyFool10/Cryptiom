@@ -30,6 +30,13 @@ cryptiom-auth-passkey = { path = "backend/crates/auth-passkey" }
 cryptiom-auth-password = { path = "backend/crates/auth-password" }
 cryptiom-auth-recovery = { path = "shared/crates/auth-recovery" }
 cryptiom-auth-totp = { path = "backend/crates/auth-totp" }
+# Voice isolation. Neither is copied into this repository: they are fetched and built with everything else. DeepFilterNet (MIT or Apache-2.0) comes from its own git
+# repository at a fixed commit, with its DeepFilterNet3 model, which that repository holds; RNNoise is `nnnoiseless` (BSD-3-Clause, a port of Xiph.Org's RNNoise).
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
+nnnoiseless = { version = "0.5", default-features = false }
+ndarray = "0.15"
+cryptiom-isolation = { path = "frontend/isolation" }
+cryptiom-notify = { path = "frontend/notify" }
 cryptiom-constants = { path = "shared/crates/constants" }
 cryptiom-configuration = { path = "backend/crates/configuration" }
 cryptiom-client = { path = "frontend/client" }
@@ -78,7 +85,7 @@ cryptiom-worker = { path = "backend/applications/worker" }
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "17cdfd8f19871f03d5d127cc724e9693289abee9" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "d7c2fe7c866e38c7f3d23b839a177a0f54f3f790" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -91,7 +98,9 @@ thiserror = "2"
 
 # The on-device image check (frontend/detect): decode a picture, run the detection model, download the model once.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-tract-onnx = "0.21"
+# Held to 0.21.4: DeepFilterNet (voice isolation) is written against it, and the later 0.21 releases use a newer `ndarray` and rename things it uses. The detection model
+# (cryptiom-detect) runs on it as well. The other tract crates follow, as tract-onnx asks for exactly its own version of them.
+tract-onnx = "=0.21.4"
 ureq = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "wav", "aac", "isomp4", "pcm", "adpcm", "mkv"] }
@@ -137,7 +146,6 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["build", 
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["build-vulkan", "build-lib-dav1d"] }
 cryptiom-video = { path = "frontend/video" }
 cryptiom-audio = { path = "frontend/audio" }
-cpal = { version = "0.18", features = ["pulseaudio"] }
 # Mozilla's CTAP/WebAuthn client library (what Firefox uses for security keys). Pure-Rust crypto so it needs neither NSS nor OpenSSL.
 authenticator = { version = "0.5", default-features = false, features = ["crypto_rust"] }
 # Only so `authenticator` compiles on Windows: 0.5.0 hands a std `c_void` handle to a winapi function, and winapi's `std` feature makes its `c_void` the
@@ -211,6 +219,30 @@ unimplemented = "deny"
 unreachable = "deny"
 indexing_slicing = "deny"
 string_slice = "deny"
+
+# Voice isolation is work that has to keep up with sound as it comes: unoptimized, it cannot. So its libraries are optimized in a debug build too.
+[profile.dev.package.deep_filter]
+opt-level = 3
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+[profile.dev.package.ndarray]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-onnx]
+opt-level = 3
+[profile.dev.package.tract-hir]
+opt-level = 3
+[profile.dev.package.tract-pulse]
+opt-level = 3
+[profile.dev.package.tract-data]
+opt-level = 3
+[profile.dev.package.tract-linalg]
+opt-level = 3
 
 [profile.release]
 lto = "fat"

@@ -249,6 +249,18 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         })
     }
 
+    /// Why `account` is refused something in a guild: banned, not a member (never was, left or was removed), or a member without `what`. Each is its own code, so a
+    /// client can tell being out of the guild (which ends what it holds from it) from being refused one thing (which does not).
+    pub(crate) fn refusal(state: &GuildState, account: &AccountRef, what: &str) -> ProtocolError {
+        if state.is_banned(account) {
+            perr(ErrorCode::Banned, "you are banned from this guild")
+        } else if !state.is_member(account) {
+            perr(ErrorCode::NotAMember, "you are not a member of this guild")
+        } else {
+            perr(ErrorCode::MissingPermission, &format!("missing permission: {what}"))
+        }
+    }
+
     /// The current state of a guild: cached, or replayed from the stored log (re-verifying every event).
     fn state(&self, guild: &GuildId) -> Result<GuildState, ProtocolError> {
         let mut cache = self.states.lock_or_recover();
@@ -260,7 +272,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         if log.is_empty() {
             return Err(perr(ErrorCode::NotFound, "unknown guild"));
         }
-        let state = GuildState::from_log(&log, &self.directory.historical_view()).map_err(|e| perr(ErrorCode::Forbidden, &format!("stored guild log does not verify: {e}")))?;
+        let state = GuildState::from_log(&log, &self.directory.historical_view()).map_err(|e| perr(ErrorCode::Internal, &format!("stored guild log does not verify: {e}")))?;
         cache.insert(*guild, state.clone());
         Ok(state)
     }
@@ -454,7 +466,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         state.channel(channel).ok_or_else(|| perr(ErrorCode::NotFound, "unknown channel"))?;
         let perms = state.permissions_in(&session.account, channel);
         if !perms.contains(Permissions::VIEW_CHANNEL | Permissions::READ_HISTORY) {
-            return Err(perr(ErrorCode::Forbidden, "missing VIEW_CHANNEL or READ_HISTORY"));
+            return Err(Self::refusal(&state, &session.account, "VIEW_CHANNEL and READ_HISTORY"));
         }
         self.store.messages(&GuildScope::new(*guild), channel, after_seq, limit.min(500)).map_err(store_err)
     }
@@ -494,7 +506,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let state = self.state(guild)?;
         state.channel(channel).ok_or_else(|| perr(ErrorCode::NotFound, "unknown channel"))?;
         if !state.permissions_in(&session.account, channel).contains(need) {
-            return Err(perr(ErrorCode::Forbidden, "missing permission"));
+            return Err(Self::refusal(&state, &session.account, &format!("{need:?}")));
         }
         Ok(state)
     }
@@ -622,8 +634,9 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         if destination > 1 || ciphertext.is_empty() || ciphertext.len() > MAX_REPORT_BYTES {
             return Err(perr(ErrorCode::Forbidden, "malformed report"));
         }
-        if !self.state(guild)?.is_member(&session.account) {
-            return Err(perr(ErrorCode::Forbidden, "only members can report"));
+        let state = self.state(guild)?;
+        if !state.is_member(&session.account) {
+            return Err(Self::refusal(&state, &session.account, "membership"));
         }
         self.rate_limit(&Request { op: Operation::Report, account: session.account, device: session.device, channel: None, guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
         let id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;

@@ -1,127 +1,35 @@
-//! Placing a voice in the space around the listener, for the speakers they have.
+//! Where people are put around the listener. The placing itself (panning between the speakers of a layout, rendering for headphones) is the engine's
+//! (`sturdy::audio` spatial voices); this is only the choice of an angle.
 //!
-//! Angles are degrees seen from above: 0 is straight ahead, 90 to the right, 180 behind, -90 to the left. With speakers a voice is panned between the two
-//! nearest speakers with constant power (so it keeps its loudness as it moves); with headphones it is rendered for the two ears from the three things the
-//! ear uses to place a sound on the horizontal plane: the sound reaches the far ear later (interaural time difference, Woodworth's formula for a head of
-//! 8.75 cm radius), quieter and duller (the head's shadow), and a sound from behind is duller than one from the front. No measured head model is included, so
-//! it is a good sense of left, right, front and back, not the exact placement a personal head-related transfer function gives.
+//! Angles are degrees seen from above: 0 is straight ahead, 90 to the right, 180 behind, -90 to the left.
 
-use cryptiom_client_model::audio::Speakers;
+/// The half circle in front of the listener, from 90 degrees left to 90 right, that people are spread over.
+pub const FRONT_ARC: f32 = 180.0;
 
-use crate::media::SAMPLE_RATE;
+/// The most a person's slice is ever wide, in degrees, however few people are in the call: one person alone is not spread over the whole front.
+pub const MAX_SLICE: f32 = 15.0;
 
-pub use cryptiom_constants::frontend::client::spatial::MAX_CHANNELS;
-use cryptiom_constants::frontend::client::spatial::HEAD_RADIUS;
-use cryptiom_constants::frontend::client::spatial::SPEED_OF_SOUND;
-use cryptiom_constants::frontend::client::spatial::DELAY;
-
-/// Where each speaker of a layout is (channel index in the stream, azimuth), leaving out the bass channel, which carries no voice.
-pub fn speaker_angles(layout: Speakers) -> &'static [(usize, f32)] {
-    match layout {
-        Speakers::Mono => &[(0, 0.0)],
-        Speakers::Auto | Speakers::Stereo | Speakers::Headphones => &[(0, -30.0), (1, 30.0)],
-        Speakers::Quad => &[(0, -45.0), (1, 45.0), (2, -135.0), (3, 135.0)],
-        Speakers::Surround51 => &[(0, -30.0), (1, 30.0), (2, 0.0), (4, -110.0), (5, 110.0)],
-        Speakers::Surround71 => &[(0, -30.0), (1, 30.0), (2, 0.0), (4, -150.0), (5, 150.0), (6, -90.0), (7, 90.0)],
-    }
+/// How far apart the middles of the slices are: the front arc shared equally (`180 / count`). This is what decides where each person is.
+fn spacing(count: usize) -> f32 {
+    FRONT_ARC / count.max(1) as f32
 }
 
-/// An angle as degrees in (-180, 180].
-fn wrap(azimuth: f32) -> f32 {
-    let a = azimuth.rem_euclid(360.0);
-    if a > 180.0 { a - 360.0 } else { a }
+/// How wide a person's slice is: their share of the front arc, but never more than [`MAX_SLICE`]. People keep the places the whole arc gives them (see
+/// [`auto_azimuth`]); it is only their own slice, which a stereo voice's two sides are kept inside, that is held to this.
+pub fn slice_width(count: usize) -> f32 {
+    spacing(count).min(MAX_SLICE)
 }
 
-/// The gain of each channel for a voice at `azimuth`: two neighbouring speakers share it with constant power.
-pub fn pan_gains(layout: Speakers, azimuth: f32) -> [f32; MAX_CHANNELS] {
-    let mut gains = [0.0; MAX_CHANNELS];
-    let mut speakers: Vec<(usize, f32)> = speaker_angles(layout).to_vec();
-    speakers.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let (Some(first), Some(last)) = (speakers.first().copied(), speakers.last().copied()) else { return gains };
-    if speakers.len() == 1 {
-        if let Some(g) = gains.get_mut(first.0) {
-            *g = 1.0;
-        }
-        return gains;
-    }
-    let at = wrap(azimuth);
-    // The pair around the angle; the last speaker pairs with the first, round the back.
-    let (a, b) = speakers
-        .windows(2)
-        .find_map(|w| match w {
-            [a, b] if at >= a.1 && at <= b.1 => Some((*a, *b)),
-            _ => None,
-        })
-        .unwrap_or((last, (first.0, first.1 + 360.0)));
-    let at = if at < a.1 { at + 360.0 } else { at };
-    let f = ((at - a.1) / (b.1 - a.1).max(1e-3)).clamp(0.0, 1.0);
-    let (ga, gb) = ((f * std::f32::consts::FRAC_PI_2).cos(), (f * std::f32::consts::FRAC_PI_2).sin());
-    if let Some(g) = gains.get_mut(a.0) {
-        *g = ga;
-    }
-    if let Some(g) = gains.get_mut(b.0) {
-        *g = gb;
-    }
-    gains
-}
-
-/// Where the `index`-th of `count` people is put when nobody chose: spread along the front, from 60 degrees left to 60 right.
+/// The middle of the slice of the `index`-th of `count` people, when nobody chose where they are: the front arc is divided into `count` equal parts, one each, from the
+/// left, and the person is in the middle of theirs.
 pub fn auto_azimuth(index: usize, count: usize) -> f32 {
-    if count <= 1 { 0.0 } else { -60.0 + 120.0 * index as f32 / (count - 1) as f32 }
+    -FRONT_ARC / 2.0 + (index.min(count.saturating_sub(1)) as f32 + 0.5) * spacing(count)
 }
 
-/// One voice rendered for headphones; keeps its own state, so there is one per person.
-#[derive(Clone, Debug)]
-pub struct Binaural {
-    line: [f32; DELAY],
-    at: usize,
-    lp_left: f32,
-    lp_right: f32,
-    rear_left: f32,
-    rear_right: f32,
-}
-
-impl Default for Binaural {
-    fn default() -> Self {
-        Self { line: [0.0; DELAY], at: 0, lp_left: 0.0, lp_right: 0.0, rear_left: 0.0, rear_right: 0.0 }
-    }
-}
-
-impl Binaural {
-    fn read(&self, delay: f32) -> f32 {
-        let pos = (self.at as f32 - 1.0 - delay).rem_euclid(DELAY as f32);
-        let (i, k) = (pos.floor() as usize % DELAY, pos.fract());
-        let (a, b) = (self.line.get(i).copied().unwrap_or(0.0), self.line.get((i + 1) % DELAY).copied().unwrap_or(0.0));
-        a + (b - a) * k
-    }
-
-    /// One sample of a voice at `azimuth`, as (left ear, right ear).
-    pub fn process(&mut self, x: f32, azimuth: f32) -> (f32, f32) {
-        let radians = azimuth.to_radians();
-        let (sin, cos) = (radians.sin(), radians.cos());
-        let side = sin.abs();
-        if let Some(slot) = self.line.get_mut(self.at) {
-            *slot = x;
-        }
-        self.at = (self.at + 1) % DELAY;
-        // Woodworth: (r / c) (theta + sin theta), with theta the angle from straight ahead or behind (a sound at the back is as late as one at the front).
-        let theta = sin.asin().abs();
-        let itd = HEAD_RADIUS / SPEED_OF_SOUND * (theta + side) * SAMPLE_RATE as f32;
-        let (near, far) = (self.read(0.0), self.read(itd) * (1.0 - 0.4 * side));
-        let (left, right) = if sin >= 0.0 { (far, near) } else { (near, far) };
-        // The head's shadow dulls the far ear more the further to the side the voice is.
-        let shadow = 1.0 - 0.7 * side;
-        let (kl, kr) = if sin >= 0.0 { (shadow, 1.0) } else { (1.0, shadow) };
-        self.lp_left += kl * (left - self.lp_left);
-        self.lp_right += kr * (right - self.lp_right);
-        // From behind, both ears are duller and a little quieter.
-        let back = (-cos).max(0.0);
-        let kb = 1.0 - 0.6 * back;
-        self.rear_left += kb * (self.lp_left - self.rear_left);
-        self.rear_right += kb * (self.lp_right - self.rear_right);
-        let gain = 1.0 - 0.1 * back;
-        (self.rear_left * gain, self.rear_right * gain)
-    }
+/// How far either side of the middle of their slice the left and the right of a stereo voice are put: a quarter of the slice, so the two sides sit inside it and
+/// never on top of the neighbours'.
+pub fn stereo_offset(count: usize) -> f32 {
+    slice_width(count) / 4.0
 }
 
 #[cfg(test)]
@@ -129,59 +37,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_voice_on_a_speaker_is_only_on_that_speaker_and_keeps_its_power_between() {
-        let g = pan_gains(Speakers::Surround51, 0.0);
-        assert!((g[2] - 1.0).abs() < 1e-5 && g[0].abs() < 1e-5 && g[1].abs() < 1e-5, "straight ahead is the centre speaker: {g:?}");
-        let g = pan_gains(Speakers::Surround71, 90.0);
-        assert!((g[7] - 1.0).abs() < 1e-5, "to the right is the right side speaker: {g:?}");
-        for az in [-170.0, -100.0, -45.0, -10.0, 0.0, 17.0, 60.0, 135.0, 179.0] {
-            for layout in [Speakers::Stereo, Speakers::Quad, Speakers::Surround51, Speakers::Surround71] {
-                let power: f32 = pan_gains(layout, az).iter().map(|g| g * g).sum();
-                assert!((power - 1.0).abs() < 1e-4, "{layout:?} at {az}: power {power}");
-            }
-        }
-        assert_eq!(pan_gains(Speakers::Surround51, 0.0)[3], 0.0, "the bass channel carries no voice");
-    }
-
-    #[test]
-    fn panning_a_voice_to_the_left_of_stereo_favours_the_left() {
-        let g = pan_gains(Speakers::Stereo, -20.0);
-        assert!(g[0] > g[1]);
-    }
-
-    #[test]
-    fn people_are_spread_along_the_front() {
+    fn people_share_the_half_circle_in_front_in_equal_slices() {
+        // Where people are does not depend on how wide a slice may be: one person is straight ahead, two are 45 degrees either side, three at -60, 0 and 60.
         assert_eq!(auto_azimuth(0, 1), 0.0);
+        assert_eq!((auto_azimuth(0, 2), auto_azimuth(1, 2)), (-45.0, 45.0));
         assert_eq!((auto_azimuth(0, 3), auto_azimuth(1, 3), auto_azimuth(2, 3)), (-60.0, 0.0, 60.0));
-    }
-
-    /// The first sample at which a channel is heard, and how loud the louder part is.
-    fn first_heard(azimuth: f32) -> (usize, usize, f32, f32) {
-        let mut b = Binaural::default();
-        let (mut left, mut right) = (None, None);
-        let (mut peak_l, mut peak_r) = (0.0f32, 0.0f32);
-        for n in 0..200 {
-            let (l, r) = b.process(if n == 0 { 1.0 } else { 0.0 }, azimuth);
-            if left.is_none() && l.abs() > 1e-4 {
-                left = Some(n);
-            }
-            if right.is_none() && r.abs() > 1e-4 {
-                right = Some(n);
-            }
-            peak_l = peak_l.max(l.abs());
-            peak_r = peak_r.max(r.abs());
+        // However many, the places are the middles of equal parts of the arc, so they fill it evenly and never leave it.
+        for n in 1..=24 {
+            let step = 180.0 / n as f32;
+            let (first, last) = (auto_azimuth(0, n) - step / 2.0, auto_azimuth(n - 1, n) + step / 2.0);
+            assert!((first + 90.0).abs() < 1e-3 && (last - 90.0).abs() < 1e-3, "{n} people fill the arc: {first}..{last}");
         }
-        (left.unwrap_or(999), right.unwrap_or(999), peak_l, peak_r)
-    }
-
-    #[test]
-    fn a_voice_on_the_right_reaches_the_right_ear_first_and_louder() {
-        let (left_at, right_at, left_peak, right_peak) = first_heard(90.0);
-        assert!(right_at < left_at, "the right ear first ({right_at} vs {left_at})");
-        assert!(right_peak > left_peak, "and louder ({right_peak} vs {left_peak})");
-        let (l2, r2, ..) = first_heard(-90.0);
-        assert!(l2 < r2, "mirrored");
-        let (a, b, ..) = first_heard(0.0);
-        assert_eq!(a, b, "straight ahead reaches both together");
+        // A slice is never wider than 15 degrees: a few people have 15, and with many it is their share (12 or more people share 180 degrees in 15 or less).
+        assert_eq!((slice_width(1), slice_width(2), slice_width(11), slice_width(12), slice_width(24)), (15.0, 15.0, 15.0, 15.0, 7.5));
+        // A stereo voice's sides are a quarter of the slice either side of its middle: inside it, and no further apart than 7.5 degrees.
+        assert_eq!((stereo_offset(1), stereo_offset(24)), (3.75, 1.875));
+        assert!((1..=24).all(|n| stereo_offset(n) * 2.0 <= slice_width(n) / 2.0 + 1e-6));
     }
 }

@@ -15,7 +15,7 @@
     "adapter": "CodeLLDB",
     "build": {
       "command": "sh",
-      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-app"]
+      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-app && echo \"==> Built: $HOME/.cache/cryptiom-ui/reldebinfo/cryptiom-app\""]
     },
     "request": "launch",
     "program": "~/.cache/cryptiom-ui/reldebinfo/cryptiom-app",
@@ -28,7 +28,7 @@
     "adapter": "CodeLLDB",
     "build": {
       "command": "sh",
-      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app"]
+      "args": ["-c", "mkdir -p target/zed-debug/client && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-app && echo \"==> Built: $HOME/.cache/cryptiom-ui/debug/cryptiom-app\""]
     },
     "request": "launch",
     "program": "~/.cache/cryptiom-ui/debug/cryptiom-app",
@@ -63,7 +63,7 @@
     "adapter": "CodeLLDB",
     "build": {
       "command": "sh",
-      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-all-in-one"]
+      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --profile reldebinfo -p cryptiom-all-in-one && echo \"==> Built: $HOME/.cache/cryptiom-ui/reldebinfo/cryptiom-all-in-one\""]
     },
     "request": "launch",
     "program": "~/.cache/cryptiom-ui/reldebinfo/cryptiom-all-in-one",
@@ -77,7 +77,7 @@
     "adapter": "CodeLLDB",
     "build": {
       "command": "sh",
-      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-all-in-one"]
+      "args": ["-c", "mkdir -p target/zed-debug/all-in-one && { [ -e target/zed-debug/all-in-one/all-in-one.toml ] || cp deploy/examples/dev.toml target/zed-debug/all-in-one/all-in-one.toml; } && CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build -p cryptiom-all-in-one && echo \"==> Built: $HOME/.cache/cryptiom-ui/debug/cryptiom-all-in-one\""]
     },
     "request": "launch",
     "program": "~/.cache/cryptiom-ui/debug/cryptiom-all-in-one",

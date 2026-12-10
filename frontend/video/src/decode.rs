@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use ffmpeg::{codec, filter};
 
 use crate::audio::{Output, Ring};
 use crate::hw;
+use crate::stream::{Opener, StreamSource};
 use crate::{Command, Cue, Frame, Info, Shared, State, Tags, Track, lock};
 
 use cryptiom_constants::frontend::video::decode::MAX_QUEUED_FRAMES;
@@ -89,9 +90,21 @@ fn audio_graph(decoder: &ffmpeg::decoder::Audio, stream_base: ffmpeg::Rational, 
     Ok(graph)
 }
 
+/// Where a video comes from.
+pub(crate) enum Origin {
+    /// A whole file, as it came (made into shared bytes by the worker).
+    Bytes(Vec<u8>),
+    /// A whole file in shared bytes.
+    Memory(Arc<[u8]>),
+    /// A source on the network, read as it plays.
+    Stream(StreamSource),
+}
+
 /// What is being played: the open file, and the decoding of its picture and sound.
 struct Session {
     input: format::context::Input,
+    /// The sound, when it is a stream of its own (a video from the network usually keeps picture and sound apart).
+    second: Option<format::context::Input>,
     video: Option<VideoPart>,
     audio: Option<AudioPart>,
     duration: f64,
@@ -107,6 +120,8 @@ struct VideoPart {
 }
 
 struct AudioPart {
+    /// Read from `Session::second`, not from the main input.
+    second: bool,
     index: usize,
     base: ffmpeg::Rational,
     decoder: ffmpeg::decoder::Audio,
@@ -165,32 +180,13 @@ fn open_audio(input: &format::context::Input, index: usize, tempo: f64, rate: u3
     let ctx = codec::context::Context::from_parameters(stream.parameters()).map_err(err("cannot read the sound's format"))?;
     let decoder = ctx.decoder().audio().map_err(err("FFmpeg cannot decode this sound"))?;
     let graph = audio_graph(&decoder, base, tempo, rate, channels)?;
-    Ok(AudioPart { index, base, decoder, graph })
+    Ok(AudioPart { second: false, index, base, decoder, graph })
 }
 
-/// The best picture and sound streams of the file, with decoders open, and the tracks it offers.
-fn open_session(data: Arc<[u8]>, tempo: f64, rate: u32, channels: u16) -> Result<(Session, Vec<Track>, Vec<Track>), String> {
-    ffmpeg::init().map_err(err("cannot start FFmpeg"))?;
-    let io = format::context::StreamIo::from_read_seek(Cursor::new(data)).map_err(err("cannot read the video"))?;
-    let input = format::input_from_stream(io, None, None).map_err(err("this is not a video file FFmpeg can read"))?;
-    let duration = if input.duration() > 0 { input.duration() as f64 / 1_000_000.0 } else { 0.0 };
-    let mut audio_tracks = Vec::new();
-    let mut subtitle_tracks = Vec::new();
-    for stream in input.streams() {
-        let params = stream.parameters();
-        match params.medium() {
-            Type::Audio => audio_tracks.push(Track { index: stream.index(), label: track_label(&stream, audio_tracks.len() + 1), codec: params.id().name().to_owned(), supported: true }),
-            Type::Subtitle => {
-                // Text subtitles can be shown; picture subtitles (a DVD's, Blu-ray's) cannot.
-                let text = !matches!(params.id(), codec::Id::DVD_SUBTITLE | codec::Id::HDMV_PGS_SUBTITLE | codec::Id::DVB_SUBTITLE | codec::Id::XSUB | codec::Id::DVB_TELETEXT);
-                subtitle_tracks.push(Track { index: stream.index(), label: track_label(&stream, subtitle_tracks.len() + 1), codec: params.id().name().to_owned(), supported: text });
-            }
-            _ => {}
-        }
-    }
+/// The picture of the best video stream of `input`, with its decoder open (the graphics card's when it can, else the processor's); `None` when it has no picture.
+fn open_video_part(input: &format::context::Input) -> Result<Option<VideoPart>, String> {
     let video = input.streams().best(Type::Video).map(|s| (s.index(), s.time_base(), s.parameters()));
-    let best_audio = input.streams().best(Type::Audio).map(|s| s.index());
-    let video = match video {
+    Ok(match video {
         Some((index, base, params)) => {
             let id = params.id();
             let software_context = |params: codec::Parameters| -> Result<codec::context::Context, String> {
@@ -223,7 +219,31 @@ fn open_session(data: Arc<[u8]>, tempo: f64, rate: u32, channels: u16) -> Result
             Some(VideoPart { index, base, decoder, scaler: None, hardware })
         }
         None => None,
-    };
+    })
+}
+
+/// The best picture and sound streams of the file, with decoders open, and the tracks it offers.
+fn open_session(data: Arc<[u8]>, tempo: f64, rate: u32, channels: u16) -> Result<(Session, Vec<Track>, Vec<Track>), String> {
+    ffmpeg::init().map_err(err("cannot start FFmpeg"))?;
+    let io = format::context::StreamIo::from_read_seek(Cursor::new(data)).map_err(err("cannot read the video"))?;
+    let input = format::input_from_stream(io, None, None).map_err(err("this is not a video file FFmpeg can read"))?;
+    let duration = if input.duration() > 0 { input.duration() as f64 / 1_000_000.0 } else { 0.0 };
+    let mut audio_tracks = Vec::new();
+    let mut subtitle_tracks = Vec::new();
+    for stream in input.streams() {
+        let params = stream.parameters();
+        match params.medium() {
+            Type::Audio => audio_tracks.push(Track { index: stream.index(), label: track_label(&stream, audio_tracks.len() + 1), codec: params.id().name().to_owned(), supported: true }),
+            Type::Subtitle => {
+                // Text subtitles can be shown; picture subtitles (a DVD's, Blu-ray's) cannot.
+                let text = !matches!(params.id(), codec::Id::DVD_SUBTITLE | codec::Id::HDMV_PGS_SUBTITLE | codec::Id::DVB_SUBTITLE | codec::Id::XSUB | codec::Id::DVB_TELETEXT);
+                subtitle_tracks.push(Track { index: stream.index(), label: track_label(&stream, subtitle_tracks.len() + 1), codec: params.id().name().to_owned(), supported: text });
+            }
+            _ => {}
+        }
+    }
+    let video = open_video_part(&input)?;
+    let best_audio = input.streams().best(Type::Audio).map(|s| s.index());
     let audio = match best_audio {
         Some(index) => match open_audio(&input, index, tempo, rate, channels) {
             Ok(part) => Some(part),
@@ -238,7 +258,69 @@ fn open_session(data: Arc<[u8]>, tempo: f64, rate: u32, channels: u16) -> Result
     if video.is_none() && audio.is_none() {
         return Err("there is nothing in this file to play".into());
     }
-    Ok((Session { input, video, audio, duration }, audio_tracks, subtitle_tracks))
+    Ok((Session { input, second: None, video, audio, duration }, audio_tracks, subtitle_tracks))
+}
+
+/// A stream of a network source, opened: its reader goes to FFmpeg through custom I/O (the program's FFmpeg has no network of its own).
+fn open_network_input(open: &Opener, stalled: &Arc<AtomicBool>) -> Result<format::context::Input, String> {
+    ffmpeg::init().map_err(err("cannot start FFmpeg"))?;
+    let reader = open(stalled.clone())?;
+    // A big buffer: reads reach the network in large pieces.
+    let io = format::context::StreamIo::from_read_seek_with_capacity(reader, 256 * 1024).map_err(err("cannot read the video"))?;
+    format::input_from_stream(io, None, None).map_err(err("this is not a video FFmpeg can read"))
+}
+
+/// The sound track `k` of a network source: its decoder and filter, and the input it is read from.
+fn open_network_audio(source: &StreamSource, k: usize, stalled: &Arc<AtomicBool>, tempo: f64, rate: u32, channels: u16) -> Result<(AudioPart, format::context::Input), String> {
+    let option = source.audio.get(k).or_else(|| source.audio.first()).ok_or("this video has no separate sound")?;
+    let input = open_network_input(&option.open, stalled)?;
+    let index = input.streams().best(Type::Audio).map(|s| s.index()).ok_or("that sound track has no sound")?;
+    let mut part = open_audio(&input, index, tempo, rate, channels)?;
+    part.second = true;
+    Ok((part, input))
+}
+
+/// A network source opened at rendition `rendition` with sound track `audio`: the picture from one stream and, unless the picture's stream carries sound, the sound from another.
+fn open_stream_session(source: &StreamSource, rendition: usize, audio: usize, stalled: &Arc<AtomicBool>, tempo: f64, rate: u32, channels: u16) -> Result<(Session, Vec<Track>, Vec<Track>), String> {
+    // A sound with no picture (a song from a music site): its one stream is all there is.
+    if source.renditions.is_empty() {
+        let option = source.audio.get(audio).or_else(|| source.audio.first()).ok_or("there is nothing to play")?;
+        let input = open_network_input(&option.open, stalled)?;
+        let index = input.streams().best(Type::Audio).map(|s| s.index()).ok_or("that stream has no sound")?;
+        let part = open_audio(&input, index, tempo, rate, channels)?;
+        let duration = if source.duration > 0.0 { source.duration } else if input.duration() > 0 { input.duration() as f64 / 1_000_000.0 } else { 0.0 };
+        let subtitle_tracks = source.subtitles.iter().enumerate().map(|(k, t)| Track { index: k, label: t.label.clone(), codec: String::new(), supported: true }).collect();
+        return Ok((Session { input, second: None, video: None, audio: Some(part), duration }, Vec::new(), subtitle_tracks));
+    }
+    let rend = source.renditions.get(rendition).or_else(|| source.renditions.first()).ok_or("there is no video to play")?;
+    let input = open_network_input(&rend.open, stalled)?;
+    let video = open_video_part(&input)?;
+    let mut second = None;
+    let mut audio_part = None;
+    if rend.has_audio {
+        if let Some(index) = input.streams().best(Type::Audio).map(|s| s.index()) {
+            match open_audio(&input, index, tempo, rate, channels) {
+                Ok(part) => audio_part = Some(part),
+                Err(e) => tracing::warn!(error = %e, "this video's sound cannot be decoded; playing it without"),
+            }
+        }
+    } else if !source.audio.is_empty() {
+        match open_network_audio(source, audio, stalled, tempo, rate, channels) {
+            Ok((part, other)) => {
+                audio_part = Some(part);
+                second = Some(other);
+            }
+            Err(e) => tracing::warn!(error = %e, "this video's sound could not be opened; playing it without"),
+        }
+    }
+    if video.is_none() && audio_part.is_none() {
+        return Err("there is nothing in this video to play".into());
+    }
+    let duration = if source.duration > 0.0 { source.duration } else if input.duration() > 0 { input.duration() as f64 / 1_000_000.0 } else { 0.0 };
+    // Sound tracks are offered only when the picture's stream does not carry its own.
+    let audio_tracks = if rend.has_audio { Vec::new() } else { source.audio.iter().enumerate().map(|(k, a)| Track { index: k, label: a.label.clone(), codec: String::new(), supported: true }).collect() };
+    let subtitle_tracks = source.subtitles.iter().enumerate().map(|(k, t)| Track { index: k, label: t.label.clone(), codec: String::new(), supported: true }).collect();
+    Ok((Session { input, second, video, audio: audio_part, duration }, audio_tracks, subtitle_tracks))
 }
 
 /// Every line of the captions of stream `index`, read from the whole file (demuxing only, so it is quick even for a long video). Text tracks only.
@@ -420,10 +502,16 @@ fn tags_of(input: &format::context::Input) -> Tags {
 }
 
 /// The picture on a sound file (the cover of a song): the file's attached picture, decoded and scaled.
-fn load_cover(data: &Arc<[u8]>) -> Option<Frame> {
+/// The picture on a sound file; with `any_picture`, the file's first picture stream when none is marked as the cover (a picture file given by itself).
+fn load_cover(data: &Arc<[u8]>, any_picture: bool) -> Option<Frame> {
     let io = format::context::StreamIo::from_read_seek(Cursor::new(data.clone())).ok()?;
     let mut input = format::input_from_stream(io, None, None).ok()?;
-    let (index, base, params) = input.streams().find(|s| s.disposition().contains(format::stream::Disposition::ATTACHED_PIC)).map(|s| (s.index(), s.time_base(), s.parameters()))?;
+    let marked = input.streams().find(|s| s.disposition().contains(format::stream::Disposition::ATTACHED_PIC)).map(|s| (s.index(), s.time_base(), s.parameters()));
+    let (index, base, params) = match marked {
+        Some(found) => found,
+        None if any_picture => input.streams().best(Type::Video).map(|s| (s.index(), s.time_base(), s.parameters()))?,
+        None => return None,
+    };
     let decoder = codec::context::Context::from_parameters(params).ok()?.decoder().video().ok()?;
     let mut part = VideoPart { index, base, decoder, scaler: None, hardware: false };
     let mut packet = ffmpeg::Packet::empty();
@@ -443,12 +531,20 @@ fn load_cover(data: &Arc<[u8]>) -> Option<Frame> {
 }
 
 /// The worker. Ends when the player is dropped.
-pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<[u8]>) {
+pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, origin: Origin) {
     let mut output = open_output(shared, lock(&shared.output).clone().as_deref(), *lock(&shared.channels_wanted));
     let mut rate = output.as_ref().map_or(48_000, |o| o.rate);
     shared.ring.set_rate(rate);
     let mut tempo = f64::from(f32::from_bits(shared.speed.load(Ordering::Relaxed)));
-    let (mut session, audio_tracks, subtitle_tracks) = match open_session(data, tempo, rate, shared.ring.channels() as u16) {
+    // The sound track chosen (a network source's), and the stalled flag its readers set while they wait for data.
+    let mut audio_k = 0usize;
+    let stalled = shared.net_stalled.clone();
+    let opened = match &origin {
+        Origin::Bytes(bytes) => open_session(Arc::from(bytes.as_slice()), tempo, rate, shared.ring.channels() as u16),
+        Origin::Memory(data) => open_session(data.clone(), tempo, rate, shared.ring.channels() as u16),
+        Origin::Stream(source) => open_stream_session(source, shared.rendition.load(Ordering::Relaxed), audio_k, &stalled, tempo, rate, shared.ring.channels() as u16),
+    };
+    let (mut session, audio_tracks, subtitle_tracks) = match opened {
         Ok(s) => s,
         Err(e) => {
             shared.fail(e);
@@ -459,10 +555,19 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
     let mut has_sound = session.audio.is_some() && output.is_some();
     if !has_sound {
         session.audio = None;
+        session.second = None;
     }
     lock(&shared.clock).set_audio_driven(has_sound);
     shared.audio_stream.store(session.audio.as_ref().map_or(usize::MAX, |a| a.index), Ordering::Relaxed);
-    let cover = load_cover(&shared_data(shared));
+    let cover = match &origin {
+        Origin::Stream(source) => source.cover.as_ref().and_then(|bytes| load_cover(bytes, true)),
+        _ => load_cover(&shared_data(shared), false),
+    };
+    // A song from a music site has its tags from the page, not from the stream.
+    let tags = match &origin {
+        Origin::Stream(source) if !source.tags.title.is_empty() => source.tags.clone(),
+        _ => tags_of(&session.input),
+    };
     let info = Info {
         audio_tracks,
         subtitle_tracks,
@@ -471,8 +576,12 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
         height: session.video.as_ref().map_or(0, |v| v.decoder.height()),
         duration: session.duration,
         has_audio: has_sound,
-        tags: tags_of(&session.input),
+        tags,
         cover: cover.is_some(),
+        renditions: match &origin {
+            Origin::Stream(source) => source.renditions.iter().map(|r| r.label.clone()).collect(),
+            _ => Vec::new(),
+        },
         video_codec: session.video.as_ref().and_then(|v| v.decoder.codec()).map(|c| c.name().to_owned()).unwrap_or_default(),
         audio_codec: session.audio.as_ref().and_then(|a| a.decoder.codec()).map(|c| c.name().to_owned()).unwrap_or_default(),
         fps: session.input.streams().best(Type::Video).map_or(0.0, |s| {
@@ -495,6 +604,9 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
     let mut pending: Vec<Command> = Vec::new();
     let mut packet = ffmpeg::Packet::empty();
     let mut at_end = false;
+    // Which of the inputs have been read to their end, and whose turn it is (picture and sound of a network source are read in turn).
+    let (mut eof_main, mut eof_second, mut turn_second) = (false, false, false);
+    let mut read_errors = 0u32;
     loop {
         // What the player asked for.
         let mut command = pending.pop();
@@ -514,6 +626,7 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                 floor = target;
                 anchor = true;
                 at_end = false;
+                (eof_main, eof_second) = (false, false);
                 shared.eof.store(false, Ordering::Relaxed);
                 lock(&shared.frames).clear();
                 shared.ring.clear();
@@ -535,6 +648,7 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                 floor = here;
                 anchor = true;
                 at_end = false;
+                (eof_main, eof_second) = (false, false);
                 shared.eof.store(false, Ordering::Relaxed);
                 lock(&shared.frames).clear();
                 shared.ring.clear();
@@ -554,6 +668,7 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                     // Nowhere to play: on without sound, by the wall clock.
                     has_sound = false;
                     session.audio = None;
+                    session.second = None;
                     lock(&shared.clock).set_audio_driven(false);
                     shared.audio_stream.store(usize::MAX, Ordering::Relaxed);
                 } else if let Some(audio) = session.audio.as_mut() {
@@ -568,13 +683,56 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                 floor = here;
                 anchor = true;
                 at_end = false;
+                (eof_main, eof_second) = (false, false);
                 shared.eof.store(false, Ordering::Relaxed);
                 lock(&shared.frames).clear();
                 shared.ring.clear();
                 continue;
             }
+            Some(Command::Rendition(index)) => {
+                if let Origin::Stream(source) = &origin {
+                    let here = shared.position();
+                    match open_stream_session(source, index, audio_k, &stalled, tempo, rate, shared.ring.channels() as u16) {
+                        Ok((mut next, ..)) => {
+                            if !has_sound {
+                                next.audio = None;
+                                next.second = None;
+                            }
+                            session = next;
+                            if let Some(info) = lock(&shared.info).as_mut() {
+                                info.width = session.video.as_ref().map_or(info.width, |v| v.decoder.width());
+                                info.height = session.video.as_ref().map_or(info.height, |v| v.decoder.height());
+                            }
+                            if let Err(e) = seek(&mut session, here) {
+                                tracing::warn!(error = %e, "the video could not carry on from here at the other size");
+                            }
+                        }
+                        // The old one plays on.
+                        Err(e) => tracing::warn!(error = %e, "the other size could not be opened"),
+                    }
+                    floor = here;
+                    anchor = true;
+                    at_end = false;
+                    (eof_main, eof_second) = (false, false);
+                    shared.eof.store(false, Ordering::Relaxed);
+                    lock(&shared.frames).clear();
+                    shared.ring.clear();
+                }
+                continue;
+            }
             Some(Command::SelectAudio(index)) => {
-                if has_sound {
+                if has_sound && let Origin::Stream(source) = &origin {
+                    // Another language of a network source is another stream: opened, then read from here on.
+                    match open_network_audio(source, index, &stalled, tempo, rate, shared.ring.channels() as u16) {
+                        Ok((part, input)) => {
+                            audio_k = index;
+                            session.audio = Some(part);
+                            session.second = Some(input);
+                            shared.audio_stream.store(index, Ordering::Relaxed);
+                        }
+                        Err(e) => tracing::warn!(error = %e, "the other sound track could not be opened"),
+                    }
+                } else if has_sound {
                     match open_audio(&session.input, index, tempo, rate, shared.ring.channels() as u16) {
                         Ok(part) => {
                             session.audio = Some(part);
@@ -590,6 +748,7 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                 floor = here;
                 anchor = true;
                 at_end = false;
+                (eof_main, eof_second) = (false, false);
                 shared.eof.store(false, Ordering::Relaxed);
                 lock(&shared.frames).clear();
                 shared.ring.clear();
@@ -617,13 +776,30 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
         if !pending.is_empty() {
             continue;
         }
-        match packet.read(&mut session.input) {
+        // The picture and sound of a network source are two streams, read in turn; a file is one.
+        let from_second = match (session.second.is_some(), eof_main, eof_second) {
+            (true, true, false) => true,
+            (true, false, false) => turn_second,
+            _ => false,
+        };
+        turn_second = !from_second;
+        let read = match session.second.as_mut().filter(|_| from_second) {
+            Some(second) => packet.read(second),
+            None => packet.read(&mut session.input),
+        };
+        match read {
             Ok(()) => {
                 shared.buffering.store(false, Ordering::Relaxed);
+                read_errors = 0;
                 let index = packet.stream();
-                let result = if let Some(v) = session.video.as_mut().filter(|v| v.index == index) {
+                let result = if from_second {
+                    match session.audio.as_mut().filter(|a| a.second && a.index == index) {
+                        Some(a) => a.decoder.send_packet(&packet).map_err(err("cannot decode the sound")).and_then(|()| drain_audio(shared, a, floor, &mut anchor)),
+                        None => Ok(()),
+                    }
+                } else if let Some(v) = session.video.as_mut().filter(|v| v.index == index) {
                     v.decoder.send_packet(&packet).map_err(err("cannot decode the picture")).and_then(|()| drain_video(shared, v, floor))
-                } else if let Some(a) = session.audio.as_mut().filter(|a| a.index == index) {
+                } else if let Some(a) = session.audio.as_mut().filter(|a| !a.second && a.index == index) {
                     a.decoder.send_packet(&packet).map_err(err("cannot decode the sound")).and_then(|()| drain_audio(shared, a, floor, &mut anchor))
                 } else {
                     Ok(())
@@ -634,25 +810,39 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
                 }
             }
             Err(ffmpeg::Error::Eof) => {
-                // Let the decoders give up what they still hold.
-                if let Some(v) = session.video.as_mut() {
-                    let _ = v.decoder.send_eof();
-                    let _ = drain_video(shared, v, floor);
-                }
-                if let Some(a) = session.audio.as_mut() {
-                    let _ = a.decoder.send_eof();
-                    let _ = drain_audio(shared, a, floor, &mut anchor);
-                    if let Some(mut input) = a.graph.get("in") {
-                        let _ = input.source().flush();
+                if from_second {
+                    eof_second = true;
+                } else {
+                    eof_main = true;
+                    // The picture is all read: let its decoder give up what it holds while the sound carries on.
+                    if let Some(v) = session.video.as_mut() {
+                        let _ = v.decoder.send_eof();
+                        let _ = drain_video(shared, v, floor);
                     }
-                    let _ = take_filtered(&shared.ring, a);
                 }
-                at_end = true;
-                shared.eof.store(true, Ordering::Relaxed);
+                if eof_main && (session.second.is_none() || eof_second) {
+                    // Let the decoders give up what they still hold.
+                    if let Some(a) = session.audio.as_mut() {
+                        let _ = a.decoder.send_eof();
+                        let _ = drain_audio(shared, a, floor, &mut anchor);
+                        if let Some(mut input) = a.graph.get("in") {
+                            let _ = input.source().flush();
+                        }
+                        let _ = take_filtered(&shared.ring, a);
+                    }
+                    at_end = true;
+                    shared.eof.store(true, Ordering::Relaxed);
+                }
             }
             Err(e) => {
                 tracing::debug!(error = %e, "reading the video");
                 shared.buffering.store(true, Ordering::Relaxed);
+                read_errors += 1;
+                // A connection that keeps failing is lost: say so, instead of waiting for ever.
+                if read_errors > 600 {
+                    shared.fail("the connection to the video was lost".to_owned());
+                    return;
+                }
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -663,6 +853,9 @@ pub(crate) fn run(shared: &Arc<Shared>, commands: &Receiver<Command>, data: Arc<
 fn seek(session: &mut Session, target: f64) -> Result<(), String> {
     let ts = (target.max(0.0) * 1_000_000.0) as i64;
     session.input.seek(ts, ..ts).map_err(err("cannot seek"))?;
+    if let Some(second) = session.second.as_mut() {
+        second.seek(ts, ..ts).map_err(err("cannot seek the sound"))?;
+    }
     if let Some(v) = session.video.as_mut() {
         v.decoder.flush();
     }

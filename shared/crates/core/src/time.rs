@@ -7,7 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::ErrorCode;
 
-use cryptiom_constants::shared::core_::time::SECOND;
 
 pub use cryptiom_constants::shared::core_::time::MAX_CLIENT_SKEW;
 pub use cryptiom_constants::shared::core_::time::MAX_COMPOSE_AGE;
@@ -70,6 +69,7 @@ pub fn delayed(sent: UtcMicros, received: UtcMicros) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cryptiom_constants::shared::core_::time::SECOND;
 
     fn t(secs: i64) -> UtcMicros {
         UtcMicros::from_unix_micros(secs * SECOND)

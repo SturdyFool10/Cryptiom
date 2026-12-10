@@ -59,6 +59,8 @@ pub mod text_settings {
 pub mod view {
     pub const RAIL_W: f32 = 72.0;
     pub const SIDEBAR_W: f32 = 240.0;
+    /// The least width one of the call card's buttons is given: the sidebar is never narrower than that many of them need.
+    pub const CALL_BUTTON_MIN: f32 = 34.0;
     pub const ICON: f32 = 48.0;
     pub mod applications {
         /// Most questions the server can ask (the same limit the guild enforces).
@@ -212,12 +214,27 @@ pub mod view {
         /// The color settings, in the groups they are shown in: (id, title).
         pub const COLOR_GROUPS: [(&str, &str); 4] = [("text", "Text and links"), ("blocks", "Blocks"), ("alerts", "Alerts"), ("code", "Code")];
     }
+    pub mod toasts {
+        use std::time::Duration;
+        /// The width of a notification card, the space between the window's edge and the stack, and the padding inside a card.
+        pub const WIDTH: f32 = 360.0;
+        pub const MARGIN: f32 = 16.0;
+        pub const PADDING: u16 = 14;
+        /// How long a notification takes to fade out once its time is up.
+        pub const FADE_OUT: Duration = Duration::from_millis(400);
+    }
     pub mod videoplayer {
         use std::time::Duration;
         /// How long the controls stay after the pointer last moved, while it plays.
         pub const CONTROLS_STAY: Duration = Duration::from_millis(2500);
         /// Two clicks this close together are a double click.
         pub const DOUBLE_CLICK: Duration = Duration::from_millis(320);
+        /// How far a double tap on the left or right third of the picture (and an arrow key) seeks, in seconds.
+        pub const SKIP_SECONDS: f64 = 10.0;
+        /// How long the mark of such a seek stays on the picture, and the time within which another tap on the same side seeks again.
+        pub const SKIP_SHOWN: Duration = Duration::from_millis(700);
+        /// How long a web video may spend loading before it is given up on.
+        pub const LOAD_LIMIT: Duration = Duration::from_secs(45);
     }
     pub mod viewer {
         use std::time::Duration;

@@ -89,7 +89,7 @@ impl ClientView {
         let pressed = ui.pointer_state().pressed_this_frame;
         if pressed && self.resizing.is_none() {
             if ui.hovered("resize.sidebar") {
-                self.resizing = Some(Resize { panel: Panel::Sidebar, start_x: position.x, start_w: self.sidebar_w });
+                self.resizing = Some(Resize { panel: Panel::Sidebar, start_x: position.x, start_w: self.sidebar_width() });
             } else if ui.hovered("resize.members") {
                 self.resizing = Some(Resize { panel: Panel::Members, start_x: position.x, start_w: self.members_w });
             }
@@ -101,7 +101,7 @@ impl ClientView {
         }
         let dx = position.x - r.start_x;
         match r.panel {
-            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(PANEL_MIN, PANEL_MAX),
+            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(PANEL_MIN.max(self.call_min_width()), PANEL_MAX),
             Panel::Members => self.members_w = (r.start_w - dx).clamp(PANEL_MIN, PANEL_MAX),
         }
     }
@@ -265,6 +265,37 @@ pub(super) fn status_dot(ui: &mut Ui<'_>, t: &Theme, id: &str, size: f32, status
 }
 
 /// A floating element whose top-left corner sits at `at` in the window, attached to the root so no ancestor clips or scrolls it.
+/// Whether a card `height` tall opens under its button: when it fits under, else when it does not fit over either and there is more room under (it then fills that room).
+fn opens_below(height: f32, below: f32, over: f32) -> bool {
+    height <= below || (height > over && below >= over)
+}
+
+/// Where a dropdown card `height` tall goes against `button`, and the tallest it may be there.
+///
+/// Under the button when it fits there; if not, over it when it fits there; if it fits in neither, on the side with more room, as tall as that room (the caller makes
+/// the card scroll within it), so every option can be reached without the window being made bigger. The card's left edge is on the button's.
+pub(super) fn dropdown_float(ui: &Ui<'_>, button: &str, height: f32, z: i16) -> (Floating, f32) {
+    const MARGIN: f32 = 8.0;
+    const GAP: f32 = 4.0;
+    let viewport = ui.viewport_size();
+    let (at, extent) = ui.element_bounds(button).unwrap_or((Vec2::ZERO, Vec2::ZERO));
+    let below = (viewport.y - (at.y + extent.y) - GAP - MARGIN).max(0.0);
+    let over = (at.y - GAP - MARGIN).max(0.0);
+    let go_below = opens_below(height, below, over);
+    let mut floating = Floating::new(FloatTarget::Element(button.to_owned()));
+    if go_below {
+        floating.element_attach_point = AttachPoint::LeftTop;
+        floating.parent_attach_point = AttachPoint::LeftBottom;
+        floating.offset = Vec2::new(0.0, GAP);
+    } else {
+        floating.element_attach_point = AttachPoint::LeftBottom;
+        floating.parent_attach_point = AttachPoint::LeftTop;
+        floating.offset = Vec2::new(0.0, -GAP);
+    }
+    floating.z_index = z;
+    (floating, if go_below { below } else { over }.max(64.0))
+}
+
 pub(super) fn root_float(at: Vec2, z: i16) -> Floating {
     let mut f = Floating::new(FloatTarget::Root);
     f.element_attach_point = AttachPoint::LeftTop;
@@ -286,5 +317,19 @@ mod tests {
             assert_eq!(cut - dot, 6.0, "{size}");
             assert!(dot >= 8.0 && cut < size / 2.0 + 6.0, "{size}: dot {dot}, ring {cut}");
         }
+    }
+}
+
+#[cfg(test)]
+mod dropdown_tests {
+    use super::opens_below;
+
+    #[test]
+    fn a_dropdown_opens_where_it_fits_and_else_where_there_is_more_room() {
+        assert!(opens_below(200.0, 300.0, 100.0), "fits under: under");
+        assert!(!opens_below(200.0, 100.0, 300.0), "does not fit under but fits over: over");
+        assert!(opens_below(200.0, 150.0, 120.0), "fits in neither: the side with more room (under)");
+        assert!(!opens_below(500.0, 120.0, 150.0), "fits in neither: the side with more room (over)");
+        assert!(opens_below(100.0, 400.0, 400.0), "fits both: under, as usual");
     }
 }

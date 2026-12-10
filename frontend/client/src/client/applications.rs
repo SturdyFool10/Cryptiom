@@ -4,7 +4,7 @@
 //! down. The applicant's client looks again from time to time and finishes joining once accepted. The answers are part of the log, so the
 //! guild's server can read them; the form says so.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::*;
 use crate::profile::StoredApplication;

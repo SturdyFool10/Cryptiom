@@ -7,7 +7,7 @@
 //! what was said before.
 
 use std::collections::{BTreeSet, HashMap};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use cryptiom_core::DeviceId;
 use cryptiom_crypto_suite::random;
@@ -18,6 +18,16 @@ use crate::media::key_id;
 
 pub use cryptiom_constants::frontend::client::keyring::REKEY_EVERY;
 use cryptiom_constants::frontend::client::keyring::KEPT;
+use cryptiom_constants::frontend::client::keyring::LOOKUP_EVERY;
+use cryptiom_constants::frontend::client::keyring::RESEND_EVERY;
+
+/// The generation a new call's first key has: the time, in milliseconds. A key is newest by its generation, and a device that leaves a call and joins again (or
+/// whose app starts over) makes a new keyring; if that began again at 1, everyone who still held the device's keys from before would take its new ones for old
+/// ones and ignore them, and the person would be unheard, with keys "wrong" until someone else left. Time only goes up, and a key is replaced far less than once
+/// a millisecond, so a new call's keys are always newer than the last one's. (The KID is `generation << 20 | leaf`, which holds a generation of this size.)
+fn first_generation() -> u64 {
+    u64::try_from(cryptiom_core::UtcMicros::now().as_unix_micros() / 1000).unwrap_or(1).max(1)
+}
 
 /// A sender's leaf and its keys by generation, newest first.
 type Held = (u32, Vec<(u64, [u8; 32])>);
@@ -28,19 +38,24 @@ pub struct Keyring {
     key: [u8; 32],
     /// Devices in the call when the current key was made.
     roster: BTreeSet<DeviceId>,
-    /// Devices that have been sent the current key.
-    sent_to: BTreeSet<DeviceId>,
+    /// Devices that have been sent the current key, and when it was last sent to each.
+    sent_to: HashMap<DeviceId, Instant>,
     channel_epoch: u64,
     made_at: Instant,
     /// Latest keys received from each other device: its leaf, and `(generation, key)` newest first.
     held: HashMap<DeviceId, Held>,
     /// Position in the server's mailbox read so far.
     pub cursor: u64,
+    /// Keys read from the mailbox that could not be used yet, and when each was first seen: the mailbox is read once, so a key put aside here is the only copy this
+    /// device will ever get, and it is tried again each poll until its sender is known, in the call and in the channel's key group (or it is given up on).
+    pub pending: Vec<(Vec<u8>, Instant)>,
+    /// When the key log of a participant's computer was last asked for because it was not known.
+    looked_up: HashMap<DeviceId, Instant>,
 }
 
 impl Keyring {
     pub fn new(my_leaf: u32, channel_epoch: u64) -> Result<Self, cryptiom_crypto_suite::CryptoError> {
-        Ok(Self { my_leaf, generation: 1, key: random::array()?, roster: BTreeSet::new(), sent_to: BTreeSet::new(), channel_epoch, made_at: Instant::now(), held: HashMap::new(), cursor: 0 })
+        Ok(Self { my_leaf, generation: first_generation(), key: random::array()?, roster: BTreeSet::new(), sent_to: HashMap::new(), channel_epoch, made_at: Instant::now(), held: HashMap::new(), cursor: 0, pending: Vec::new(), looked_up: HashMap::new() })
     }
 
     pub fn generation(&self) -> u64 {
@@ -74,12 +89,24 @@ impl Keyring {
         Ok(())
     }
 
+    /// Whether it is time to ask for the key log of `device`'s account again (at most every few seconds, so a computer that is truly not certified is not asked about
+    /// at every poll).
+    pub fn lookup_due(&mut self, device: DeviceId) -> bool {
+        let due = self.looked_up.get(&device).is_none_or(|at| at.elapsed() >= LOOKUP_EVERY);
+        if due {
+            self.looked_up.insert(device, Instant::now());
+        }
+        due
+    }
+
+    /// The devices that should be sent the current key now: those that have not been sent it, and those it was last sent to long enough ago that it is sent again
+    /// (see [`RESEND_EVERY`]).
     pub fn needs_sending_to(&self, roster: &BTreeSet<DeviceId>, me: &DeviceId) -> Vec<DeviceId> {
-        roster.iter().filter(|d| *d != me && !self.sent_to.contains(d)).copied().collect()
+        roster.iter().filter(|d| *d != me && self.sent_to.get(d).is_none_or(|at| at.elapsed() >= RESEND_EVERY)).copied().collect()
     }
 
     pub fn mark_sent(&mut self, device: DeviceId) {
-        self.sent_to.insert(device);
+        self.sent_to.insert(device, Instant::now());
     }
 
     /// Files a key a participant sent. Older generations than one already held are ignored.
@@ -97,6 +124,7 @@ impl Keyring {
     /// Forgets the keys of devices no longer in the call. Returns whether any were held.
     pub fn forget_absent(&mut self, roster: &BTreeSet<DeviceId>) -> bool {
         let before = self.held.len();
+        self.looked_up.retain(|d, _| roster.contains(d));
         self.held.retain(|d, _| roster.contains(d));
         self.held.len() != before
     }
@@ -153,6 +181,32 @@ mod tests {
         assert!(ring.needs_sending_to(&alone, &dev(0)).is_empty());
         // The channel's own keys moving on also rekeys.
         assert!(ring.due(&alone, 6));
+    }
+
+    #[test]
+    fn a_call_that_starts_over_has_newer_keys_than_the_one_before_it() {
+        let before = Keyring::new(0, 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let after = Keyring::new(0, 1).unwrap();
+        assert!(after.generation() > before.generation(), "a new call's first key is newer than an earlier call's");
+        // Someone who held the sender's keys from before still takes the new ones: the sender left and joined again, it did not send an old key late.
+        let mut listener = Keyring::new(5, 1).unwrap();
+        assert!(listener.accept(&grant(1, before.generation(), 1), 1));
+        assert!(listener.accept(&grant(1, after.generation(), 2), 1), "the new key is not mistaken for an old one");
+        assert!(!listener.accept(&grant(1, before.generation(), 1), 1), "and an old one arriving late is still ignored");
+        // A generation made from the clock fits the key id (which has 20 bits for the leaf).
+        assert!(after.generation() < (1u64 << 44));
+    }
+
+    #[test]
+    fn an_unknown_computer_is_looked_up_once_in_a_while_and_not_at_every_poll() {
+        let mut ring = Keyring::new(0, 1).unwrap();
+        assert!(ring.lookup_due(dev(1)), "the first time it is asked for");
+        assert!(!ring.lookup_due(dev(1)), "not again at once");
+        assert!(ring.lookup_due(dev(2)), "another computer has its own time");
+        let roster: BTreeSet<_> = [dev(2)].into();
+        ring.forget_absent(&roster);
+        assert!(ring.lookup_due(dev(1)), "one that left and came back is asked for afresh");
     }
 
     #[test]

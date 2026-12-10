@@ -22,7 +22,7 @@ string_slice = "deny"
 
 [dependencies]
 cryptiom-constants = { workspace = true }
-cryptiom-audio = { workspace = true }
+sturdy = { workspace = true }
 ffmpeg-next = { workspace = true }
 ffmpeg-sys-next = { workspace = true }
 tracing = { workspace = true }

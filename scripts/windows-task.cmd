@@ -35,6 +35,11 @@ if "%PROFILE%"=="release" (
 call "%~dp0build-windows.cmd" build %CARGO_PROFILE% -p %PACKAGE%
 if errorlevel 1 exit /b 1
 
+rem Say where the program was put (the build uses CARGO_TARGET_DIR if it is set, else target\ here).
+set "OUT=%CARGO_TARGET_DIR%"
+if not defined OUT set "OUT=%CD%\target"
+echo ==^> Built: %OUT%\%PROFILE%\%PACKAGE%.exe
+
 if "%MODE%"=="build" (
     if not exist "target\zed-debug\%WHAT%" mkdir "target\zed-debug\%WHAT%"
     if "%WHAT%"=="all-in-one" if not exist "target\zed-debug\all-in-one\all-in-one.toml" copy /y "deploy\examples\dev.toml" "target\zed-debug\all-in-one\all-in-one.toml" >nul

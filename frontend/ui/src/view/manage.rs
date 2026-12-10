@@ -51,9 +51,6 @@ impl ClientView {
             Tab::Blocked => self.people_tab(ui, t, true),
             Tab::Reports => self.reports_tab(ui, t),
         }
-        if let Some(n) = self.notice.clone() {
-            ui.text(&n, &text(t, 13, true));
-        }
     }
 
     /// People you ignore (or block), each with the way to undo it.

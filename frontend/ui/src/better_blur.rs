@@ -6,7 +6,7 @@
 //! saturation, brightness, contrast and refraction are global KWin settings: a client cannot set them.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 

@@ -266,7 +266,7 @@ async fn typing_is_accepted_over_http_and_the_gateway_but_never_echoed_to_the_ty
     assert_eq!(r.status, 200);
     assert_eq!(decode(&r.body), Value::Array(vec![]), "you do not see yourself typing");
     assert_eq!(f.http.call("POST", &path, Some(&f.token_hex), typing(false)).await.status, 204);
-    assert_eq!(f.http.call("POST", &path, Some(&f.token_hex), cbor::to_bytes(&Value::Array(vec![Value::Uint(1)]))).await.status, 403, "needs a bool (a malformed request is refused like any other)");
+    assert_eq!(f.http.call("POST", &path, Some(&f.token_hex), cbor::to_bytes(&Value::Array(vec![Value::Uint(1)]))).await.status, 400, "needs a bool (a request that cannot be read is a bad request)");
     assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/channels/{}/typing", hex(&[9; 16])), Some(&f.token_hex), typing(true)).await.status, 404, "unknown channel");
 
     let mut ws = open_ws(&s).await;

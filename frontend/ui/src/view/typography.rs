@@ -64,6 +64,8 @@ pub(super) enum FontTarget {
     Slot(FontSlot),
     Emoji,
     Cjk,
+    /// An extra fallback font: the place in the list (one past the end adds a new one).
+    Extra(usize),
 }
 
 /// Which setting a color is being chosen for.
@@ -775,7 +777,15 @@ impl ClientView {
 
     /// Writes the theme and text settings to this computer's settings file.
     pub(super) fn save_settings(&self) {
-        text_settings::save(&text_settings::Saved { theme: self.theme.name.clone(), text: self.settings.clone(), typing_hidden: self.typing_hidden.clone(), censor: self.censor_level.key().to_owned(), hide_gore: self.censor_gore, reply_ping_off: self.reply_ping_off.clone(), zone: text_settings::zone_key(self.zone), autolock_minutes: self.autolock_minutes, blur: self.blur_quality.key().to_owned(), displayed_time: self.displayed_time.clone(), audio: self.audio.clone(), graphics: self.graphics.clone() });
+        let saved = self.current_saved();
+        text_settings::save(&saved);
+        // They are the open account's: kept in its own file as well as in this computer's last-used file.
+        text_settings::save_for(&self.current_account, &saved);
+    }
+
+    /// Every setting as it is now, in the form it is kept.
+    pub(super) fn current_saved(&self) -> text_settings::Saved {
+        text_settings::Saved { theme: self.theme.name.clone(), text: self.settings.clone(), typing_hidden: self.typing_hidden.clone(), censor: self.censor_level.key().to_owned(), hide_gore: self.censor_gore, reply_ping_off: self.reply_ping_off.clone(), zone: text_settings::zone_key(self.zone), autolock_minutes: self.autolock_minutes, blur: self.blur_quality.key().to_owned(), displayed_time: self.displayed_time.clone(), audio: self.audio.clone(), graphics: self.graphics.clone() }
     }
 
     /// The emoji and CJK fonts, and the OpenType features text is shaped with.
@@ -799,6 +809,7 @@ impl ClientView {
                 self.save_settings();
             }
         }
+        self.extra_font_settings(ui, t);
         let on = self.settings.open_type;
         if self.option_row(ui, t, "text.opentype", ("OpenType features", Some("Kerning, ligatures, alternates and number styles in the fonts that have them")), on, OptionKind::Checkbox) {
             self.settings.open_type = !on;
@@ -820,6 +831,50 @@ impl ClientView {
         }
     }
 
+    /// The extra fallback fonts: a list, tried in order after the CJK font, with a way to add, change, reorder and remove them.
+    fn extra_font_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        ui.text("Extra fonts, tried in this order after the CJK font, for anything the fonts before them lack.", &text(t, 12, true));
+        let count = self.settings.extra_families.len();
+        let mut remove = None;
+        let mut swap = None;
+        for i in 0..count {
+            let family = self.settings.extra_families.get(i).cloned().unwrap_or_default();
+            let _row = ui.element(&ElementDesc::new().id(format!("text.extra.{i}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            {
+                let _label = ui.element(&ElementDesc::new().id(format!("text.extra.{i}.label")).width(Sizing::Fixed(210.0)).height(Sizing::Fit));
+                ui.text(&format!("Extra font {}", i + 1), &text(t, 14, false));
+            }
+            if button(ui, t, &format!("text.extra.{i}.pick"), &family, false) && self.font_picker.is_none() {
+                self.font_picker = Some(FontPicker { target: FontTarget::Extra(i) });
+            }
+            if i > 0 && button(ui, t, &format!("text.extra.{i}.up"), "Up", false) {
+                swap = Some((i - 1, i));
+            }
+            if i + 1 < count && button(ui, t, &format!("text.extra.{i}.down"), "Down", false) {
+                swap = Some((i, i + 1));
+            }
+            if button(ui, t, &format!("text.extra.{i}.remove"), "Remove", false) {
+                remove = Some(i);
+            }
+        }
+        let mut changed = false;
+        if let Some((a, b)) = swap {
+            self.settings.extra_families.swap(a, b);
+            changed = true;
+        }
+        if let Some(i) = remove {
+            self.settings.extra_families.remove(i);
+            changed = true;
+        }
+        if button(ui, t, "text.extra.add", "Add a font", false) && self.font_picker.is_none() {
+            self.font_picker = Some(FontPicker { target: FontTarget::Extra(count) });
+        }
+        if changed {
+            self.fonts_dirty = true;
+            self.save_settings();
+        }
+    }
+
     /// The body of the font picker: every installed family, searchable, and the built-in face.
     pub(super) fn font_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(picker) = &self.font_picker else { return };
@@ -828,6 +883,7 @@ impl ClientView {
             FontTarget::Slot(slot) => (format!("Font for {}", slot.label().to_lowercase()), slot.hint(), if slot.inherits() { "Same as the text around it" } else { "Built-in (Maple Mono)" }),
             FontTarget::Emoji => ("Emoji font".to_owned(), "The font color emoji are drawn with. The built-in one is Noto Color Emoji.", "Built-in (Noto Color Emoji)"),
             FontTarget::Cjk => ("CJK font".to_owned(), "The font Chinese, Japanese and Korean text is drawn with, before the other fonts that are tried.", "The first one installed"),
+            FontTarget::Extra(_) => ("Extra font".to_owned(), "Tried for anything the fonts before it lack. Choosing the empty entry removes it.", "Remove this font"),
         };
         ui.text(&title, &text(t, 20, false));
         ui.text(hint, &text(t, 12, true));
@@ -837,6 +893,7 @@ impl ClientView {
             FontTarget::Slot(slot) => self.settings.font(slot).family.clone(),
             FontTarget::Emoji => self.settings.emoji_family.clone(),
             FontTarget::Cjk => self.settings.cjk_family.clone(),
+            FontTarget::Extra(i) => self.settings.extra_families.get(i).cloned().unwrap_or_default(),
         };
         let mut options: Vec<String> = vec![String::new()];
         options.extend(crate::fonts::families().iter().filter(|f| query.is_empty() || f.to_lowercase().contains(&query)).cloned());
@@ -882,6 +939,14 @@ impl ClientView {
                 FontTarget::Slot(slot) => self.settings.font_mut(slot).family = family,
                 FontTarget::Emoji => self.settings.emoji_family = family,
                 FontTarget::Cjk => self.settings.cjk_family = family,
+                FontTarget::Extra(i) => match (self.settings.extra_families.get_mut(i), family.is_empty()) {
+                    (Some(_), true) => {
+                        self.settings.extra_families.remove(i);
+                    }
+                    (Some(slot), false) => *slot = family,
+                    (None, false) => self.settings.extra_families.push(family),
+                    (None, true) => {}
+                },
             }
             self.fonts_dirty = true;
             self.save_settings();

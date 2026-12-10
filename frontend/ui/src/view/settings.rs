@@ -87,13 +87,6 @@ impl ClientView {
             }
         }
         let _content = ui.element(&ElementDesc::new().id("settings.content".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom).padding(Padding::all(24)).child_gap(10).clip(Clip::vertical()));
-        // What the last thing done said (a graphics card that could not be switched to, a blur that was refused) shows on every page, until it is put away.
-        if let Some(note) = self.notice.clone() {
-            ui.text(&note, &TextStyle { color: c(t.accent), font_size: 14, ..TextStyle::default() });
-            if button(ui, t, "settings.notice.dismiss", "Dismiss", false) {
-                self.notice = None;
-            }
-        }
         // Something typed in the search box shows what matches, from every page, in place of the page.
         let query = self.value("settings.search").trim().to_owned();
         if !query.is_empty() {
@@ -178,13 +171,11 @@ impl ClientView {
                 self.choice_menu = None;
                 return None;
             }
-            let mut floating = Floating::new(FloatTarget::Element(button_id.clone()));
-            floating.element_attach_point = AttachPoint::LeftTop;
-            floating.parent_attach_point = AttachPoint::LeftBottom;
-            floating.offset = Vec2::new(0.0, 4.0);
-            floating.z_index = UiLayer::Dropdown.z(10);
+            // The card: its rows, the gaps between them, its padding and border. Under the button, over it, or as tall as the room on the better side, then scrolling.
+            let wanted = labels.len() as f32 * 32.0 + labels.len().saturating_sub(1) as f32 * 2.0 + 14.0;
+            let (floating, room) = super::layout::dropdown_float(ui, &button_id, wanted, UiLayer::Dropdown.z(10));
             {
-                let _card = ui.element(&ElementDesc::new().id(pop.clone()).width(Sizing::Fixed(width)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(6)).child_gap(2).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).floating(Some(floating)));
+                let _card = ui.element(&ElementDesc { height_max: room, ..ElementDesc::new().id(pop.clone()).width(Sizing::Fixed(width)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(6)).child_gap(2).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).clip(Clip::vertical()).floating(Some(floating)) });
                 for (i, name) in labels.iter().enumerate() {
                     let item = format!("{button_id}.opt.{i}");
                     let (on, over) = (i == selected, ui.hovered(&item));
@@ -407,11 +398,25 @@ impl ClientView {
                     chosen = Some(minutes);
                 }
             }
-            this.field(ui, t, "autolock.custom", "Or your own time in minutes (1 to 1440)", false);
+            // Any way of writing a length of time: 45 minutes, 1h30, 2 hours, 90min, 1:30:00. A number alone is minutes. It is kept in whole minutes (a part of a minute
+            // counts as the minute), up to a day.
+            use cryptiom_client_model::humantime::{DurationUnit, format_duration, parse_duration};
+            if this.autolock_minutes > 0 {
+                ui.text(&format!("Now: after {}.", format_duration(std::time::Duration::from_secs(u64::from(this.autolock_minutes) * 60))), &text(t, 13, false));
+            }
+            this.field(ui, t, "autolock.custom", "Or your own time: 45 minutes, 1h30, 2 hours, 90min (1 minute to a day)", false);
+            let typed = this.value("autolock.custom");
+            let parsed = if typed.trim().is_empty() { None } else { Some(parse_duration(&typed, DurationUnit::Minutes)) };
+            match &parsed {
+                Some(Ok(d)) if (1..=1440).contains(&d.as_secs().div_ceil(60)) => ui.text(&format!("{} (kept as {} minute{}).", format_duration(*d), d.as_secs().div_ceil(60), if d.as_secs().div_ceil(60) == 1 { "" } else { "s" }), &text(t, 12, true)),
+                Some(Ok(_)) => ui.text("That is outside what can be used: from 1 minute to a day.", &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() }),
+                Some(Err(why)) => ui.text(&why.to_string(), &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() }),
+                None => {}
+            }
             if button(ui, t, "autolock.custom.set", "Use this time", false) {
-                match this.value("autolock.custom").trim().parse::<u32>() {
-                    Ok(m) if (1..=1440).contains(&m) => chosen = Some(m),
-                    _ => this.error = Some("Minutes are a whole number from 1 to 1440.".into()),
+                match parsed {
+                    Some(Ok(d)) if (1..=1440).contains(&d.as_secs().div_ceil(60)) => chosen = u32::try_from(d.as_secs().div_ceil(60)).ok(),
+                    _ => this.error = Some("Type a length of time from 1 minute to a day, like 45 minutes or 1h30.".into()),
                 }
             }
             if let Some(m) = chosen {

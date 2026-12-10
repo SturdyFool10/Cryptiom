@@ -130,8 +130,11 @@ impl Speakers {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MicChannels {
-    /// All of them mixed into one.
+    /// Follows the voice format: both sides of a two-channel microphone for a format made for music (lossless, Opus for music), all channels mixed into one for the
+    /// rest. A microphone with one channel is one channel either way.
     #[default]
+    Auto,
+    /// All of them mixed into one.
     Mix,
     /// The first two as left and right (what a stereo or dual-channel microphone makes).
     Stereo,
@@ -142,6 +145,7 @@ pub enum MicChannels {
 impl MicChannels {
     pub fn label(self) -> String {
         match self {
+            MicChannels::Auto => "Automatic (stereo for music formats, mixed for voice)".to_owned(),
             MicChannels::Mix => "All channels mixed into one".to_owned(),
             MicChannels::Stereo => "Stereo (channels 1 and 2)".to_owned(),
             MicChannels::Only(n) => format!("Channel {} only", u16::from(n) + 1),
@@ -229,6 +233,11 @@ impl VoiceFormat {
                 VoiceFormat::OpusLowDelay => 2.5,
                 VoiceFormat::FlacMusicians => 0.0,
             }
+    }
+
+    /// Whether the format is for music, so a two-channel microphone is sent as two channels unless the person chose otherwise (see [`MicChannels::Auto`]).
+    pub const fn keeps_stereo(self) -> bool {
+        matches!(self, VoiceFormat::FlacMusicians | VoiceFormat::OpusMusic)
     }
 
     /// Whether nothing is thrown away: there is no bitrate to choose, and a channel has to allow it.
@@ -352,7 +361,7 @@ pub struct Person {
     /// The device this person is sent to; `None` is the voice output.
     pub output: Option<String>,
     /// Where they are heard from when voices are placed around you, in degrees (0 ahead, 90 to the right, 180 behind, -90 to the left); `None` is placed
-    /// automatically, spread along the front with everyone else.
+    /// automatically, in a slice of the half circle in front of the listener, with everyone else.
     pub azimuth: Option<i16>,
 }
 
@@ -388,8 +397,20 @@ pub struct Audio {
     pub voice: Option<String>,
     pub media: Option<String>,
     pub microphone: Option<String>,
+    /// A second input mixed into what you send, for a soundboard or a music program that plays to a virtual cable: when it is on, `soundboard_device` is read
+    /// (`None` is the system's default) and heard by the call along with the microphone. Muting mutes both.
+    pub soundboard: bool,
+    pub soundboard_device: Option<String>,
     /// Which of the microphone's channels are used.
     pub microphone_channels: MicChannels,
+    /// The noise gate: your microphone is sent only while its level is above `gate_db` (decibels below full scale), and a moment after. `gate_off` turns it off,
+    /// and everything is sent. A `gate_db` of 0 is not chosen yet and means the default, -42 dB.
+    pub gate_off: bool,
+    pub gate_db: i16,
+    /// How long the gate stays open after the sound falls below the level, in milliseconds (`None` is the default, 300 ms).
+    pub gate_hold_ms: Option<u32>,
+    /// Voice isolation of the main microphone (see `isolation`).
+    pub isolation: crate::isolation::Isolation,
     /// How many speakers the voice and media outputs have (the interface output is only ever tested).
     pub voice_speakers: Speakers,
     pub media_speakers: Speakers,
@@ -402,8 +423,41 @@ pub struct Audio {
     pub people: BTreeMap<String, Person>,
 }
 
+/// Where the noise gate starts out, in decibels below full scale (about a quiet voice at a close microphone).
+pub const DEFAULT_GATE_DB: i16 = -42;
+/// How long the gate stays open after the sound falls below the level, unless chosen otherwise, in milliseconds; and the longest it can be asked to.
+pub const DEFAULT_GATE_HOLD_MS: u32 = 300;
+pub const MAX_GATE_HOLD_MS: u32 = 10_000;
+/// The quietest and loudest levels the gate can be set to.
+pub const GATE_RANGE_DB: (i16, i16) = (-90, -1);
+
+/// A level (root-mean-square, 0 to 1) in decibels below full scale; silence is -100.
+pub fn level_db(rms: f32) -> f32 {
+    if rms <= 1e-5 { -100.0 } else { 20.0 * rms.log10() }
+}
+
 impl Audio {
+    /// The level the noise gate opens at, in decibels, or `None` with the gate off.
+    pub fn gate(&self) -> Option<i16> {
+        (!self.gate_off).then(|| if self.gate_db == 0 { DEFAULT_GATE_DB } else { self.gate_db.clamp(GATE_RANGE_DB.0, GATE_RANGE_DB.1) })
+    }
+
+    /// How long the gate stays open once the sound has dropped below its level.
+    pub fn gate_hold(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(u64::from(self.gate_hold_ms.unwrap_or(DEFAULT_GATE_HOLD_MS).min(MAX_GATE_HOLD_MS)))
+    }
+
     /// The bitrate to encode at, in kilobits per second: what was chosen, kept inside what the format allows, or the format's default.
+    /// How the microphone's channels are used for what is sent: the person's choice, with Automatic settled by the voice format (a lossless or music format sends a
+    /// two-channel microphone as two, the voice formats mix it into one). Stereo asks the device for two channels and uses what it has if it has fewer.
+    pub fn mic_mode(&self) -> MicChannels {
+        match self.microphone_channels {
+            MicChannels::Auto if self.voice_format.keeps_stereo() => MicChannels::Stereo,
+            MicChannels::Auto => MicChannels::Mix,
+            chosen => chosen,
+        }
+    }
+
     pub fn voice_bitrate(&self) -> u32 {
         // Lossless has none.
         if self.voice_format.is_lossless() {
@@ -527,8 +581,26 @@ mod tests {
         assert_eq!(Speakers::Auto.resolved(3), Speakers::Stereo, "no usual layout for three: stereo");
         assert_eq!(Speakers::Headphones.resolved(2), Speakers::Headphones);
         let old: Audio = serde_json::from_str(r#"{"voice":"x"}"#).unwrap_or_default();
-        assert_eq!((old.voice_speakers, old.microphone_channels, old.spatial_voice), (Speakers::Auto, MicChannels::Mix, false));
+        assert_eq!((old.voice_speakers, old.microphone_channels, old.spatial_voice), (Speakers::Auto, MicChannels::Auto, false));
         assert_eq!(MicChannels::Only(1).label(), "Channel 2 only");
+    }
+
+    #[test]
+    fn automatic_channels_follow_the_voice_format() {
+        let mut a = Audio::default();
+        assert_eq!(a.microphone_channels, MicChannels::Auto);
+        a.voice_format = VoiceFormat::FlacMusicians;
+        assert_eq!(a.mic_mode(), MicChannels::Stereo, "lossless sends both sides if there are two");
+        a.voice_format = VoiceFormat::OpusMusic;
+        assert_eq!(a.mic_mode(), MicChannels::Stereo);
+        a.voice_format = VoiceFormat::OpusVoice;
+        assert_eq!(a.mic_mode(), MicChannels::Mix, "voice is mixed into one");
+        a.voice_format = VoiceFormat::FlacMusicians;
+        a.microphone_channels = MicChannels::Mix;
+        assert_eq!(a.mic_mode(), MicChannels::Mix, "a choice is a choice, whatever the format");
+        a.microphone_channels = MicChannels::Stereo;
+        a.voice_format = VoiceFormat::OpusVoice;
+        assert_eq!(a.mic_mode(), MicChannels::Stereo);
     }
 
     #[test]

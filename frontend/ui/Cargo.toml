@@ -16,6 +16,8 @@ cryptiom-client-model = { workspace = true }
 cryptiom-core = { workspace = true }
 cryptiom-icons = { workspace = true }
 cryptiom-audio = { workspace = true }
+cryptiom-isolation = { workspace = true }
+cryptiom-notify = { workspace = true }
 cryptiom-video = { workspace = true }
 cryptiom-client-qr = { workspace = true }
 regex = { workspace = true }

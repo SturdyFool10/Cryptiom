@@ -130,7 +130,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.authenticate_public(session)?;
         let state = self.state_public(guild)?;
         if !state.is_member(&session.account) {
-            return Err(perr(ErrorCode::Forbidden, "not a member of this guild"));
+            return Err(Self::refusal(&state, &session.account, "membership"));
         }
         self.ping_board().set(*guild, session.account, Subscription { token, level, renewed: self.directory_public().now() });
         Ok(())

@@ -110,6 +110,7 @@ icons! {
     PlayerSkipForward => "player-skip-forward", "Next song in the music player";
     Music => "music", "A song with no cover picture; the music player";
     RepeatOnce => "repeat-once", "Play this song again when it ends";
+    ArrowsShuffle => "arrows-shuffle", "Play the songs of a list in a random order, in the music player";
     BadgeCc => "badge-cc", "Captions of a video";
     PictureInPicture => "picture-in-picture", "Keep a video playing in a small window while you use the app";
     ShoppingCart => "shopping-cart", "Available asset only: Cryptiom has no store, so no screen uses it";

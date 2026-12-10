@@ -18,7 +18,6 @@ use crate::media::{MediaPipe, level};
 use crate::{ClientError, Result};
 
 use cryptiom_constants::frontend::client::call::VAD_LEVEL;
-use cryptiom_constants::frontend::client::call::HANGOVER;
 use cryptiom_constants::frontend::client::call::TICK;
 pub use cryptiom_constants::frontend::client::call::SPEAKING_FOR;
 
@@ -58,6 +57,7 @@ pub struct CallStatus {
     pub connected: bool,
     /// When each participant (by relay slot) was last heard.
     pub last_heard: HashMap<u32, Instant>,
+    /// How loud the microphone is after voice isolation and before the noise gate: what level displays show, whether or not the gate lets it through.
     pub my_level: f32,
     pub error: Option<String>,
     /// How the connections are doing (see `media::LinkQuality`), and whether this computer is too slow to keep the call going on time.
@@ -65,6 +65,12 @@ pub struct CallStatus {
     pub computer_behind: bool,
     /// How many channels the microphone is sent in just now (1 or 2); 0 before the first frame.
     pub send_channels: u8,
+    /// When a frame with sound in it (not silence let through by the hold time) was last sent: what you are heard speaking by.
+    pub last_loud: Option<Instant>,
+    /// How different the two channels this computer sends are while it sends sound (0: the same on both, 1: nothing in common); `None` when it sends one channel or nothing yet.
+    pub send_width: Option<f32>,
+    /// For each participant (by relay slot) who has sounded lately: how different the two sides of what arrives from them are, and when that was last seen.
+    pub heard_width: HashMap<u32, (f32, Instant)>,
 }
 
 impl CallStatus {
@@ -244,6 +250,13 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
         }
     };
     let mut hangover = 0u32;
+    // What is handed to the encoder, and what arrives from each person (see `levels`).
+    let mut send_meter = crate::levels::LevelLog::new("call.send");
+    let mut recv_meters: HashMap<u32, crate::levels::LevelLog> = HashMap::new();
+    // The noise gate, as a level of the sound (root-mean-square); `None` sends everything.
+    let mut gate: Option<f32> = Some(VAD_LEVEL);
+    // How long the gate stays open after the sound falls below its level.
+    let mut hold = cryptiom_client_model::audio::Audio::default().gate_hold();
     // Whether this computer keeps up: ticks of the 20 ms loop that came late, and the sound output's own count of buffers it was late with, over a few seconds.
     let (mut late, mut behind, mut window, mut looked) = (0u32, false, Instant::now(), Instant::now());
     let tick = TICK;
@@ -251,10 +264,20 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
     // How much of each channel one frame holds (the format being sent decides), and when the next frame of a sound played into the call is due.
     let mut frame_samples = cryptiom_client_model::audio::VoiceFormat::default().frame_samples();
     let mut sound_due = Instant::now();
-    while !stop.load(Ordering::Relaxed) {
+    // Who media keeps arriving from that cannot be decrypted (no call key from them), by slot: since when, and the last time. A person this lasts for is one nobody can
+    // hear from this device, and there would otherwise be nothing to say so.
+    let mut undecryptable: HashMap<u32, (Instant, Instant)> = HashMap::new();
+    let mut key_warning = false;
+    while !stop.load(Ordering::Relaxed) && !crate::shutting_down() {
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
-                Cmd::Mute(m) => muted = m,
+                Cmd::Mute(m) => {
+                    muted = m;
+                    // Whatever the gate was still holding open ends with the mute.
+                    if m {
+                        hangover = 0;
+                    }
+                }
                 Cmd::Deafen(d) => {
                     deafened = d;
                     if d {
@@ -270,6 +293,8 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 Cmd::Configure(settings) => {
                     audio.configure(&settings);
                     frame_samples = settings.voice_format.frame_samples();
+                    gate = settings.gate().map(|db| 10f32.powf(f32::from(db) / 20.0));
+                    hold = settings.gate_hold();
                     if let Err(e) = pipe.set_codec(settings.voice_format, settings.voice_bitrate()) {
                         tracing::warn!(error = %e, "the voice could not be set to the chosen format");
                     }
@@ -299,6 +324,10 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 let mut st = status.lock_or_recover();
                 st.my_level = l;
                 st.send_channels = u8::try_from(channels).unwrap_or(1);
+                if channels == 2 && l > 0.01 {
+                    let w = crate::media::stereo_width(&frame);
+                    st.send_width = Some(st.send_width.map_or(w, |old| old * 0.9 + w * 0.1));
+                }
             }
             if muted || !setup.can_speak {
                 continue;
@@ -308,15 +337,23 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 mix(&mut frame, channels, frame_samples, &mut sound, &mut audio, deafened);
                 sound_sent = true;
             }
-            if l >= VAD_LEVEL {
-                hangover = (HANGOVER.as_micros() / (frame_samples as u128 * 1_000_000 / u128::from(crate::media::SAMPLE_RATE)).max(1)) as u32;
+            // The gate opens when any channel of the microphone (or the soundboard) is above its level, and stays open for the hold time after.
+            let heard = audio.gate_level().unwrap_or(l);
+            if gate.is_none_or(|g| heard >= g) {
+                let frame_us = (frame_samples as u128 * 1_000_000 / u128::from(crate::media::SAMPLE_RATE)).max(1);
+                // The frame that opened it is one of the frames sent.
+                hangover = u32::try_from(hold.as_micros().div_ceil(frame_us)).unwrap_or(u32::MAX).saturating_add(1);
             }
             if hangover > 0 || had_sound {
                 hangover = hangover.saturating_sub(1);
+                send_meter.push_i16(channels, &frame, &format!("to the encoder, gate level {:.1} dB", cryptiom_client_model::audio::level_db(heard)));
                 if pipe.send_pcm(&frame, channels as u8).is_err() {
                     break;
                 }
                 sent += 1;
+                if l > 0.02 {
+                    status.lock_or_recover().last_loud = Some(Instant::now());
+                }
             }
         }
         if sound.is_some() && !sound_sent && Instant::now() >= sound_due {
@@ -328,13 +365,18 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
         }
         for mut inc in pipe.poll(&lookup(&keys)) {
             received += 1;
+            recv_meters.entry(inc.slot).or_insert_with(|| crate::levels::LevelLog::new(format!("call.received[{}]", inc.slot))).push_i16(2, &inc.pcm, &format!("{} from the sender, who sent {} channel{}", inc.codec, inc.sent_channels, if inc.sent_channels == 1 { "" } else { "s" }));
             if unheard.contains(&inc.slot) {
                 dropped_unheard += 1;
                 continue;
             }
             // Speaking indicators come from the decoded audio, after decryption (RFC 0001 section 16.3).
             if level(&inc.pcm) > 0.01 {
-                status.lock_or_recover().last_heard.insert(inc.slot, Instant::now());
+                let width = crate::media::stereo_width(&inc.pcm);
+                let mut st = status.lock_or_recover();
+                st.last_heard.insert(inc.slot, Instant::now());
+                let smoothed = st.heard_width.get(&inc.slot).filter(|(_, at)| at.elapsed() < Duration::from_secs(2)).map_or(width, |(old, _)| old * 0.9 + width * 0.1);
+                st.heard_width.insert(inc.slot, (smoothed, Instant::now()));
             }
             if !deafened {
                 // While someone with priority speaker is talking, everyone else is quieter.
@@ -348,6 +390,29 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             }
         }
         pipe.keep_alive();
+        // Media that could not be decrypted: counted by the pipe; a sender it keeps happening for is warned about (once in the log, and in the call's own error line).
+        let now_failing = pipe.take_undecrypted();
+        let seen = Instant::now();
+        for slot in now_failing.keys() {
+            undecryptable.entry(*slot).and_modify(|(_, last)| *last = seen).or_insert((seen, seen));
+        }
+        undecryptable.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(2));
+        let stuck = undecryptable.values().filter(|(first, _)| first.elapsed() >= Duration::from_secs(3)).count();
+        if stuck > 0 && !key_warning {
+            key_warning = true;
+            tracing::warn!(people = stuck, "media is arriving from people whose call key this device does not have, so they cannot be heard (their key may still be on its way)");
+            let mut st = status.lock_or_recover();
+            if st.error.is_none() {
+                st.error = Some(format!("Cannot hear {} yet: their call key has not arrived.", if stuck == 1 { "someone" } else { "some people" }));
+            }
+        } else if stuck == 0 && key_warning {
+            key_warning = false;
+            tracing::info!("call keys have arrived for everyone who was speaking");
+            let mut st = status.lock_or_recover();
+            if st.error.as_deref().is_some_and(|e| e.starts_with("Cannot hear ")) {
+                st.error = None;
+            }
+        }
         if counted.elapsed() >= Duration::from_secs(5) {
             tracing::info!(sent, received, dropped_unheard, muted, deafened, mic_level = status.lock_or_recover().my_level, "call traffic over the last 5 seconds");
             (sent, received, dropped_unheard, counted) = (0, 0, 0, Instant::now());
@@ -359,6 +424,10 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             let mut st = status.lock_or_recover();
             st.link = link;
             st.computer_behind = behind;
+            // A device that failed to open, or is not starting, is said as it happens (they open in the background).
+            if st.error.is_none() && let Some(notice) = audio.notice() {
+                st.error = Some(notice);
+            }
         }
         let now = Instant::now();
         if next > now {
@@ -452,6 +521,91 @@ mod tests {
         a.stop();
         b.stop();
         stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_stereo_microphone_is_heard_in_stereo_in_every_format_through_a_whole_call() {
+        use cryptiom_client_model::audio::{Audio, VoiceFormat};
+        // Tone on the left, silence on the right, through the microphone, the format's encoder, the relay, the decoder and out of the listener's side: the right must stay
+        // quiet. Opus is tried at a low rate too (the rate is per channel, and two channels are forced).
+        for (format, kbps) in [(VoiceFormat::OpusVoice, 0), (VoiceFormat::OpusVoice, 24), (VoiceFormat::OpusMusic, 0), (VoiceFormat::FlacMusicians, 0)] {
+            let guild = SigningKey::generate().unwrap();
+            let (addr, pk, stop) = relay_thread(&guild);
+            let now = UtcMicros::now().as_unix_micros();
+            let bases: HashMap<u32, [u8; 32]> = [(0, [10; 32]), (1, [11; 32])].into();
+            let setup = |slot: u32, leaf: u32| {
+                let t = MediaTicket::new(([5; 16], [6; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+                CallSetup { relay: addr, slot, session_key: t.session_key, ticket: t.seal(&guild, &pk).unwrap(), keys: CallKeys::from_bases(9, leaf, bases.clone()), can_speak: true }
+            };
+            let (speaker_audio, _) = SyntheticAudio::stereo(440.0);
+            let (listener_audio, heard) = SyntheticAudio::new(None);
+            let a = start(setup(1, 0), move || Ok(Box::new(speaker_audio))).unwrap();
+            let b = start(setup(2, 1), move || Ok(Box::new(listener_audio))).unwrap();
+            a.configure(Audio { voice_format: format, voice_kbps: kbps, ..Audio::default() });
+            std::thread::sleep(Duration::from_millis(900));
+            let frames: Vec<Vec<i16>> = heard.lock_or_recover().iter().filter(|(slot, _)| *slot == 1).map(|(_, pcm)| pcm.clone()).collect();
+            // What was sent in the first moments may be in the old format: judge what came after the change.
+            let (left, right): (Vec<i16>, Vec<i16>) = frames.iter().skip(frames.len() / 3).flat_map(|p| p.chunks(2)).filter_map(|c| Some((*c.first()?, *c.get(1)?))).unzip();
+            assert!(!left.is_empty(), "{format:?} at {kbps}: something was heard");
+            assert!(level(&left) > 0.1, "{format:?} at {kbps}: the left side carries the tone: {}", level(&left));
+            assert!(level(&right) < level(&left) / 4.0, "{format:?} at {kbps}: the right side is nearly silent: {} against {}", level(&right), level(&left));
+            assert!(a.status.lock_or_recover().send_channels == 2, "{format:?}: the call says it sends two channels");
+            a.stop();
+            b.stop();
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The whole call with the real engine microphone: a stereo source (a left-only tone played into a virtual sink; its monitor is the "microphone"). Needs PulseAudio or
+    /// PipeWire with a null sink named `CryptNull`: `pactl load-module module-null-sink "sink_properties=device.description=CryptNull" channel_map=front-left,front-right`.
+    #[test]
+    #[ignore = "needs a virtual sink called CryptNull"]
+    fn a_real_engine_stereo_microphone_is_heard_in_stereo() {
+        use crate::audio::EngineAudio;
+        use cryptiom_client_model::audio::{Audio, MicChannels, VoiceFormat};
+        use cryptiom_client_model::isolation::Isolation;
+        for isolation in [false, true] {
+            let guild = SigningKey::generate().unwrap();
+            let (addr, pk, stop) = relay_thread(&guild);
+            let now = UtcMicros::now().as_unix_micros();
+            let bases: HashMap<u32, [u8; 32]> = [(0, [10; 32]), (1, [11; 32])].into();
+            let setup = |slot: u32, leaf: u32| {
+                let t = MediaTicket::new(([5; 16], [6; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+                CallSetup { relay: addr, slot, session_key: t.session_key, ticket: t.seal(&guild, &pk).unwrap(), keys: CallKeys::from_bases(9, leaf, bases.clone()), can_speak: true }
+            };
+            let settings = Audio {
+                microphone: Some("Monitor of CryptNull".into()),
+                microphone_channels: MicChannels::Stereo,
+                voice_format: VoiceFormat::FlacMusicians,
+                isolation: Isolation { enabled: isolation, ..Isolation::default() },
+                gate_off: true,
+                ..Audio::default()
+            };
+            // The "source": a loud tone on the left of the virtual sink only.
+            // (played by `paplay`, so only this process's engines are in the way.)
+            let wav = std::env::var("HOME").unwrap_or_default() + "/.cache/leftonly.wav";
+            let mut player = std::process::Command::new("paplay").args(["--device=crypt_null", &wav]).spawn().expect("paplay starts");
+            let (listener_audio, heard) = SyntheticAudio::new(None);
+            let for_a = settings.clone();
+            let a = start(setup(1, 0), move || Ok(Box::new(EngineAudio::open(true, &for_a)?))).unwrap();
+            let b = start(setup(2, 1), move || Ok(Box::new(listener_audio))).unwrap();
+            a.configure(settings.clone());
+            std::thread::sleep(Duration::from_millis(4000));
+            let frames: Vec<Vec<i16>> = heard.lock_or_recover().iter().filter(|(slot, _)| *slot == 1).map(|(_, pcm)| pcm.clone()).collect();
+            let (left, right): (Vec<i16>, Vec<i16>) = frames.iter().skip(frames.len() / 2).flat_map(|p| p.chunks(2)).filter_map(|c| Some((*c.first()?, *c.get(1)?))).unzip();
+            let (sent, note) = {
+                let st = a.status.lock_or_recover();
+                (st.send_channels, st.error.clone())
+            };
+            println!("isolation {isolation}: frames {} sends {sent} channels, left {:.3} right {:.3}, note {note:?}", frames.len(), level(&left), level(&right));
+            let _ = player.kill();
+            a.stop();
+            b.stop();
+            stop.store(true, Ordering::Relaxed);
+            assert_eq!(sent, 2, "isolation {isolation}: two channels are sent");
+            assert!(level(&left) > 0.05, "isolation {isolation}: the left carries the tone: {}", level(&left));
+            assert!(level(&right) < level(&left) / 4.0, "isolation {isolation}: the right is nearly silent: {} against {}", level(&right), level(&left));
+        }
     }
 
     #[test]

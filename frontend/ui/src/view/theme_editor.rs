@@ -229,9 +229,9 @@ impl ClientView {
         }
         if save {
             if name.is_empty() {
-                self.notice = Some("Give the theme a name first.".to_owned());
+                self.notify(cryptiom_notify::Severity::Warn, "Give the theme a name first.");
             } else if cryptiom_client_model::theme::builtin().iter().any(|b| b.name == name) {
-                self.notice = Some(format!("\"{name}\" is the name of a built-in theme. Choose another name."));
+                self.notify(cryptiom_notify::Severity::Warn, format!("\"{name}\" is the name of a built-in theme. Choose another name."));
             } else {
                 // Written off the window thread; the editor closes when that is done (and stays, with a notice, if it fails).
                 self.start_themes_job(Some((live.clone(), true)));

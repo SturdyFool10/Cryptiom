@@ -39,8 +39,12 @@ pub mod typing {
 pub mod voice {
     /// How long one relay session lasts before the client renews its ticket (which re-checks it still belongs in the call).
     pub const MEDIA_SESSION_SECS: i64 = 60;
-    /// A participant with no sign of life for this long is dropped.
-    pub const IDLE_TTL_MICROS: i64 = 120 * 1_000_000;
+    /// A device in a call tells the server it is still there this often (see `voice_heartbeat`).
+    pub const HEARTBEAT_SECS: u64 = 10;
+    /// A participant with no sign of life for this long (three heartbeats) is dropped, so a closed or crashed client leaves the call's list within a few seconds of that.
+    pub const IDLE_TTL_MICROS: i64 = 3 * HEARTBEAT_SECS as i64 * 1_000_000;
+    /// How often the server looks for participants past that.
+    pub const SWEEP_SECS: u64 = 5;
     /// Most sealed keys held for one device; older ones are dropped (a newer key from the same sender replaces them anyway).
     pub const MAX_MAIL: usize = 64;
     /// Most recipients in one post, and the largest sealed key.

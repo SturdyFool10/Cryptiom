@@ -11,6 +11,9 @@
 mod audio;
 mod decode;
 mod hw;
+pub mod stream;
+
+pub use stream::{AudioOption, MediaRead, Opener, Rendition, StreamSource, SubtitleOption};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -111,6 +114,8 @@ pub struct Info {
     pub tags: Tags,
     /// The file carries a picture to show with its sound (a song's cover): see [`Player::cover`].
     pub cover: bool,
+    /// For a video from the network: the sizes of the picture it offers (tallest first), as the person reads them. Empty for a file.
+    pub renditions: Vec<String>,
 }
 
 /// One picture, ready to draw.
@@ -166,6 +171,8 @@ pub(crate) enum Command {
     Speed(f64),
     /// Play the sound of this stream of the file.
     SelectAudio(usize),
+    /// Play this rendition of a video from the network, from where it is.
+    Rendition(usize),
     /// Play on this sound device (`None` is the system's default).
     Output(Option<String>, Option<u16>),
     Stop,
@@ -262,6 +269,12 @@ pub(crate) struct Shared {
     pub output_name: Mutex<String>,
     /// The picture on a sound file.
     pub cover: Mutex<Option<Frame>>,
+    /// A network source waits for data (set by its readers).
+    pub net_stalled: Arc<AtomicBool>,
+    /// The rendition being played, for a video from the network.
+    pub rendition: AtomicUsize,
+    /// The network source being played: its caption tracks are read through it.
+    pub source: Mutex<Option<StreamSource>>,
 }
 
 impl Shared {
@@ -291,6 +304,9 @@ impl Shared {
             channels_wanted: Mutex::new(None),
             output_name: Mutex::new(String::new()),
             cover: Mutex::new(None),
+            net_stalled: Arc::new(AtomicBool::new(false)),
+            rendition: AtomicUsize::new(0),
+            source: Mutex::new(None),
         }
     }
 
@@ -319,18 +335,37 @@ impl Player {
     /// Starts playing `bytes` (a whole video or sound file) on the sound device `output` (`None` is the system's default) with `channels` channels (`None`: as many as it reports; 6 and 8 give 5.1 and 7.1, and the sound is made for that layout). It never fails here: a file that
     /// cannot be read shows as [`State::Failed`] with the reason, and a computer with no sound plays the picture without it.
     pub fn open(bytes: Vec<u8>, output: Option<String>, channels: Option<u16>) -> Self {
+        Self::start(decode::Origin::Bytes(bytes), output, channels)
+    }
+
+    /// Starts playing a video from the network as it arrives (see [`StreamSource`]), with the same care as [`Player::open`].
+    pub fn open_stream(source: StreamSource, output: Option<String>, channels: Option<u16>) -> Self {
+        Self::start(decode::Origin::Stream(source), output, channels)
+    }
+
+    fn start(origin: decode::Origin, output: Option<String>, channels: Option<u16>) -> Self {
         let shared = Arc::new(Shared::new());
         *lock(&shared.output) = output;
         *lock(&shared.channels_wanted) = channels;
+        if let decode::Origin::Stream(source) = &origin {
+            shared.rendition.store(source.start_rendition, Ordering::Relaxed);
+            *lock(&shared.source) = Some(source.clone());
+        }
         let (commands, receiver) = channel();
         let worker = shared.clone();
         // The file (up to 128 MiB) is moved to the worker, which makes the shared copy: copying it is not the window thread's job.
         std::thread::Builder::new()
             .name("video".into())
             .spawn(move || {
-                let bytes: Arc<[u8]> = Arc::from(bytes);
-                *lock(&worker.data) = Some(bytes.clone());
-                decode::run(&worker, &receiver, bytes);
+                let origin = match origin {
+                    decode::Origin::Bytes(bytes) => {
+                        let bytes: Arc<[u8]> = Arc::from(bytes);
+                        *lock(&worker.data) = Some(bytes.clone());
+                        decode::Origin::Memory(bytes)
+                    }
+                    other => other,
+                };
+                decode::run(&worker, &receiver, origin);
             })
             .map_err(|e| shared.fail(format!("could not start the video worker: {e}")))
             .ok();
@@ -390,7 +425,7 @@ impl Player {
     }
 
     pub fn is_buffering(&self) -> bool {
-        self.shared.buffering.load(Ordering::Relaxed) && self.shared.wants_play.load(Ordering::Relaxed)
+        (self.shared.buffering.load(Ordering::Relaxed) || self.shared.net_stalled.load(Ordering::Relaxed)) && self.shared.wants_play.load(Ordering::Relaxed)
     }
 
     pub fn play(&self) {
@@ -505,13 +540,22 @@ impl Player {
         *lock(&self.shared.subtitle_stream) = index;
         lock(&self.shared.cues).clear();
         let Some(index) = index else { return };
-        let Some(data) = lock(&self.shared.data).clone() else { return };
+        // A track of a network source is read through its own loader; one of a file, from the file.
+        let loader = lock(&self.shared.source).as_ref().and_then(|s| s.subtitles.get(index).map(|t| t.load.clone()));
+        let data = lock(&self.shared.data).clone();
+        if loader.is_none() && data.is_none() {
+            return;
+        }
         let shared = self.shared.clone();
         shared.cues_loading.store(true, Ordering::Relaxed);
         std::thread::Builder::new()
             .name("video captions".into())
             .spawn(move || {
-                let cues = decode::load_cues(data, index);
+                let cues = match (loader, data) {
+                    (Some(load), _) => load(),
+                    (None, Some(data)) => decode::load_cues(data, index),
+                    (None, None) => Err("no captions to read".to_owned()),
+                };
                 // Only if it is still the track that is wanted.
                 if *lock(&shared.subtitle_stream) == Some(index) {
                     match cues {
@@ -523,6 +567,23 @@ impl Player {
             })
             .map_err(|e| tracing::warn!(error = %e, "the captions thread could not start"))
             .ok();
+    }
+
+    /// Plays another rendition of a video from the network (`index` into [`Info::renditions`]) from where it is.
+    pub fn select_rendition(&self, index: usize) {
+        if self.shared.rendition.load(Ordering::Relaxed) == index {
+            return;
+        }
+        self.shared.rendition.store(index, Ordering::Relaxed);
+        self.shared.seek_serial.fetch_add(1, Ordering::Relaxed);
+        lock(&self.shared.frames).clear();
+        self.shared.ring.clear();
+        let _ = self.commands.send(Command::Rendition(index));
+    }
+
+    /// The rendition being played (an index into [`Info::renditions`]).
+    pub fn rendition(&self) -> usize {
+        self.shared.rendition.load(Ordering::Relaxed)
     }
 
     pub fn subtitle_track(&self) -> Option<usize> {

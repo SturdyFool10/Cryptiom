@@ -27,6 +27,20 @@ macro_rules! error_codes {
 error_codes! {
     Unauthenticated => "UNAUTHENTICATED",
     Forbidden => "FORBIDDEN",
+    // The specific refusals. `Forbidden` is the general one (a request that is not allowed, for a reason with no code of its own); these say which, so what is done about
+    // it can follow: only the first two mean the account is out of the guild, and only they may make a client give up what it holds from it.
+    // The account is not a member of the guild (never was, left, or was removed). Affirmative: the server has looked at the guild's state and the account is not in it.
+    NotAMember => "NOT_A_MEMBER",
+    // The account is banned from the guild.
+    Banned => "BANNED",
+    // A member without the permission this needs. Being refused one thing is not being out of the guild.
+    MissingPermission => "MISSING_PERMISSION",
+    // The request itself is wrong (it could not be read, or is the wrong shape): not a question of who is asking.
+    BadRequest => "BAD_REQUEST",
+    // The server could not answer just now (something it depends on did not): try again later. Nothing about the account is meant by it.
+    Unavailable => "UNAVAILABLE",
+    // The server failed in a way that is its own, not the asker's.
+    Internal => "INTERNAL",
     NotFound => "NOT_FOUND",
     RateLimited => "RATE_LIMITED",
     ClockSkew => "CLOCK_SKEW",
@@ -87,7 +101,7 @@ mod tests {
         let mut names: Vec<_> = ErrorCode::ALL.iter().map(|c| c.as_str()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 13);
+        assert_eq!(names.len(), ErrorCode::ALL.len(), "no two codes share a name");
         assert_eq!(ErrorCode::from_code("nope"), None);
     }
 }

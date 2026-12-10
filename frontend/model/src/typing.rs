@@ -5,7 +5,7 @@
 //! It is done when the box is emptied or sent, the box loses focus, the person goes to another channel (or turns typing off
 //! for the server), or nothing has been typed for [`IDLE`].
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub use cryptiom_constants::frontend::model::typing::HEARTBEAT;
 pub use cryptiom_constants::frontend::model::typing::IDLE;
@@ -89,6 +89,7 @@ pub fn typing_text(names: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const T: Option<(&str, &str)> = Some(("g", "c"));
 

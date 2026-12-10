@@ -104,7 +104,9 @@ impl IntoResponse for ApiError {
         let e = self.0;
         let status = match e.code {
             ErrorCode::Unauthenticated | ErrorCode::InvalidSession => StatusCode::UNAUTHORIZED,
-            ErrorCode::Forbidden | ErrorCode::InvalidSignature => StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden | ErrorCode::InvalidSignature | ErrorCode::NotAMember | ErrorCode::Banned | ErrorCode::MissingPermission => StatusCode::FORBIDDEN,
+            ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::StateConflict | ErrorCode::DuplicateIdConflict | ErrorCode::StaleEpoch => StatusCode::CONFLICT,
@@ -126,12 +128,12 @@ type Api<T> = Result<T, ApiError>;
 /// A request the server could not read. `why` is the reason (a decoder's error, or a note on what was expected), so
 /// whoever sent it can see what to fix.
 fn badreq<E: std::fmt::Display>(why: E) -> ApiError {
-    perr(ErrorCode::Forbidden, &format!("malformed request: {why}"))
+    perr(ErrorCode::BadRequest, &format!("malformed request: {why}"))
 }
 
 /// The same for a request that decoded but had the wrong shape.
 fn badshape(expected: &str) -> ApiError {
-    perr(ErrorCode::Forbidden, &format!("malformed request: expected {expected}"))
+    perr(ErrorCode::BadRequest, &format!("malformed request: expected {expected}"))
 }
 
 pub(crate) fn id16(s: &str) -> Api<[u8; 16]> {
@@ -176,7 +178,7 @@ impl<S: GuildBackend + 'static> GatewayState<S> {
     pub(crate) async fn refresh_account_status(&self, account: AccountRef) -> Api<()> {
         if let Some(source) = self.log_source.clone() {
             let guild = self.guild.clone();
-            blocking(move || guild.directory().refresh_if_stale(&*source, &account).map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))).await?;
+            blocking(move || guild.directory().refresh_if_stale(&*source, &account).map_err(|e| perr(ErrorCode::Unavailable, &format!("could not check your account with your realm just now: {e}")))).await?;
         }
         if self.guild.directory().is_suspended(&account) {
             return Err(perr(ErrorCode::Unauthenticated, "the account is suspended or deleted"));
@@ -292,7 +294,7 @@ async fn login<S: GuildBackend + 'static>(State(st): St<S>, Extension(conn): Ext
     if let Some(src) = st.log_source.clone() {
         let guild = st.guild.clone();
         let account = assertion.account;
-        blocking(move || guild.directory().refresh(&*src, &account).map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))).await?;
+        blocking(move || guild.directory().refresh(&*src, &account).map_err(|e| perr(ErrorCode::Unavailable, &format!("could not check your account with your realm just now: {e}")))).await?;
     }
     let now = dir.now();
     assertion.verify(&realm_key, &nonce, now).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?;
@@ -311,7 +313,7 @@ async fn refresh_account<S: GuildBackend + 'static>(State(st): St<S>, headers: H
     let session = st.session(&headers).await?;
     let Some(src) = st.log_source.clone() else { return Ok(StatusCode::NO_CONTENT.into_response()) };
     let guild = st.guild.clone();
-    blocking(move || guild.directory().refresh(&*src, &session.account).map_err(|e| perr(ErrorCode::Forbidden, &format!("could not refresh your account's key log from your realm: {e}")))).await?;
+    blocking(move || guild.directory().refresh(&*src, &session.account).map_err(|e| perr(ErrorCode::Unavailable, &format!("could not refresh your account's key log from your realm: {e}")))).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -689,6 +691,13 @@ async fn voice_leave<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pat
     Ok(cbor_response(if left { StatusCode::OK } else { StatusCode::NOT_FOUND }, cbor::to_bytes(&Value::Map(vec![]))))
 }
 
+async fn voice_heartbeat<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap) -> Api<Response> {
+    let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
+    let guild = st.guild.clone();
+    blocking(move || guild.voice_heartbeat(&session, &gid)).await?;
+    Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Map(vec![]))))
+}
+
 async fn voice_state<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
@@ -866,6 +875,7 @@ pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router 
         .route("/v1/guilds/{gid}/channels/{cid}/typing", post(set_typing::<S>).get(get_typing::<S>).layer(DefaultBodyLimit::max(64)))
         .route("/v1/guilds/{gid}/voice", axum::routing::delete(voice_leave::<S>))
         .route("/v1/guilds/{gid}/voice/state", post(voice_state::<S>))
+        .route("/v1/guilds/{gid}/voice/heartbeat", post(voice_heartbeat::<S>))
         .route("/v1/guilds/{gid}/voice/moved", axum::routing::get(voice_moved::<S>))
         .route("/v1/guilds/{gid}/voice/{cid}", post(voice_join::<S>).get(voice_participants::<S>).layer(DefaultBodyLimit::max(8 * 1024)))
         .route("/v1/guilds/{gid}/voice/{cid}/keys", post(voice_post_keys::<S>).get(voice_keys::<S>).layer(DefaultBodyLimit::max(300 * 1024)))

@@ -41,7 +41,7 @@ impl RelyingParty {
         let web = self
             .origins
             .iter()
-            .find(|o| (o.starts_with("https://") || o.starts_with("http://")));
+            .find(|o| o.starts_with("https://") || o.starts_with("http://"));
         (if prefer_native {
             native.or(web)
         } else {

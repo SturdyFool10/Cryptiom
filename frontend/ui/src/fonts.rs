@@ -26,6 +26,9 @@ const BUNDLED_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoColorEmoji.ttf"
 
 use cryptiom_constants::frontend::ui::fonts::EMOJI;
 
+/// The family name of the emoji font that comes with the program.
+const BUNDLED_EMOJI_FAMILY: &str = "Noto Color Emoji";
+
 /// Other scripts, in the order they are tried. Each is used if installed.
 const SCRIPTS: &[&str] = &[
     "Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans CJK KR", "Noto Sans CJK TC", "Noto Sans Mono CJK JP", "Microsoft YaHei", "Yu Gothic", "PingFang SC", "Malgun Gothic",
@@ -83,13 +86,17 @@ fn stack(slot: FontSlot, settings: &TextSettings, bundled_emoji: bool) -> (FontS
     // An emoji font chosen in the settings (and installed) is used instead of the built-in one.
     let chosen_emoji = installed.iter().find(|f| f.eq_ignore_ascii_case(&settings.emoji_family)).filter(|_| !settings.emoji_family.is_empty());
     let emoji = match chosen_emoji {
+        // The one that comes with the program is used from its own bytes, not looked up among the installed fonts: the same file on every computer.
+        Some(found) if found.eq_ignore_ascii_case(BUNDLED_EMOJI_FAMILY) && bundled_emoji => Some(FontSource::Static(BUNDLED_EMOJI)),
         Some(found) => Some(FontSource::system(found.as_str())),
         None if bundled_emoji => Some(FontSource::Static(BUNDLED_EMOJI)),
         None => EMOJI.iter().find(|f| has(f)).map(|f| FontSource::system(*f)),
     };
     // A CJK font chosen in the settings (and installed) is tried before the others.
     let chosen_cjk = installed.iter().find(|f| f.eq_ignore_ascii_case(&settings.cjk_family)).filter(|_| !settings.cjk_family.is_empty());
-    let fallbacks: Vec<FontSource> = chosen_cjk.map(|f| FontSource::system(f.as_str())).into_iter().chain(SCRIPTS.iter().filter(|f| has(f)).map(|f| FontSource::system(*f))).collect();
+    // The extra fonts come next, in the order they were added, then the scripts the computer has.
+    let extras = settings.extra_families.iter().filter_map(|want| installed.iter().find(|f| f.eq_ignore_ascii_case(want)));
+    let fallbacks: Vec<FontSource> = chosen_cjk.into_iter().chain(extras).map(|f| FontSource::system(f.as_str())).chain(SCRIPTS.iter().filter(|f| has(f)).map(|f| FontSource::system(*f))).collect();
     let used = std::iter::once(&primary).chain(emoji.iter()).chain(fallbacks.iter()).filter_map(|s| if let FontSource::System { family, .. } = s { Some(family.clone()) } else { None }).collect();
     let weight = settings.font(slot).weight;
     let variations = if weight == 0 { vec![] } else { vec![FontVariation::weight(f32::from(weight))] };
@@ -112,7 +119,7 @@ pub fn apply(ui: &mut Ui<'_>, settings: &TextSettings) {
             ui.register_font_stack(slot.font_id(), &stack(slot, settings, false).0)
         });
         match result {
-            Ok(()) => tracing::debug!(slot = slot.label(), fonts = ?used, "font ready"),
+            Ok(()) => tracing::debug!(slot = slot.label(), fonts = ?used, emoji = %settings.emoji_family, "font ready"),
             Err(e) => {
                 tracing::warn!(error = %e, slot = slot.label(), family, "could not use that font; using the built-in one");
                 let mut plain = settings.clone();

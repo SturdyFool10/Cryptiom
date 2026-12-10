@@ -18,7 +18,7 @@ use cryptiom_invites::{InviteId, parse_link};
 use cryptiom_pinned_tls::enroll::{Enrollment, parse_share_link, share_link};
 use cryptiom_wire::{Obj, Value, cbor};
 
-use crate::audio::CpalAudio;
+use crate::audio::EngineAudio;
 use crate::call::{CallHandle, CallSetup};
 use crate::dm::{open_payload, seal_payload};
 use crate::guild::{
@@ -320,6 +320,42 @@ fn reached_host(e: &Enrollment) -> Option<String> {
         .map(|a| a.rsplit_once(':').map_or(a.as_str(), |(h, _)| h).to_owned())
 }
 
+/// A channel's overwrites as the window shows them (hex ids).
+fn overwrite_snaps(list: &[cryptiom_guild_state::Overwrite]) -> Vec<cryptiom_client_model::app::OverwriteSnap> {
+    use cryptiom_client_model::app::{OverwriteSnap, OverwriteWho};
+    use cryptiom_guild_state::OverwriteTarget;
+    list.iter()
+        .map(|o| OverwriteSnap {
+            who: match o.target {
+                OverwriteTarget::Everyone => OverwriteWho::Everyone,
+                OverwriteTarget::Role(id) => OverwriteWho::Role(hex(&id)),
+                OverwriteTarget::Member(a) => OverwriteWho::Member(Client::peer_hex(&a)),
+            },
+            allow: o.allow.bits(),
+            deny: o.deny.bits(),
+        })
+        .collect()
+}
+
+/// What the window says a channel allows and denies, as overwrites; unknown permission bits or ids are refused. Parties with nothing set are left out.
+fn overwrites_from(list: &[cryptiom_client_model::app::OverwriteSnap]) -> Result<Vec<cryptiom_guild_state::Overwrite>> {
+    use cryptiom_client_model::app::OverwriteWho;
+    use cryptiom_guild_state::OverwriteTarget;
+    let mut out = Vec::new();
+    for o in list.iter().filter(|o| o.allow != 0 || o.deny != 0) {
+        let target = match &o.who {
+            OverwriteWho::Everyone => OverwriteTarget::Everyone,
+            OverwriteWho::Role(id) => OverwriteTarget::Role(unhex(id)?),
+            OverwriteWho::Member(a) => OverwriteTarget::Member(Client::peer_from_hex(a)?),
+        };
+        let allow = Permissions::from_wire(o.allow).ok_or_else(|| local("unknown permission"))?;
+        // What is both allowed and denied is denied: the two columns cannot contradict each other.
+        let deny = Permissions::from_wire(o.deny).ok_or_else(|| local("unknown permission"))?;
+        out.push(cryptiom_guild_state::Overwrite { target, allow: allow - deny, deny });
+    }
+    Ok(out)
+}
+
 /// Picks the relay address (of a comma-separated list) that is on the same host the client used for the server, so a
 /// person on the home network gets the local address and a person outside gets the public one.
 fn pick_relay(list: &str, host: Option<&str>) -> Option<std::net::SocketAddr> {
@@ -605,6 +641,8 @@ pub struct LayoutView {
     pub bitrate_kbps: u32,
     /// For a voice channel: lossless voice is allowed in its call.
     pub lossless: bool,
+    /// What it allows and denies, per everyone, role and person.
+    pub overwrites: Vec<cryptiom_client_model::app::OverwriteSnap>,
 }
 
 /// What the members and roles panels show for one guild.
@@ -843,6 +881,8 @@ pub struct CallView {
 }
 
 struct ActiveCall {
+    /// When this device last told the server it is still in the call.
+    last_heartbeat: Instant,
     guild: GuildId,
     channel: ChannelId,
     handle: CallHandle,
@@ -2138,7 +2178,8 @@ impl Client {
         webhooks.sort_by(|a, b| a.id.cmp(&b.id));
         let mut layout: Vec<LayoutView> = state
             .channels()
-            .filter(|ch| ch.attached_to.is_none())
+            // What you may not view is not shown at all: not the channel, and with a category you may not view, nothing in it either.
+            .filter(|ch| ch.attached_to.is_none() && state.permissions_in(&me, &ch.id).contains(Permissions::VIEW_CHANNEL))
             .map(|ch| LayoutView {
                 id: hex(ch.id.as_bytes()),
                 name: meta_name(&ch.meta),
@@ -2154,6 +2195,7 @@ impl Client {
                     .contains(Permissions::MANAGE_CHANNELS),
                 bitrate_kbps: if ch.kind.is_voice() { meta_bitrate(&ch.meta) } else { 0 },
                 lossless: ch.kind.is_voice() && meta_lossless(&ch.meta),
+                overwrites: overwrite_snaps(&ch.overwrites),
             })
             .collect();
         layout.sort_by(|a, b| (a.position, &a.name, &a.id).cmp(&(b.position, &b.name, &b.id)));
@@ -2668,7 +2710,8 @@ impl Client {
                 .filter(|p| slots.contains(&p.slot))
                 .map(|p| Self::peer_hex(&p.account))
                 .collect();
-            if st.my_level > 0.02 && !c.muted {
+            // You show as speaking when sound of yours is being sent, which the gate and its hold time decide, as it does for the people who hear you.
+            if !c.muted && st.last_loud.is_some_and(|at| at.elapsed() < crate::call::SPEAKING_FOR) {
                 speaking.push(self.my_sender_id());
             }
             // Who is losing what on the way up, by account instead of by slot.
@@ -2690,6 +2733,9 @@ impl Client {
                 format: self.call_settings(&c.guild, &c.channel).voice_format,
                 send_channels: st.send_channels,
                 my_up_loss: st.link.up_loss.get(&c.slot).copied().unwrap_or(0),
+                send_width: st.send_width.map(|w| (w * 1000.0) as u16),
+                heard_stereo: st.heard_width.values().filter(|(w, at)| at.elapsed() < std::time::Duration::from_secs(3) && *w >= 0.05).count().min(255) as u8,
+                heard_mono: st.heard_width.values().filter(|(w, at)| at.elapsed() < std::time::Duration::from_secs(3) && *w < 0.05).count().min(255) as u8,
             };
             CallView {
                 guild: c.guild,
@@ -2754,7 +2800,7 @@ impl Client {
     /// Joins a voice channel and starts sending and receiving audio. Leaves any call you were in.
     pub fn join_call(&mut self, guild: &GuildId, channel: &ChannelId) -> Result<()> {
         let settings = self.call_settings(guild, channel);
-        self.join_call_with(guild, channel, move |mic| Ok(Box::new(CpalAudio::open(mic, &settings)?)))
+        self.join_call_with(guild, channel, move |mic| Ok(Box::new(EngineAudio::open(mic, &settings)?)))
     }
 
     /// Takes the sound settings (the devices, and each person's volume and output); a call in progress follows them at once.
@@ -2836,6 +2882,11 @@ impl Client {
             ))
         })?;
         let can_speak = mine.speaker;
+        tracing::info!(can_speak, slot = grant.slot, "joined the call");
+        if !can_speak {
+            // Not hearing anyone is obvious; not being heard is not, so the person is told.
+            self.notices.push("You can listen here but not speak: you do not have the Speak permission in this voice channel. Ask someone who manages the channel or server.".into());
+        }
         let started = crate::call::start(
             CallSetup {
                 relay,
@@ -2859,6 +2910,7 @@ impl Client {
         };
         live_channel_mut!(self, gi, ci).roster = roster;
         self.call = Some(ActiveCall {
+            last_heartbeat: Instant::now(),
             guild: *guild,
             channel: *channel,
             handle,
@@ -2959,32 +3011,55 @@ impl Client {
         let me = self.me.device_id();
         let mut changed = call.ring.forget_absent(&devices);
 
-        // Keys sent to this device. Each must be signed by a device the sender's account certifies, and the sender must
-        // be in this call and in the channel's key group.
+        // A key from someone cannot be opened until this device knows their computer: a person who has only just joined, or added a computer, is not in the cache
+        // yet. Their key log is asked for (not at every poll), before the keys are read.
+        for p in roster.iter().filter(|p| p.device != me) {
+            if (!self.peers.knows(&p.account) || self.peers.device_key_for(&p.account, &p.device).is_none()) && call.ring.lookup_due(p.device) {
+                self.peers.mark_stale(&p.account);
+                if p.account.issuer == self.me.account.issuer {
+                    let _ = self.peers.refresh(&mut self.ident, [p.account]);
+                } else {
+                    let _ = conn.learn(session, &mut self.ident, &mut self.peers, vec![p.account]);
+                }
+            }
+        }
+
+        // Keys sent to this device. Each must be signed by a device the sender's account certifies, and the sender must be in this call and in the channel's key group.
+        // The mailbox is read once (from the cursor on), so a key that cannot be used yet is put aside and tried again at the next poll, not lost: dropping it would
+        // leave this device deaf to that person for good (they send their key once), with nothing to say why.
+        let mut waiting = std::mem::take(&mut call.ring.pending);
         for (n, sealed) in conn.voice_keys(session, &guild, &channel, call.ring.cursor)? {
             call.ring.cursor = call.ring.cursor.max(n);
+            waiting.push((sealed, std::time::Instant::now()));
+        }
+        for (sealed, first_seen) in waiting {
             let peers = &self.peers;
-            let Ok(grant) = cryptiom_voice::CallKeyGrant::open(
-                &sealed,
-                &me,
-                &self.me.device_hpke,
-                &guild,
-                &channel,
-                UtcMicros::now(),
-                &|a, d| peers.device_key_for(a, d),
-            ) else {
-                continue;
+            let opened = cryptiom_voice::CallKeyGrant::open(&sealed, &me, &self.me.device_hpke, &guild, &channel, UtcMicros::now(), &|a, d| peers.device_key_for(a, d));
+            let outcome: std::result::Result<bool, (&str, bool)> = match opened {
+                // Meant for another call or computer: nothing to wait for.
+                Err(cryptiom_voice::CallKeyError::WrongTarget) => continue,
+                // Too old: nothing to wait for.
+                Err(cryptiom_voice::CallKeyError::Stale) => Err(("the key is too old", false)),
+                // Does not open, or its sender's computer is not known yet: the second may be put right by the key log lookup above.
+                Err(_) => Err(("the sender's computer is not known yet, or the key is not theirs", true)),
+                Ok(grant) => {
+                    let in_call = roster.iter().any(|p| p.device == grant.sender_device && p.account == grant.sender);
+                    match (in_call, live_channel_mut!(self, gi, ci).session.leaf_of(&grant.sender_device)) {
+                        (true, Some(leaf)) => Ok(call.ring.accept(&grant, leaf)),
+                        (false, _) => Err(("the sender is not in the call yet", true)),
+                        (true, None) => Err(("the sender is not in the channel's key group yet", true)),
+                    }
+                }
             };
-            let in_call = roster
-                .iter()
-                .any(|p| p.device == grant.sender_device && p.account == grant.sender);
-            if let (true, Some(leaf)) = (
-                in_call,
-                live_channel_mut!(self, gi, ci)
-                    .session
-                    .leaf_of(&grant.sender_device),
-            ) {
-                changed |= call.ring.accept(&grant, leaf);
+            match outcome {
+                Ok(newer) => changed |= newer,
+                Err((why, may_come_right)) if may_come_right && first_seen.elapsed() < cryptiom_constants::frontend::client::keyring::PENDING_FOR => {
+                    if first_seen.elapsed() < std::time::Duration::from_millis(500) {
+                        tracing::info!(reason = why, "a call key arrived before it could be used: waiting");
+                    }
+                    call.ring.pending.push((sealed, first_seen));
+                }
+                Err((why, _)) => tracing::warn!(reason = why, "a call key could not be used and was dropped: that person cannot be heard"),
             }
         }
 
@@ -3129,6 +3204,16 @@ impl Client {
                 }
                 if !mine.server_deafened && !c.deafened {
                     c.handle.set_deafened(false);
+                }
+            }
+            // Still here: said to the server every ten seconds, so that a closed or crashed app leaves the list on its own. (A refusal is not an error here: if the
+            // server has dropped this device from the call, the next list says so and the call ends.)
+            if self.call.as_ref().is_some_and(|c| c.last_heartbeat.elapsed() >= Duration::from_secs(cryptiom_constants::backend::guild_service::voice::HEARTBEAT_SECS)) {
+                if let Err(e) = conn.voice_heartbeat(session, &guild) {
+                    tracing::warn!(error = %e, "the server did not take this device's heartbeat for the call");
+                }
+                if let Some(c) = self.call.as_mut() {
+                    c.last_heartbeat = Instant::now();
                 }
             }
             let renew = self.call.as_ref().is_some_and(|c| {
@@ -3910,11 +3995,17 @@ impl Client {
                     NewChannel::Voice => ChannelKind::Voice,
                     NewChannel::Category => ChannelKind::Category,
                 };
+                // A channel made in a category starts with the category's permissions (all but what its maker may not grant); the category is its template.
+                let held = state.base_permissions(&c.me.account);
+                let inherited: Vec<cryptiom_guild_state::Overwrite> = parent
+                    .and_then(|p| state.channel(&p))
+                    .map(|p| p.overwrites.iter().map(|o| cryptiom_guild_state::Overwrite { allow: o.allow & held, ..*o }).collect())
+                    .unwrap_or_default();
                 let ch = Channel {
                     id: channel,
                     meta: name_meta(name),
                     kind: ch_kind,
-                    overwrites: vec![],
+                    overwrites: inherited,
                     history: HistoryPolicy::FromJoin,
                     slow_mode_secs: 0,
                     parent,
@@ -3993,6 +4084,48 @@ impl Client {
             })
             .collect::<Result<Vec<_>>>()?;
         self.guild_event(guild, EventBody::ChannelsMove { moves })
+    }
+
+    /// Replaces what a channel or category allows and denies each party. The attached text channel of a voice channel follows it.
+    pub fn set_channel_permissions(&mut self, guild: &GuildId, channel: &str, overwrites: &[cryptiom_client_model::app::OverwriteSnap]) -> Result<()> {
+        let id = ChannelId::from_bytes(unhex(channel)?);
+        let list = overwrites_from(overwrites)?;
+        self.change_channel(guild, id, move |ch, _| {
+            ch.overwrites = list;
+            Ok(())
+        })
+    }
+
+    /// Makes a channel's permissions the same as its category's.
+    pub fn sync_channel_permissions(&mut self, guild: &GuildId, channel: &str) -> Result<()> {
+        let id = ChannelId::from_bytes(unhex(channel)?);
+        self.change_channel(guild, id, |ch, state| {
+            let category = ch.parent.and_then(|p| state.channel(&p)).ok_or_else(|| local("that channel is not in a category"))?;
+            ch.overwrites = category.overwrites.clone();
+            Ok(())
+        })
+    }
+
+    /// Edits one existing channel with `edit` (given the channel and the guild's state) and submits it.
+    fn change_channel(&mut self, guild: &GuildId, id: ChannelId, edit: impl FnOnce(&mut Channel, &GuildState) -> Result<()>) -> Result<()> {
+        let gi = self.index(guild)?;
+        let mut edit = Some(edit);
+        self.with_retry(gi, |c| {
+            c.with_conn(gi, |conn, session, c| {
+                let state = conn.state(session, guild, &mut c.ident, &mut c.peers)?;
+                let mut ch = state.channel(&id).cloned().ok_or_else(|| local("that channel is not there"))?;
+                if ch.attached_to.is_some() {
+                    return Err(local("a voice channel's text chat follows the voice channel"));
+                }
+                if let Some(edit) = edit.take() {
+                    edit(&mut ch, &state)?;
+                }
+                conn.submit_event(session, &c.me, &state, EventBody::ChannelUpsert { channel: ch })?;
+                Ok(())
+            })
+        })?;
+        self.poll_one(gi)?;
+        self.save()
     }
 
     /// Deletes a channel or category (what was inside a category stays, outside any category).
@@ -5083,22 +5216,48 @@ impl Client {
 
     fn poll_one(&mut self, gi: usize) -> Result<Vec<Update>> {
         match self.poll_guild(gi) {
-            // The server no longer lets us read this guild: we were removed or banned (or it was deleted).
-            Err(ClientError::Server {
-                code: ErrorCode::Forbidden,
+            // The server says, in so many words, that this account is not in the guild (it was removed, or banned): that, and only that, ends what this device holds from
+            // it, because it destroys the keys and the history for good. Every other refusal (a channel one may not read, a call one may not join, a server that could
+            // not answer just now, rate limiting) is an error to report and try again, never a removal. The server's word is checked against the log it keeps,
+            // which this device verifies for itself, before anything is destroyed.
+            Err(e @ ClientError::Server {
+                code: ErrorCode::NotAMember | ErrorCode::Banned,
                 ..
-            }) => {
-                self.purge_guild(gi)?;
-                Ok(vec![])
-            }
+            }) => match self.membership_gone(gi) {
+                Some(banned) => {
+                    tracing::warn!(error = %e, banned, "this account is no longer in the guild: removing it from this device");
+                    self.purge_guild(gi, banned)?;
+                    Ok(vec![])
+                }
+                None => {
+                    tracing::warn!(error = %e, "the server said this account is not in the guild, but its log says it is: the guild was kept");
+                    Err(e)
+                }
+            },
             other => other,
+        }
+    }
+
+    /// Whether the guild's log, fetched now and verified here, says this account is no longer in the guild: `Some(true)` if it is banned, `Some(false)` if it is simply
+    /// not a member, `None` if it is a member (or the log could not be had: no network, a server that could not answer). Not being able to ask is never "gone".
+    fn membership_gone(&mut self, gi: usize) -> Option<bool> {
+        let guild = self.guilds.get(gi)?.id;
+        let answer = self.with_retry(gi, |c| {
+            c.with_conn(gi, |conn, session, c| {
+                let (state, _) = conn.state_with_log(session, &guild, &mut c.ident, &mut c.peers)?;
+                Ok((state.is_member(&c.me.account), state.is_banned(&c.me.account)))
+            })
+        });
+        match answer {
+            Ok((false, banned)) => Some(banned),
+            _ => None,
         }
     }
 
     /// This device lost access to a guild. Everything that came from that access is destroyed now: the call, the
     /// key groups and epoch secrets of every channel, the message history, the cached keys of other people, and
     /// the saved profile is rewritten without any of it. The person is told.
-    fn purge_guild(&mut self, gi: usize) -> Result<()> {
+    fn purge_guild(&mut self, gi: usize, banned: bool) -> Result<()> {
         let g = self.guilds.remove(gi);
         if self.call.as_ref().is_some_and(|c| c.guild == g.id)
             && let Some(c) = self.call.take()
@@ -5108,14 +5267,12 @@ impl Client {
         for ch in &g.channels {
             let _ = self.dev.forget_group(ch.id);
         }
-        self.notices.push(format!(
-            "You are no longer in {}. Its messages and keys were removed from this device.",
-            if g.name.is_empty() {
-                "that server"
-            } else {
-                &g.name
-            }
-        ));
+        let name = if g.name.is_empty() { "that server" } else { &g.name };
+        self.notices.push(if banned {
+            format!("You were banned from {name}. Its messages and keys were removed from this device.")
+        } else {
+            format!("You are no longer in {name}. Its messages and keys were removed from this device.")
+        });
         // Secret types zeroize as they drop; the history and the rest go with the guild entry.
         drop(g);
         self.peers = PeerKeys::default();
@@ -5207,7 +5364,8 @@ impl Client {
             // Not a member any more (removed or banned): the guild log is readable, so this is seen at once, before
             // any other request is refused.
             if !state.is_member(&c.me.account) {
-                return Err(ClientError::Server { status: 403, code: ErrorCode::Forbidden, message: "no longer a member".into() });
+                let (code, message) = if state.is_banned(&c.me.account) { (ErrorCode::Banned, "banned from this guild") } else { (ErrorCode::NotAMember, "no longer a member of this guild") };
+                return Err(ClientError::Server { status: 403, code, message: message.into() });
             }
             c.refresh_admin(gi, &state)?;
             // A channel whose keys were rotated away from this device while it is still a member (an interrupted

@@ -1,32 +1,35 @@
 //! Microphone and speakers.
 //!
 //! The call works in 48 kHz 16-bit PCM in 20 ms frames: a voice is mono or stereo on the wire (a stereo or dual-channel microphone sends both sides), and
-//! everyone arrives as stereo. Devices are opened at their own rate and layout (`cryptiom-audio`); sound is converted at the edge: a straight-line resampler where
-//! the rate is not 48 kHz, and a microphone with any number of channels is reduced to one or two as the settings say.
+//! everyone arrives as stereo. The sound itself is the engine's (`sturdy::audio`): it opens the devices, converts rates, mixes channel layouts, absorbs clock drift
+//! and jitter, and places voices in the room. What is left here is the call's own business: which microphone channels are sent, voice isolation and the soundboard
+//! on the way out, and on the way in one engine stream per person with their volume, their place and the output they are sent to.
 //!
-//! Out of the speakers a voice goes where the layout says: to the front pair as it arrived, or, with voices placed around the listener (`spatial`), panned
-//! between the nearest speakers of a quad, 5.1 or 7.1 layout, or rendered for the ears with headphones. Everyone is heard on the voice output unless this computer
-//! has chosen another output for them; each distinct output is its own stream with its own mix, opened the first time somebody needs it, and each person has a
-//! volume and a position of their own. An output that cannot be opened (a virtual cable that is not there) falls back to the voice output, so nobody goes silent
-//! for it. Nothing here fails the call for want of a device except having neither speakers nor a microphone.
+//! Everyone is heard on the voice output unless this computer has chosen another output for them; each distinct output is its own engine, opened the first time
+//! somebody needs it. An output that cannot be opened (a virtual cable that is not there) falls back to the voice output, so nobody goes silent for it. Nothing
+//! here fails the call for want of a device except having neither speakers nor a microphone.
 
 use cryptiom_core::MutexExt;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cryptiom_audio::{Input, LinearFrames, Output};
 use cryptiom_client_model::audio::{Audio, MicChannels, Speakers};
+use sturdy::audio as engine;
+use sturdy::glam::{Quat, Vec3};
 
-use crate::media::{FRAME_SAMPLES, SAMPLE_RATE};
-use crate::spatial::{Binaural, MAX_CHANNELS, auto_azimuth, pan_gains};
-use crate::{ClientError, Result};
+use crate::levels::LevelLog;
+use crate::media::SAMPLE_RATE;
+use crate::spatial::{auto_azimuth, stereo_offset};
+use crate::Result;
 
 /// What the call loop needs from an audio system.
 pub trait AudioBackend {
     /// The next `samples` samples (of each channel; 960 is 20 ms) of microphone audio, if a whole frame is ready: [`capture_channels`](Self::capture_channels)
     /// channels, interleaved. The size follows the format being sent, so a word is not held back waiting for more than the format needs.
+    ///
+    /// The order of the microphone is fixed: the microphone, then voice isolation (when on), then the noise gate (when on). This gives the frame after
+    /// isolation and before the gate, which is what level displays show; the call loop applies the gate to it, so only what passes the gate is sent.
     fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>>;
     /// How many channels `capture_frame` gives (1 or 2).
     fn capture_channels(&self) -> u8 {
@@ -47,273 +50,412 @@ pub trait AudioBackend {
     fn behind(&mut self) -> bool {
         false
     }
+    /// How loud the microphone is now for the noise gate: the loudest of its channels (or of the one channel in use), and of the soundboard input. `None` when this
+    /// system does not measure channels one by one, and the level of the frame is used.
+    fn gate_level(&self) -> Option<f32> {
+        None
+    }
     /// A problem the person should be told about (no microphone found, say) while the call carries on.
     fn notice(&self) -> Option<String> {
         None
     }
 }
 
-fn audio(msg: impl std::fmt::Display) -> ClientError {
-    ClientError::Local(msg.to_string())
-}
-
-/// Per-participant queues (stereo, interleaved), mixed for the speakers by the output callback.
-struct Playback {
-    queues: HashMap<u32, VecDeque<i16>>,
-    primed: HashMap<u32, bool>,
-    /// Each person's volume; someone not here is at 1.0.
-    gains: HashMap<u32, f32>,
-    /// Where each person is, and the speaker gains for it.
-    spots: HashMap<u32, (f32, [f32; MAX_CHANNELS])>,
-    binaural: HashMap<u32, Binaural>,
-    /// How much each person's buffer has grown to, and when it last ran dry.
-    jitter: HashMap<u32, Jitter>,
-    layout: Speakers,
-    channels: usize,
-    spatial: bool,
-    /// Buffers the output callback took most of the time it had to fill (or more): a computer that is not keeping up.
-    overruns: u32,
-}
-
-/// The buffer that smooths the arrival of packets, in interleaved samples of stereo (so 1920 is 20 ms). Playing starts when a person's queue holds two packets (but
-/// never less than 20 ms): the least that survives packets arriving a little unevenly. Each time the queue runs dry (the packets were later than that) the
-/// buffer grows by 10 ms, up to 120 ms; after ten seconds without that it shrinks by 5 ms, back down to the least. The delay the buffer adds is therefore
-/// what this connection needs, not a fixed amount: a steady one plays almost at once, an uneven one pays only for as long as it is uneven.
-const MIN_PRIME: usize = FRAME_SAMPLES * 2;
-const MAX_EXTRA: usize = FRAME_SAMPLES * 2 * 6;
-const GROW: usize = FRAME_SAMPLES;
-const SHRINK: usize = FRAME_SAMPLES / 2;
-use cryptiom_constants::frontend::client::audio::SHRINK_AFTER;
-/// The biggest piece counted as a packet (20 ms): a push of more is several.
-const MAX_CHUNK: usize = FRAME_SAMPLES * 2;
-/// The hard limit of what is kept for one person (250 ms).
-const MAX_QUEUE: usize = FRAME_SAMPLES * 2 * 12;
-/// What a queue starts with before it has been through a hiccup, for the tests: two packets of 20 ms.
-#[cfg(test)]
-const PRIME_SAMPLES: usize = FRAME_SAMPLES * 2 * 2;
 use cryptiom_constants::frontend::client::audio::RETRY_AFTER;
 
-/// The layout to use when `requested` was asked for and the device gave `got` channels: what was asked for if the device has that many, else what the device is.
-fn effective(requested: Speakers, got: u16) -> Speakers {
-    match requested {
-        Speakers::Auto => Speakers::from_channels(got),
-        other if other.channel_count() == got => other,
-        _ => Speakers::from_channels(got),
-    }
+/// How long a device may take to open before the person is told it is not starting.
+const OPENING_TOO_LONG: Duration = Duration::from_secs(5);
+/// How much audio the engine holds for one person before playing (the least that rides out packets arriving a little unevenly), and the most it lets build up
+/// before dropping the oldest, so a stall never becomes a conversation that runs behind.
+const PREFILL: f32 = 0.04;
+const MAX_LATENCY: f32 = 0.25;
+/// How often the engine's world is advanced (voices are handed to its spatializer then).
+const WORLD_TICK: Duration = Duration::from_millis(20);
+/// A microphone's unread audio is kept to this much.
+const MIC_KEEP_SECONDS: usize = 1;
+
+/// Something opened on a thread of its own.
+///
+/// Opening a device can take for ever when the device or the sound system is stuck (starting its stream never returns). The call thread must not be where that happens: it
+/// would stop hearing and sending, stop taking changes of settings, and stop being able to leave. So the device is made on a thread, and the call looks at how it is getting
+/// on. A thread that never returns is left behind (and drops what it was making if it ever does).
+struct Opening<T> {
+    state: Arc<Mutex<Slot<T>>>,
+    since: Instant,
 }
 
-/// One person's jitter buffer: the size of their packets, and the extra the connection has needed.
-struct Jitter {
-    chunk: usize,
-    extra: usize,
-    since_dry: Instant,
+enum Slot<T> {
+    Opening,
+    Ready(Arc<T>),
+    Failed(String),
 }
 
-impl Jitter {
-    fn target(&self) -> usize {
-        (self.chunk * 2).max(MIN_PRIME) + self.extra
-    }
-}
-
-impl Playback {
-    fn new(layout: Speakers, channels: usize, spatial: bool) -> Self {
-        Self { queues: HashMap::new(), primed: HashMap::new(), gains: HashMap::new(), spots: HashMap::new(), binaural: HashMap::new(), jitter: HashMap::new(), layout, channels, spatial, overruns: 0 }
-    }
-
-    fn push(&mut self, slot: u32, pcm: &[i16]) {
-        let jitter = self.jitter.entry(slot).or_insert_with(|| Jitter { chunk: MAX_CHUNK, extra: 0, since_dry: Instant::now() });
-        jitter.chunk = pcm.len().clamp(2, MAX_CHUNK);
-        if jitter.extra > 0 && jitter.since_dry.elapsed() >= SHRINK_AFTER {
-            jitter.extra = jitter.extra.saturating_sub(SHRINK);
-            jitter.since_dry = Instant::now();
-        }
-        let (target, chunk) = (jitter.target(), jitter.chunk);
-        let q = self.queues.entry(slot).or_default();
-        q.extend(pcm.iter().copied());
-        // A burst (a stall, then everything at once) is not played late: what is more than the buffer and two packets is dropped from the front, back to the buffer
-        // (a moment of speech is lost; the alternative is that the whole conversation runs behind from then on).
-        if q.len() > target + chunk * 2 + MIN_PRIME {
-            let drop = q.len() - target;
-            // An even number, so the two sides of a sample stay together.
-            q.drain(..drop - drop % 2);
-        }
-        while q.len() > MAX_QUEUE {
-            q.pop_front();
-        }
-        if q.len() >= target {
-            self.primed.insert(slot, true);
-        }
-    }
-
-    /// Puts a person at an angle (the speaker gains are worked out only when it changes).
-    fn place(&mut self, slot: u32, azimuth: f32) {
-        if self.spots.get(&slot).is_none_or(|(at, _)| (*at - azimuth).abs() > 0.01) {
-            self.spots.insert(slot, (azimuth, pan_gains(self.layout, azimuth)));
-        }
-    }
-
-    /// One mixed frame, a sample for each channel of the layout.
-    fn next_frame(&mut self) -> [f32; MAX_CHANNELS] {
-        let mut out = [0.0f32; MAX_CHANNELS];
-        for (slot, q) in &mut self.queues {
-            if !self.primed.get(slot).copied().unwrap_or(false) {
-                continue;
-            }
-            let (Some(left), Some(right)) = (q.pop_front(), q.pop_front()) else {
-                // Ran dry: wait until it refills before playing again, with more in the buffer the next time.
-                self.primed.insert(*slot, false);
-                if let Some(j) = self.jitter.get_mut(slot) {
-                    j.extra = (j.extra + GROW).min(MAX_EXTRA);
-                    j.since_dry = Instant::now();
-                }
-                continue;
+impl<T: Send + Sync + 'static> Opening<T> {
+    fn start(name: &str, make: impl FnOnce() -> std::result::Result<T, String> + Send + 'static) -> Self {
+        let state = Arc::new(Mutex::new(Slot::Opening));
+        let shared = state.clone();
+        let started = std::thread::Builder::new().name(format!("open {name}")).spawn(move || {
+            let made = make();
+            *shared.lock_or_recover() = match made {
+                Ok(device) => Slot::Ready(Arc::new(device)),
+                Err(why) => Slot::Failed(why),
             };
-            let gain = self.gains.get(slot).copied().unwrap_or(1.0) / 32768.0;
-            let (left, right) = (f32::from(left) * gain, f32::from(right) * gain);
-            match self.spots.get(slot).filter(|_| self.spatial && self.layout != Speakers::Mono) {
-                Some((azimuth, pan)) => {
-                    // Placed in the room: one voice, from one place.
-                    let voice = (left + right) / 2.0;
-                    if self.layout == Speakers::Headphones {
-                        let (l, r) = self.binaural.entry(*slot).or_default().process(voice, *azimuth);
-                        out[0] += l;
-                        out[1] += r;
-                    } else {
-                        for (o, g) in out.iter_mut().zip(pan) {
-                            *o += voice * g;
-                        }
-                    }
-                }
-                None if self.layout == Speakers::Mono || self.channels == 1 => out[0] += (left + right) / 2.0,
-                // As it arrived: the left on the front left, the right on the front right.
-                None => {
-                    out[0] += left;
-                    out[1] += right;
-                }
-            }
+        });
+        if let Err(e) = started {
+            *state.lock_or_recover() = Slot::Failed(e.to_string());
         }
-        for o in &mut out {
-            *o = o.clamp(-1.0, 1.0);
+        Self { state, since: Instant::now() }
+    }
+
+    /// Already open (for tests that bring their own engine).
+    #[cfg(test)]
+    fn open_already(device: T) -> Self {
+        Self { state: Arc::new(Mutex::new(Slot::Ready(Arc::new(device)))), since: Instant::now() }
+    }
+
+    fn ready(&self) -> Option<Arc<T>> {
+        match &*self.state.lock_or_recover() {
+            Slot::Ready(device) => Some(device.clone()),
+            _ => None,
         }
-        out
+    }
+
+    fn failure(&self) -> Option<String> {
+        match &*self.state.lock_or_recover() {
+            Slot::Failed(why) => Some(why.clone()),
+            _ => None,
+        }
+    }
+
+    /// What is wrong with it, in words, if anything: it failed, or it has not opened in a long while.
+    fn problem(&self, what: &str) -> Option<String> {
+        match &*self.state.lock_or_recover() {
+            Slot::Failed(why) => Some(format!("{what} could not be used ({why})")),
+            Slot::Opening if self.since.elapsed() > OPENING_TOO_LONG => Some(format!("{what} is not starting: the device or the sound system may be stuck (unplugging the device and plugging it in again, or restarting the sound system, usually clears it)")),
+            _ => None,
+        }
+    }
+}
+
+fn output_layout(speakers: Speakers) -> engine::OutputLayout {
+    match speakers {
+        Speakers::Mono => engine::OutputLayout::Mono,
+        Speakers::Auto | Speakers::Stereo | Speakers::Headphones => engine::OutputLayout::Stereo,
+        Speakers::Quad => engine::OutputLayout::Quad,
+        Speakers::Surround51 => engine::OutputLayout::Surround5_1,
+        Speakers::Surround71 => engine::OutputLayout::Surround7_1,
+    }
+}
+
+/// The speakers to use when `requested` was asked for on `device` (`None`: the default output): a layout that was chosen, else what the device says it has.
+///
+/// The sound systems of Linux (PulseAudio, PipeWire) answer 31 channels for every device and remix whatever is sent, so a count that is not one of the layouts is
+/// not believed: such a device is stereo unless the person chose otherwise.
+pub(crate) fn resolve_speakers(requested: Speakers, device: Option<&str>) -> (Speakers, u32) {
+    let devices = engine::playback_devices();
+    let found = devices.iter().find(|d| device.map_or(d.is_default, |name| d.name == name));
+    let reported = found.map_or(0, |d| d.max_channels);
+    let layout = match requested {
+        Speakers::Auto => u16::try_from(reported).map_or(Speakers::Stereo, Speakers::from_channels),
+        chosen => chosen,
+    };
+    (layout, reported)
+}
+
+/// One engine on one output device, with what is heard on it.
+struct Speaker {
+    engine: engine::Audio,
+    layout: Speakers,
+    /// The sound system could not be opened at all: the engine runs, but nothing is audible.
+    silent: bool,
+}
+
+/// Starts opening the output `device` (on a thread of its own, see [`Opening`]).
+fn open_speaker(device: Option<&str>, requested: Speakers) -> Opening<Speaker> {
+    let device = device.map(str::to_owned);
+    Opening::start("speakers", move || {
+        let (layout, reported) = resolve_speakers(requested, device.as_deref());
+        let opened = match device.as_deref() {
+            Some(name) => engine::Audio::with_device(output_layout(layout), name),
+            None => engine::Audio::new(output_layout(layout)),
+        };
+        let engine = opened.map_err(|e| e.to_string())?;
+        let info = engine.info();
+        tracing::info!(
+            asked = ?requested, layout = ?layout, device_reported_channels = reported, output_channels = info.output_channels, backend = %info.backend, rate = info.sample_rate,
+            latency_ms = info.output_latency_seconds * 1000.0, silent = info.silent, device = ?device,
+            "the voice output's speaker layout"
+        );
+        engine.set_listener(Vec3::ZERO, Quat::IDENTITY, Vec3::ZERO);
+        Ok(Speaker { engine, layout, silent: info.silent })
+    })
+}
+
+/// One engine stream and the voice playing it: a person is one of these (stereo, heard as it arrived) or two (placed: their left and their right, each from its own
+/// place).
+struct Part {
+    stream: engine::Stream,
+    voice: engine::Voice,
+    /// -1 for the left side of a placed person, 1 for the right, 0 for a whole stereo stream.
+    side: f32,
+}
+
+/// One person being heard on an output.
+struct Heard {
+    parts: Vec<Part>,
+    spatial: bool,
+    volume: f32,
+    azimuth: f32,
+    /// How far either side of `azimuth` their left and right are (see `spatial::stereo_offset`).
+    offset: f32,
+    /// What is handed to the engine for this person, and how its queue is doing.
+    meter: LevelLog,
+}
+
+/// Where a voice at `azimuth` (degrees seen from above, 0 ahead, 90 to the right) is in the engine's world: one metre from the listener, -Z being forward.
+fn position(azimuth: f32) -> Vec3 {
+    let a = azimuth.to_radians();
+    Vec3::new(a.sin(), 0.0, -a.cos())
+}
+
+/// One voice output and the people heard on it.
+struct Out {
+    // Streams go before the engine, so they are let go first.
+    heard: HashMap<u32, Heard>,
+    speaker: Opening<Speaker>,
+    ticked: Instant,
+    /// What the engine mixed for the speakers (its master bus), the loudest and the average of the last second.
+    mixed: (Instant, f32, f32, u32),
+    name: String,
+}
+
+impl Out {
+    fn new(speaker: Opening<Speaker>, name: &str) -> Self {
+        Self { heard: HashMap::new(), speaker, ticked: Instant::now(), mixed: (Instant::now(), 0.0, 0.0, 0), name: name.to_owned() }
     }
 
     fn forget(&mut self, slot: u32) {
-        self.queues.remove(&slot);
-        self.primed.remove(&slot);
-    }
-}
-
-#[derive(Clone, Default)]
-struct Route {
-    gain: Option<f32>,
-    device: Option<String>,
-    azimuth: Option<f32>,
-}
-
-/// One open voice output and what it plays.
-struct Voice {
-    playback: Arc<Mutex<Playback>>,
-    _output: Output,
-}
-
-fn open_voice(device: Option<&str>, requested: Speakers, spatial: bool) -> std::result::Result<Voice, String> {
-    let playback = Arc::new(Mutex::new(Playback::new(Speakers::Stereo, 2, spatial)));
-    let source = playback.clone();
-    let output = Output::open_live(device, requested.channels(), move |format| {
-        let channels = usize::from(format.channels.max(1));
-        {
-            let mut p = source.lock_or_recover();
-            p.layout = effective(requested, format.channels);
-            p.channels = channels;
+        if let (Some(heard), Some(speaker)) = (self.heard.remove(&slot), self.speaker.ready()) {
+            for part in &heard.parts {
+                speaker.engine.stop(part.voice, 0.0);
+            }
         }
-        let mut resampler = (format.rate != SAMPLE_RATE).then(|| LinearFrames::<MAX_CHANNELS>::new(SAMPLE_RATE, format.rate));
-        let rate = format.rate.max(1);
-        Box::new(move |out: &mut [f32]| {
-            let started = Instant::now();
-            let mut p = source.lock_or_recover();
-            for frame in out.chunks_mut(channels) {
-                let mixed = match resampler.as_mut() {
-                    Some(r) => r.next(&mut std::iter::from_fn(|| Some(p.next_frame()))).unwrap_or([0.0; MAX_CHANNELS]),
-                    None => p.next_frame(),
+    }
+
+    fn forget_all(&mut self) {
+        let slots: Vec<u32> = self.heard.keys().copied().collect();
+        for slot in slots {
+            self.forget(slot);
+        }
+    }
+
+    /// Plays `pcm` (stereo, interleaved) from `slot`, at `gain` and (for a placed voice) `azimuth`.
+    fn hear(&mut self, slot: u32, pcm: &[i16], gain: f32, azimuth: f32, offset: f32, spatial: bool) {
+        let Some(speaker) = self.speaker.ready() else { return };
+        if self.heard.get(&slot).is_some_and(|h| h.spatial != spatial) {
+            self.forget(slot);
+        }
+        if !self.heard.contains_key(&slot) {
+            // Heard as it arrived, a person is one stereo stream (left on the left, right on the right). Placed, they are two one-channel streams, their left and their right,
+            // each a voice at its own angle on either side of their place.
+            let sides: &[f32] = if spatial { &[-1.0, 1.0] } else { &[0.0] };
+            let mut parts = Vec::new();
+            for side in sides {
+                let options = engine::StreamOptions {
+                    channels: if spatial { 1 } else { 2 },
+                    sample_rate: SAMPLE_RATE,
+                    layout: if spatial { engine::ChannelLayout::Mono } else { engine::ChannelLayout::Stereo },
+                    buffer_seconds: 1.0,
+                    prefill_seconds: PREFILL,
+                    max_latency_seconds: MAX_LATENCY,
+                    adaptive_rate: true,
                 };
-                for (c, sample) in frame.iter_mut().enumerate() {
-                    *sample = mixed.get(c).copied().unwrap_or(0.0);
+                let stream = match speaker.engine.create_stream(&options) {
+                    Ok(stream) => stream,
+                    Err(e) => {
+                        tracing::warn!(error = %e, slot, "a stream for a person could not be made");
+                        break;
+                    }
+                };
+                let play = engine::PlayOptions { bus: None, volume: gain, pitch: 1.0, spatial, position: position(azimuth + side * offset), looping: false };
+                let Some(voice) = speaker.engine.play(&stream, &play) else {
+                    tracing::warn!(slot, "the sound engine has no room for another voice");
+                    break;
+                };
+                parts.push(Part { stream, voice, side: *side });
+            }
+            if parts.len() != sides.len() {
+                for part in &parts {
+                    speaker.engine.stop(part.voice, 0.0);
+                }
+                return;
+            }
+            self.heard.insert(slot, Heard { parts, spatial, volume: gain, azimuth, offset, meter: LevelLog::new(format!("engine.in[{slot}]")) });
+        }
+        let Some(heard) = self.heard.get_mut(&slot) else { return };
+        if (heard.volume - gain).abs() > 1e-4 {
+            for part in &heard.parts {
+                speaker.engine.set_volume(part.voice, gain);
+            }
+            heard.volume = gain;
+        }
+        if spatial && ((heard.azimuth - azimuth).abs() > 0.01 || (heard.offset - offset).abs() > 0.01) {
+            for part in &heard.parts {
+                speaker.engine.set_position(part.voice, position(azimuth + part.side * offset), Vec3::ZERO);
+            }
+            heard.azimuth = azimuth;
+            heard.offset = offset;
+        }
+        let stats = heard.parts.first().map(|p| p.stream.stats()).unwrap_or_default();
+        let note = format!("{}, volume {:.2}, buffered {:.0} ms, underruns {}, dropped {}, overflowed {}, rate adjustment {:+.4}%", if spatial { "placed (left and right, each from its own place)" } else { "stereo" }, gain, stats.buffered_seconds * 1000.0, stats.underruns, stats.dropped_frames, stats.overflowed_frames, stats.rate_adjustment * 100.0);
+        heard.meter.push_i16(2, pcm, &note);
+        if spatial {
+            let side = |k: usize| -> Vec<f32> { pcm.chunks(2).map(|f| f.get(k).or(f.first()).map_or(0.0, |s| f32::from(*s) / 32768.0)).collect() };
+            for part in &heard.parts {
+                part.stream.push(&side(usize::from(part.side > 0.0)));
+            }
+        } else if let Some(part) = heard.parts.first() {
+            part.stream.push_i16(pcm);
+        }
+    }
+
+    /// Advances the engine's world now and then (it hands the placed voices to the spatializer there).
+    fn tick(&mut self) {
+        let elapsed = self.ticked.elapsed();
+        if elapsed < WORLD_TICK {
+            return;
+        }
+        if let Some(speaker) = self.speaker.ready() {
+            speaker.engine.update(elapsed.as_secs_f32(), Vec3::ZERO, Quat::IDENTITY);
+            // The engine's own mix, as it leaves for the device (only while somebody is being heard on this output).
+            if !self.heard.is_empty() {
+                let (peak, rms) = speaker.engine.bus_levels(speaker.engine.master_bus());
+                self.mixed = (self.mixed.0, self.mixed.1.max(peak), self.mixed.2 + rms, self.mixed.3 + 1);
+                if self.mixed.0.elapsed() >= Duration::from_secs(1) {
+                    let info = speaker.engine.info();
+                    let average = self.mixed.2 / self.mixed.3.max(1) as f32;
+                    let to_db = |v: f32| if v <= 1e-5 { -100.0 } else { 20.0 * v.log10() };
+                    tracing::info!(target: crate::levels::TARGET, "engine.master[{}]: {} speakers, {:?} layout | mix peak {:.1} rms {:.1} | output latency {:.0} ms, {} people", self.name, info.output_channels, speaker.layout, to_db(self.mixed.1), to_db(average), info.output_latency_seconds * 1000.0, self.heard.len());
+                    self.mixed = (Instant::now(), 0.0, 0.0, 0);
                 }
             }
-            // A buffer is `frames / rate` seconds of sound; filling it must not take most of that.
-            let budget = Duration::from_secs_f64((out.len() / channels) as f64 / f64::from(rate));
-            if started.elapsed() > budget.mul_f64(0.8) {
-                p.overruns = p.overruns.saturating_add(1);
-            }
-        })
-    })?;
-    Ok(Voice { playback, _output: output })
+        }
+        self.ticked = Instant::now();
+    }
 }
 
 fn to_i16(v: f32) -> i16 {
     (v.clamp(-1.0, 1.0) * 32767.0) as i16
 }
 
-/// Opens the microphone, reducing however many channels it has to what `mode` says. Says in `out_channels` whether the frames are one or two.
-fn open_microphone(device: Option<&str>, mode: MicChannels, sink: Arc<Mutex<VecDeque<i16>>>, out_channels: Arc<AtomicU8>) -> std::result::Result<Input, String> {
-    let at_least = match mode {
-        MicChannels::Mix => 0,
-        MicChannels::Stereo => 2,
-        MicChannels::Only(k) => u16::from(k) + 1,
-    };
-    Input::open_live(device, at_least, move |format| {
-        let channels = usize::from(format.channels.max(1));
-        let two = mode == MicChannels::Stereo && channels >= 2;
-        out_channels.store(if two { 2 } else { 1 }, Ordering::Relaxed);
-        let mut resampler = (format.rate != SAMPLE_RATE).then(|| LinearFrames::<2>::new(format.rate, SAMPLE_RATE));
-        let mut frames: Vec<[f32; 2]> = Vec::new();
-        Box::new(move |data: &[f32]| {
-            frames.clear();
-            frames.extend(data.chunks(channels).map(|f| match mode {
-                MicChannels::Mix => {
-                    let mixed = f.iter().sum::<f32>() / channels as f32;
-                    [mixed, mixed]
-                }
-                MicChannels::Stereo => {
-                    let left = f.first().copied().unwrap_or(0.0);
-                    [left, f.get(1).copied().unwrap_or(left)]
-                }
-                MicChannels::Only(k) => {
-                    let only = f.get(usize::from(k)).copied().unwrap_or(0.0);
-                    [only, only]
-                }
-            }));
-            let mut q = sink.lock_or_recover();
-            let mut push = |frame: [f32; 2]| {
-                q.push_back(to_i16(frame[0]));
-                if two {
-                    q.push_back(to_i16(frame[1]));
-                }
-            };
-            match resampler.as_mut() {
-                Some(r) => {
-                    let mut it = frames.iter().copied();
-                    while let Some(frame) = r.next(&mut it) {
-                        push(frame);
-                    }
-                }
-                None => frames.iter().for_each(|frame| push(*frame)),
-            }
-            // Never let an unread microphone buffer grow without bound.
-            let keep = SAMPLE_RATE as usize * if two { 2 } else { 1 };
-            while q.len() > keep {
-                q.pop_front();
-            }
-        })
-    })
+/// A microphone (or another input) the engine is capturing, and how it is reduced to what is sent.
+struct Input {
+    capture: Opening<Mutex<engine::Capture>>,
+    mode: MicChannels,
+    /// How many channels the frames have (1 or 2), once it is open and has been read.
+    out_channels: u8,
+    /// The level of each channel of the device, as the noise gate reads them.
+    levels: Vec<f32>,
+    scratch: Vec<f32>,
+    logged: bool,
+    /// What the device gives (each of its channels), and what is made of it for sending.
+    raw_meter: LevelLog,
+    reduced_meter: LevelLog,
 }
 
-pub struct CpalAudio {
-    capture: Arc<Mutex<VecDeque<i16>>>,
-    mic_channels: Arc<AtomicU8>,
+impl Input {
+    /// Starts opening `device`, reducing however many channels it has to what `mode` says.
+    fn open(name: &str, device: Option<&str>, mode: MicChannels) -> Self {
+        // Mixed (and Automatic) and Stereo ask for two channels: a device that has one gives that one. Only(k) asks for as many as it needs to reach channel k. (The sound
+        // system does not say how many inputs a device really has: PulseAudio and PipeWire answer 31 for every device, so asking for all of them would open a 31-channel
+        // stream of mostly nothing.)
+        let wanted: u32 = match mode {
+            MicChannels::Auto | MicChannels::Mix | MicChannels::Stereo => 2,
+            MicChannels::Only(k) => u32::from(k) + 1,
+        };
+        let device = device.map(str::to_owned);
+        let capture = Opening::start(name, move || {
+            let mut last = String::new();
+            for channels in [wanted, 1, 0] {
+                match engine::Capture::start(device.as_deref(), SAMPLE_RATE, channels) {
+                    Ok(capture) => return Ok(Mutex::new(capture)),
+                    Err(e) => last = e.to_string(),
+                }
+            }
+            Err(last)
+        });
+        Self { capture, mode, out_channels: 1, levels: Vec::new(), scratch: Vec::new(), logged: false, raw_meter: LevelLog::new(format!("{name}.capture")), reduced_meter: LevelLog::new(format!("{name}.reduced")) }
+    }
+
+    fn is_open(&self) -> bool {
+        self.capture.ready().is_some()
+    }
+
+    /// Moves what the device has captured into `sink` (16-bit, one or two channels as the mode says) and measures each channel of it.
+    fn pump(&mut self, sink: &mut VecDeque<i16>) {
+        let Some(capture) = self.capture.ready() else { return };
+        let mut capture = capture.lock_or_recover();
+        let channels = (capture.channels() as usize).max(1);
+        if !self.logged {
+            self.logged = true;
+            tracing::info!(device = %capture.device_name(), channels, rate = capture.sample_rate(), mode = ?self.mode, "microphone opened");
+        }
+        let two = self.mode == MicChannels::Stereo && channels >= 2;
+        self.out_channels = if two { 2 } else { 1 };
+        self.scratch.resize(channels * (SAMPLE_RATE as usize / 10), 0.0);
+        // A tenth of a second at a time, as much as is waiting.
+        for _ in 0..8 {
+            let frames = capture.read(&mut self.scratch);
+            if frames == 0 {
+                break;
+            }
+            let data = self.scratch.get(..frames * channels).unwrap_or(&[]);
+            self.raw_meter.push_f32(channels, data, &format!("mode {:?}", self.mode));
+            let before = sink.len();
+            self.levels.clear();
+            self.levels.extend((0..channels).map(|c| (data.iter().skip(c).step_by(channels).map(|s| s * s).sum::<f32>() / frames as f32).sqrt()));
+            for f in data.chunks(channels) {
+                match self.mode {
+                    MicChannels::Auto | MicChannels::Mix => sink.push_back(to_i16(f.iter().sum::<f32>() / channels as f32)),
+                    MicChannels::Stereo => {
+                        let left = f.first().copied().unwrap_or(0.0);
+                        sink.push_back(to_i16(left));
+                        if two {
+                            sink.push_back(to_i16(f.get(1).copied().unwrap_or(left)));
+                        }
+                    }
+                    MicChannels::Only(k) => sink.push_back(to_i16(f.get(usize::from(k)).copied().unwrap_or(0.0))),
+                }
+            }
+            let made: Vec<i16> = sink.iter().skip(before).copied().collect();
+            self.reduced_meter.push_i16(usize::from(self.out_channels), &made, "sent as");
+        }
+        // Never let an unread microphone buffer grow without bound.
+        let keep = SAMPLE_RATE as usize * MIC_KEEP_SECONDS * usize::from(self.out_channels);
+        while sink.len() > keep {
+            sink.pop_front();
+        }
+    }
+
+    fn level(&self, only: Option<usize>) -> Option<f32> {
+        match only {
+            Some(k) => self.levels.get(k).copied(),
+            None => self.levels.iter().copied().reduce(f32::max),
+        }
+    }
+}
+
+pub struct EngineAudio {
+    isolated_meter: LevelLog,
+    capture: VecDeque<i16>,
+    /// The soundboard input's samples (mono), mixed into the microphone's frames.
+    soundboard: VecDeque<i16>,
+    soundboard_input: Option<Input>,
+    /// Voice isolation of the main microphone, while it is on (the filters work off this thread, see `isolation`), and the level of the sound it gave back last.
+    isolator: Option<cryptiom_isolation::Isolator>,
+    clean_level: f32,
     /// The open outputs, by the device asked for (`None`: the system's default).
-    voices: HashMap<Option<String>, Voice>,
+    voices: HashMap<Option<String>, Out>,
     /// When each device that would not open may be tried again.
     failed: HashMap<Option<String>, Instant>,
     routes: HashMap<u32, Route>,
@@ -325,13 +467,24 @@ pub struct CpalAudio {
     notice: Option<String>,
 }
 
-impl CpalAudio {
+#[derive(Clone, Default)]
+struct Route {
+    gain: Option<f32>,
+    device: Option<String>,
+    azimuth: Option<f32>,
+}
+
+impl EngineAudio {
     /// Opens the speakers (the voice output) and, if `want_microphone`, the microphone. A computer with no microphone still listens, and one with no
     /// speakers still talks; with neither there is nothing to do and this says so.
     pub fn open(want_microphone: bool, settings: &Audio) -> Result<Self> {
         let mut this = Self {
-            capture: Arc::new(Mutex::new(VecDeque::new())),
-            mic_channels: Arc::new(AtomicU8::new(1)),
+            isolated_meter: LevelLog::new("mic.isolated"),
+            capture: VecDeque::new(),
+            soundboard: VecDeque::new(),
+            soundboard_input: None,
+            isolator: None,
+            clean_level: 0.0,
             voices: HashMap::new(),
             failed: HashMap::new(),
             routes: HashMap::new(),
@@ -342,30 +495,62 @@ impl CpalAudio {
             notice: None,
         };
         let key = this.settings.voice.clone();
-        let speakers = this.ensure(&key);
-        let mut problems = Vec::new();
-        if !speakers {
-            problems.push("no speakers or headphones could be used, so you cannot hear the call".to_owned());
+        // The devices open on threads of their own (see `Opening`): a call starts at once, and one that is stuck is reported by `notice` once it has been given its time.
+        this.ensure(&key);
+        if want_microphone {
+            this.open_input();
         }
-        if want_microphone && let Err(e) = this.open_input() {
-            problems.push(format!("the microphone could not be used, so you cannot be heard ({e})"));
+        if want_microphone && this.settings.soundboard {
+            this.open_soundboard();
         }
-        if !speakers && (!want_microphone || this.input.is_none()) {
-            return Err(audio(format!("there is no sound device this call can use: {}", problems.join("; "))));
-        }
-        this.notice = (!problems.is_empty()).then(|| problems.join("; "));
         Ok(this)
     }
 
-    fn open_input(&mut self) -> std::result::Result<(), String> {
+    /// Starts opening the microphone (the one before it, if any, is let go first).
+    fn open_input(&mut self) {
         self.input = None;
-        self.capture.lock_or_recover().clear();
-        self.input = Some(open_microphone(self.settings.microphone.as_deref(), self.settings.microphone_channels, self.capture.clone(), self.mic_channels.clone())?);
-        Ok(())
+        self.capture.clear();
+        self.input = Some(Input::open("microphone", self.settings.microphone.as_deref(), self.settings.mic_mode()));
+    }
+
+    /// Starts, changes or stops voice isolation to match the settings: it filters the main microphone only, so it needs one.
+    fn sync_isolation(&mut self) {
+        let cfg = self.settings.isolation.clamped();
+        let channels = usize::from(self.capture_channels());
+        // Only once the microphone is open: how many channels it has is not known before.
+        let wanted = cfg.active() && self.want_microphone && self.input.as_ref().is_some_and(Input::is_open);
+        let same = self.isolator.as_ref().is_some_and(|iso| wanted && iso.channels() == channels);
+        if same {
+            if let Some(iso) = self.isolator.as_ref() {
+                iso.configure(cfg);
+            }
+        } else if wanted {
+            self.isolator = Some(cryptiom_isolation::Isolator::start(channels, cfg));
+        } else {
+            self.isolator = None;
+        }
+        if !same {
+            self.clean_level = 0.0;
+        }
+    }
+
+    /// Opens the second input, which is read as one channel and mixed into what is sent.
+    fn open_soundboard(&mut self) {
+        self.soundboard_input = None;
+        self.soundboard.clear();
+        if self.settings.soundboard {
+            self.soundboard_input = Some(Input::open("soundboard input", self.settings.soundboard_device.as_deref(), MicChannels::Mix));
+        }
     }
 
     /// Whether the output for `key` is open (opening it if it is not, unless it failed a moment ago).
     fn ensure(&mut self, key: &Option<String>) -> bool {
+        // An output that failed to open is let go, to be tried again after a while.
+        if let Some(why) = self.voices.get(key).and_then(|o| o.speaker.failure()) {
+            tracing::warn!(device = ?key, error = %why, "an output for the call could not be opened");
+            self.voices.remove(key);
+            self.failed.insert(key.clone(), Instant::now());
+        }
         if self.voices.contains_key(key) {
             return true;
         }
@@ -374,18 +559,9 @@ impl CpalAudio {
         }
         // The speaker layout chosen is for the voice output; another device a person is sent to is used as it reports itself.
         let requested = if *key == self.settings.voice { self.settings.voice_speakers } else { Speakers::Auto };
-        match open_voice(key.as_deref(), requested, self.settings.spatial_voice) {
-            Ok(v) => {
-                self.failed.remove(key);
-                self.voices.insert(key.clone(), v);
-                true
-            }
-            Err(e) => {
-                tracing::warn!(device = ?key, error = %e, "an output for the call could not be opened");
-                self.failed.insert(key.clone(), Instant::now());
-                false
-            }
-        }
+        self.failed.remove(key);
+        self.voices.insert(key.clone(), Out::new(open_speaker(key.as_deref(), requested), key.as_deref().unwrap_or("default output")));
+        true
     }
 
     /// Where `slot` is: chosen, else their place among everyone in the call.
@@ -394,15 +570,64 @@ impl CpalAudio {
     }
 }
 
-impl AudioBackend for CpalAudio {
+impl AudioBackend for EngineAudio {
     fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>> {
-        let n = samples * usize::from(self.capture_channels());
-        let mut q = self.capture.lock_or_recover();
-        (q.len() >= n).then(|| q.drain(..n).collect())
+        for out in self.voices.values_mut() {
+            out.tick();
+        }
+        if let Some(input) = self.input.as_mut() {
+            input.pump(&mut self.capture);
+        }
+        if let Some(board) = self.soundboard_input.as_mut() {
+            board.pump(&mut self.soundboard);
+        }
+        // The microphone opens in the background, so how many channels it has is known only once it is open (and again when it is opened for another choice): the filters
+        // are made then, for that many.
+        if self.want_microphone && self.settings.isolation.clamped().active() && self.input.as_ref().is_some_and(Input::is_open) && self.isolator.as_ref().is_none_or(|iso| iso.channels() != usize::from(self.capture_channels())) {
+            self.sync_isolation();
+        }
+        let channels = usize::from(self.capture_channels());
+        let n = samples * channels;
+        let mut frame: Vec<i16> = if let Some(iso) = self.isolator.as_ref() {
+            // Everything the microphone has made goes to the filters (which work off this thread), and what they have finished comes back.
+            let whole = self.capture.len() - self.capture.len() % channels.max(1);
+            if whole > 0 {
+                let raw: Vec<i16> = self.capture.drain(..whole).collect();
+                iso.feed(&raw);
+            }
+            let clean = iso.take(n)?;
+            // What the noise gate hears is what is sent, so it hears the isolated voice.
+            let per = clean.len() / channels.max(1);
+            self.clean_level = (0..channels).map(|c| (clean.iter().skip(c).step_by(channels).map(|s| (f32::from(*s) / 32768.0).powi(2)).sum::<f32>() / per.max(1) as f32).sqrt()).fold(0.0, f32::max);
+            self.isolated_meter.push_i16(channels, &clean, "after the voice filters");
+            clean
+        } else if self.capture.len() >= n {
+            self.capture.drain(..n).collect()
+        } else if self.input.is_none() && self.soundboard_input.is_some() && self.soundboard.len() >= samples {
+            // No microphone, only the soundboard: its sound is the frame, as one channel.
+            vec![0; n]
+        } else {
+            return None;
+        };
+        if self.soundboard_input.is_some() {
+            for (i, chunk) in frame.chunks_mut(channels.max(1)).enumerate() {
+                let extra = self.soundboard.pop_front().unwrap_or(0);
+                if i < samples {
+                    for sample in chunk {
+                        *sample = sample.saturating_add(extra);
+                    }
+                }
+            }
+            // What the soundboard made faster than the call reads it is dropped, so it never runs behind.
+            while self.soundboard.len() > samples * 2 {
+                self.soundboard.pop_front();
+            }
+        }
+        Some(frame)
     }
 
     fn capture_channels(&self) -> u8 {
-        self.mic_channels.load(Ordering::Relaxed).clamp(1, 2)
+        self.input.as_ref().map_or(1, |i| i.out_channels).clamp(1, 2)
     }
 
     fn play(&mut self, slot: u32, pcm: &[i16]) {
@@ -413,20 +638,18 @@ impl AudioBackend for CpalAudio {
         if !self.ensure(&key) {
             return;
         }
-        let azimuth = self.azimuth_of(slot);
-        if let Some(voice) = self.voices.get(&key) {
-            let mut p = voice.playback.lock_or_recover();
-            p.gains.insert(slot, route.gain.unwrap_or(1.0));
-            p.place(slot, azimuth);
-            p.push(slot, pcm);
+        let (azimuth, gain, spatial) = (self.azimuth_of(slot), route.gain.unwrap_or(1.0), self.settings.spatial_voice);
+        let offset = stereo_offset(self.people.len());
+        if let Some(out) = self.voices.get_mut(&key) {
+            // Placing a voice around one speaker means nothing.
+            let placed = spatial && out.speaker.ready().is_some_and(|s| s.layout != Speakers::Mono);
+            out.hear(slot, pcm, gain, azimuth, offset, placed);
         }
     }
 
     fn flush_playback(&mut self) {
-        for voice in self.voices.values() {
-            let mut p = voice.playback.lock_or_recover();
-            p.queues.clear();
-            p.primed.clear();
+        for out in self.voices.values_mut() {
+            out.forget_all();
         }
     }
 
@@ -435,13 +658,14 @@ impl AudioBackend for CpalAudio {
         let moved = self.routes.get(&slot).is_some_and(|r| r.device != device);
         self.routes.insert(slot, Route { gain: Some(gain), device, azimuth });
         // The volume applies at once, on whichever output has them; a person sent somewhere else stops on the old one.
-        for voice in self.voices.values() {
-            let mut p = voice.playback.lock_or_recover();
+        for out in self.voices.values_mut() {
             if moved {
-                p.forget(slot);
-            }
-            if p.gains.contains_key(&slot) {
-                p.gains.insert(slot, gain);
+                out.forget(slot);
+            } else if let (Some(heard), Some(speaker)) = (out.heard.get_mut(&slot), out.speaker.ready()) {
+                for part in &heard.parts {
+                    speaker.engine.set_volume(part.voice, gain);
+                }
+                heard.volume = gain;
             }
         }
     }
@@ -462,22 +686,51 @@ impl AudioBackend for CpalAudio {
             self.failed.remove(&audio.voice);
         }
         if old.spatial_voice != audio.spatial_voice {
-            for voice in self.voices.values() {
-                voice.playback.lock_or_recover().spatial = audio.spatial_voice;
+            for out in self.voices.values_mut() {
+                out.forget_all();
             }
         }
-        if (old.microphone != audio.microphone || old.microphone_channels != audio.microphone_channels) && self.want_microphone {
-            self.notice = self.open_input().err().map(|e| format!("the microphone could not be used, so you cannot be heard ({e})"));
+        if (old.soundboard != audio.soundboard || old.soundboard_device != audio.soundboard_device) && self.want_microphone {
+            self.open_soundboard();
         }
+        if (old.microphone != audio.microphone || old.mic_mode() != audio.mic_mode()) && self.want_microphone {
+            self.notice = None;
+            self.open_input();
+        }
+        // Isolation follows the settings, and the microphone it is filtering (a changed microphone or channel count makes it again).
+        if old.microphone != audio.microphone || old.mic_mode() != audio.mic_mode() {
+            self.isolator = None;
+        }
+        self.sync_isolation();
     }
 
     fn behind(&mut self) -> bool {
-        let overruns: u32 = self.voices.values().map(|v| std::mem::take(&mut v.playback.lock_or_recover().overruns)).sum();
-        overruns >= 3
+        // The engine's own mixer runs on the device's clock and does not report being late; only the filters can fall behind.
+        self.isolator.as_ref().is_some_and(cryptiom_isolation::Isolator::behind)
     }
 
     fn notice(&self) -> Option<String> {
-        self.notice.clone()
+        // A device that failed or is not starting is said so, as it happens (devices open in the background).
+        let mic = self.input.as_ref().and_then(|i| i.capture.problem("the microphone")).map(|p| format!("{p}, so you cannot be heard"));
+        let output = self.voices.get(&self.settings.voice);
+        let speakers = output.and_then(|o| o.speaker.problem("the speakers")).map(|p| format!("{p}, so you cannot hear the call"));
+        let silent = output.and_then(|o| o.speaker.ready()).filter(|s| s.silent).map(|_| "no sound output could be opened, so you cannot hear the call".to_owned());
+        let board = self.soundboard_input.as_ref().and_then(|i| i.capture.problem("the soundboard input"));
+        self.notice.clone().or(mic).or(speakers).or(silent).or(board).or_else(|| self.isolator.as_ref().and_then(cryptiom_isolation::Isolator::note))
+    }
+
+    fn gate_level(&self) -> Option<f32> {
+        let only = match self.settings.microphone_channels {
+            MicChannels::Only(k) => Some(usize::from(k)),
+            _ => None,
+        };
+        // With voice isolation on, the gate hears the isolated voice (what is sent); otherwise each channel of the microphone as it is.
+        let mic = if self.isolator.is_some() { Some(self.clean_level) } else { self.input.as_ref().and_then(|i| i.level(only)) };
+        let board = self.soundboard_input.as_ref().and_then(|i| i.level(None));
+        match (mic, board) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
     }
 }
 
@@ -491,12 +744,21 @@ pub struct SyntheticAudio {
     /// When the next 20 ms frame becomes available, like a real microphone.
     next_at: std::time::Instant,
     pub played: PlayedFrames,
+    /// One for a mono microphone; two for a stereo one, which has the tone on the left and nothing on the right.
+    channels: u8,
 }
 
 impl SyntheticAudio {
     pub fn new(tone_hz: Option<f32>) -> (Self, PlayedFrames) {
         let played = Arc::new(Mutex::new(Vec::new()));
-        (Self { tone_hz, phase: 0, next_at: std::time::Instant::now(), played: played.clone() }, played)
+        (Self { tone_hz, phase: 0, next_at: std::time::Instant::now(), played: played.clone(), channels: 1 }, played)
+    }
+
+    /// A stereo microphone: the tone on the left, silence on the right.
+    pub fn stereo(tone_hz: f32) -> (Self, PlayedFrames) {
+        let (mut this, played) = Self::new(Some(tone_hz));
+        this.channels = 2;
+        (this, played)
     }
 }
 
@@ -507,9 +769,14 @@ impl AudioBackend for SyntheticAudio {
             return None;
         }
         self.next_at += std::time::Duration::from_micros(samples as u64 * 1_000_000 / u64::from(SAMPLE_RATE));
-        let frame = (0..samples).map(|i| (((self.phase + i) as f32 * hz * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 12000.0) as i16).collect();
+        let tone = |i: usize| (((self.phase + i) as f32 * hz * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 12000.0) as i16;
+        let frame = if self.channels >= 2 { (0..samples).flat_map(|i| [tone(i), 0]).collect() } else { (0..samples).map(tone).collect() };
         self.phase += samples;
         Some(frame)
+    }
+
+    fn capture_channels(&self) -> u8 {
+        self.channels
     }
 
     fn play(&mut self, slot: u32, pcm: &[i16]) {
@@ -523,95 +790,107 @@ impl AudioBackend for SyntheticAudio {
 mod tests {
     use super::*;
 
-    fn stereo(level: i16, frames: usize) -> Vec<i16> {
-        vec![level; frames * 2]
+    #[test]
+    fn speakers_map_to_the_engine_layouts() {
+        assert_eq!(output_layout(Speakers::Surround71), engine::OutputLayout::Surround7_1);
+        assert_eq!(output_layout(Speakers::Headphones), engine::OutputLayout::Stereo);
+        assert_eq!(output_layout(Speakers::Mono), engine::OutputLayout::Mono);
     }
 
     #[test]
-    fn playback_waits_to_fill_then_mixes_and_clips() {
-        let mut p = Playback::new(Speakers::Stereo, 2, false);
-        p.push(1, &stereo(1000, FRAME_SAMPLES));
-        assert_eq!(p.next_frame()[0], 0.0, "not enough buffered yet: silence, not a stutter");
-        p.push(1, &stereo(1000, FRAME_SAMPLES * 2));
-        p.push(2, &stereo(1000, FRAME_SAMPLES * 3));
-        let v = p.next_frame()[0];
-        assert!((v - 2000.0 / 32768.0).abs() < 1e-6, "two speakers are summed: {v}");
-        let mut loud = Playback::new(Speakers::Stereo, 2, false);
-        loud.push(1, &stereo(30000, PRIME_SAMPLES));
-        loud.push(2, &stereo(30000, PRIME_SAMPLES));
-        assert!(loud.next_frame()[0] <= 1.0, "clipped, not wrapped");
-        // A queue that runs dry stops until it refills.
-        let mut dry = Playback::new(Speakers::Stereo, 2, false);
-        dry.push(1, &stereo(500, PRIME_SAMPLES / 2));
-        for _ in 0..PRIME_SAMPLES / 2 + 5 {
-            dry.next_frame();
+    fn a_voice_to_the_right_is_placed_on_the_right() {
+        let p = position(90.0);
+        assert!(p.x > 0.99 && p.z.abs() < 1e-4, "{p:?}");
+        let ahead = position(0.0);
+        assert!(ahead.z < -0.99, "forward is -Z: {ahead:?}");
+    }
+
+    /// What each speaker of a headless engine with `layout` (`channels` of them) plays when a person (stereo, `left` and `right` as sent) is heard through `Out::hear`.
+    fn heard(layout: engine::OutputLayout, speakers: Speakers, channels: usize, left: i16, right: i16, azimuth: Option<f32>) -> Vec<f32> {
+        heard_apart(layout, speakers, channels, left, right, azimuth, 45.0)
+    }
+
+    /// [`heard`] with the two sides of a placed voice `offset` degrees either side of its place.
+    fn heard_apart(layout: engine::OutputLayout, speakers: Speakers, channels: usize, left: i16, right: i16, azimuth: Option<f32>, offset: f32) -> Vec<f32> {
+        let engine = engine::Audio::headless(layout, 48_000, 0).expect("a headless engine");
+        let mut out = Out::new(Opening::open_already(Speaker { engine, layout: speakers, silent: false }), "test");
+        let pcm: Vec<i16> = (0..4800).flat_map(|i| { let v = ((i as f32) * 0.05).sin(); [(f32::from(left) * v) as i16, (f32::from(right) * v) as i16] }).collect();
+        out.hear(1, &pcm, 1.0, azimuth.unwrap_or(0.0), offset, azimuth.is_some());
+        let speaker = out.speaker.ready().expect("open");
+        let mut mixed = vec![0.0f32; channels * 4800];
+        speaker.engine.pull(&mut mixed, 2400);
+        speaker.engine.pull(&mut mixed, 2400);
+        (0..channels).map(|c| (mixed.iter().take(channels * 2400).skip(c).step_by(channels).map(|v| v * v).sum::<f32>() / 2400.0).sqrt()).collect()
+    }
+
+    #[test]
+    fn a_stereo_voice_keeps_its_sides_on_every_kind_of_speakers() {
+        let (loud, silent) = (|v: f32| v > 0.1, |v: f32| v < 0.005);
+        for (layout, speakers, n) in [
+            (engine::OutputLayout::Stereo, Speakers::Stereo, 2),
+            (engine::OutputLayout::Quad, Speakers::Quad, 4),
+            (engine::OutputLayout::Surround5_1, Speakers::Surround51, 6),
+            (engine::OutputLayout::Surround7_1, Speakers::Surround71, 8),
+        ] {
+            let left = heard(layout, speakers, n, 20000, 0, None);
+            assert!(loud(left[0]) && left.iter().skip(1).all(|v| silent(*v)), "{speakers:?}: a voice on the left only is heard on the front left only: {left:?}");
+            let right = heard(layout, speakers, n, 0, 20000, None);
+            assert!(loud(right[1]) && silent(right[0]) && right.iter().skip(2).all(|v| silent(*v)), "{speakers:?}: and on the right only on the front right: {right:?}");
         }
-        dry.push(1, &stereo(500, FRAME_SAMPLES));
-        assert_eq!(dry.next_frame()[0], 0.0);
+        // Mono speakers: both sides, together.
+        let mono = heard(engine::OutputLayout::Mono, Speakers::Mono, 1, 20000, 0, None);
+        assert!(loud(mono[0]), "{mono:?}");
     }
 
     #[test]
-    fn the_queue_is_bounded() {
-        let mut p = Playback::new(Speakers::Stereo, 2, false);
-        for _ in 0..100 {
-            p.push(1, &stereo(1, FRAME_SAMPLES));
-        }
-        assert!(p.queues[&1].len() <= MAX_QUEUE);
+    fn a_placed_stereo_voice_keeps_its_left_and_right() {
+        // Straight ahead, on stereo speakers and on 7.1: a voice that is louder on the left than on the right is still louder on the left.
+        let stereo = heard(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 16000, 4000, Some(0.0));
+        assert!(stereo[0] > stereo[1] * 2.0, "left louder than right on stereo: {stereo:?}");
+        let flipped = heard(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 4000, 16000, Some(0.0));
+        assert!(flipped[1] > flipped[0] * 2.0, "and the other way round: {flipped:?}");
+        let surround = heard(engine::OutputLayout::Surround7_1, Speakers::Surround71, 8, 16000, 4000, Some(0.0));
+        assert!(surround[0] > surround[1], "left louder than right on 7.1: {surround:?}");
+        // The same on both sides (a mono microphone) is heard from the middle.
+        let mono = heard(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 12000, 12000, Some(0.0));
+        assert!((mono[0] - mono[1]).abs() < mono[0] * 0.1, "a mono voice is centred: {mono:?}");
     }
 
     #[test]
-    fn a_stereo_voice_keeps_its_sides_and_a_persons_volume_applies() {
-        let mut p = Playback::new(Speakers::Stereo, 2, false);
-        // Loud left, quiet right, at half volume.
-        let pcm: Vec<i16> = (0..PRIME_SAMPLES / 2).flat_map(|_| [8000i16, 2000]).collect();
-        p.gains.insert(1, 0.5);
-        p.push(1, &pcm);
-        let f = p.next_frame();
-        assert!((f[0] - 4000.0 / 32768.0).abs() < 1e-6 && (f[1] - 1000.0 / 32768.0).abs() < 1e-6, "{f:?}");
-        assert_eq!(f[2], 0.0);
+    fn a_placed_stereo_voice_plays_its_sides_from_either_side_of_its_slice() {
+        // Alone, a person has a 15 degree slice: their left is 3.75 degrees to the left of its middle and their right 3.75 to the right, so a voice that is only on the left is
+        // heard a little left of the middle and one that is only on the right a little right of it.
+        let left_only = heard_apart(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 16000, 0, Some(0.0), 3.75);
+        assert!(left_only[0] > left_only[1], "left only is the left of the two: {left_only:?}");
+        let left_only = heard(engine::OutputLayout::Surround7_1, Speakers::Surround71, 8, 16000, 0, Some(0.0));
+        assert!(left_only[0] > 0.05 && left_only[1] < 0.005, "left only: front left, not front right: {left_only:?}");
+        let right_only = heard(engine::OutputLayout::Surround7_1, Speakers::Surround71, 8, 0, 16000, Some(0.0));
+        assert!(right_only[1] > 0.05 && right_only[0] < 0.005, "right only: front right, not front left: {right_only:?}");
     }
 
     #[test]
-    fn a_placed_voice_comes_from_its_side_on_speakers_and_on_the_right_surround_channel() {
-        let mut p = Playback::new(Speakers::Stereo, 2, true);
-        p.push(1, &stereo(8000, PRIME_SAMPLES));
-        p.place(1, -25.0);
-        let f = p.next_frame();
-        assert!(f[0] > f[1] * 4.0, "to the left: {f:?}");
-        let mut s = Playback::new(Speakers::Surround71, 8, true);
-        s.push(1, &stereo(8000, PRIME_SAMPLES));
-        s.place(1, 90.0);
-        let f = s.next_frame();
-        assert!(f[7] > 0.2 && f[0] == 0.0 && f[3] == 0.0, "to the right is the right side speaker: {f:?}");
-        let mut h = Playback::new(Speakers::Headphones, 2, true);
-        h.push(1, &stereo(8000, PRIME_SAMPLES));
-        h.place(1, 90.0);
-        let mut loudest = (0.0f32, 0.0f32);
-        for _ in 0..200 {
-            let f = h.next_frame();
-            loudest = (loudest.0.max(f[0].abs()), loudest.1.max(f[1].abs()));
-        }
-        assert!(loudest.1 > loudest.0, "the right ear is louder: {loudest:?}");
-    }
-
-    #[test]
-    fn what_a_device_gives_decides_the_layout() {
-        assert_eq!(effective(Speakers::Surround51, 6), Speakers::Surround51);
-        assert_eq!(effective(Speakers::Surround51, 2), Speakers::Stereo, "asked for 5.1, the device has two");
-        assert_eq!(effective(Speakers::Auto, 8), Speakers::Surround71);
-        assert_eq!(effective(Speakers::Headphones, 2), Speakers::Headphones);
+    fn a_placed_voice_comes_from_its_side() {
+        let stereo = heard(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 12000, 12000, Some(80.0));
+        assert!(stereo[1] > stereo[0] * 4.0, "to the right on stereo: {stereo:?}");
+        let left = heard(engine::OutputLayout::Stereo, Speakers::Stereo, 2, 12000, 12000, Some(-80.0));
+        assert!(left[0] > left[1] * 4.0, "to the left on stereo: {left:?}");
+        let surround = heard_apart(engine::OutputLayout::Surround7_1, Speakers::Surround71, 8, 12000, 12000, Some(90.0), 0.0);
+        let loudest = surround.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(c, _)| c);
+        // (The engine's 7.1 has its side pair at 4 and 5; it maps each device's own order itself.)
+        assert_eq!(loudest, Some(5), "to the right on 7.1 is the right side speaker: {surround:?}");
     }
 }
 
 #[cfg(test)]
 mod device_tests {
     use super::*;
+    use crate::media::FRAME_SAMPLES;
 
     /// Needs real audio hardware: `cargo test -p cryptiom-client -- --ignored devices`.
     #[test]
     #[ignore = "needs a microphone and speakers"]
     fn devices_open_and_a_tone_plays() {
-        let mut a = CpalAudio::open(true, &Audio::default()).expect("audio devices open");
+        let mut a = EngineAudio::open(true, &Audio::default()).expect("audio devices open");
         let tone: Vec<i16> = (0..FRAME_SAMPLES).flat_map(|i| { let v = ((i as f32 * 440.0 * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 6000.0) as i16; [v, v] }).collect();
         for _ in 0..25 {
             a.play(1, &tone);

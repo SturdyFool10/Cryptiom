@@ -97,7 +97,7 @@ impl ClientView {
             Modal::Encryption => self.enc_manager.is_some(),
             Modal::PlainWarning => self.plain_pending.is_some(),
             Modal::Viewer => self.viewer.is_some(),
-            Modal::Video => self.video.as_ref().is_some_and(|v| !v.mini) || self.video_wait.is_some(),
+            Modal::Video => self.video.as_ref().is_some_and(|v| !v.mini),
         }
     }
 

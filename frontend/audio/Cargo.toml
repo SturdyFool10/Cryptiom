@@ -9,5 +9,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cpal = { workspace = true }
+sturdy = { workspace = true }
 tracing = { workspace = true }

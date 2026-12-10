@@ -512,12 +512,17 @@ fn categories_group_channels_and_pass_their_permissions_down() {
         assert!(!w.state.permissions_in(&m.acct, &id).contains(Permissions::VIEW_CHANNEL), "hidden by the category");
         assert_eq!(w.state.channel(&id).unwrap().parent, Some(cat.id));
     }
-    // A channel can re-allow what its category denied.
+    // Seeing is the category's to decide: a channel cannot re-allow it.
     let mut open = text.clone();
     open.overwrites = vec![Overwrite { target: OverwriteTarget::Everyone, allow: Permissions::VIEW_CHANNEL, deny: Permissions::empty() }];
     w.ok(&owner, EventBody::ChannelUpsert { channel: open });
-    assert!(w.state.permissions_in(&m.acct, &text.id).contains(Permissions::VIEW_CHANNEL));
-    assert!(!w.state.permissions_in(&m.acct, &forum.id).contains(Permissions::VIEW_CHANNEL), "siblings stay hidden");
+    assert!(!w.state.permissions_in(&m.acct, &text.id).contains(Permissions::VIEW_CHANNEL), "the category's deny holds");
+    // Everything else is the channel's own: a category's deny of another permission does not reach it, and its own allow does.
+    let mut quiet = voice.clone();
+    quiet.overwrites = vec![Overwrite { target: OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::SPEAK }];
+    w.ok(&owner, EventBody::ChannelUpsert { channel: quiet });
+    assert!(!w.state.permissions_in(&m.acct, &voice.id).contains(Permissions::SPEAK));
+    assert!(w.state.permissions_in(&m.acct, &forum.id).contains(Permissions::SPEAK), "a sibling's own overwrites are its own");
 
     // Deleting the category un-categorises its children instead of deleting them.
     w.ok(&owner, EventBody::ChannelDelete { channel_id: cat.id });

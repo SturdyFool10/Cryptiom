@@ -112,7 +112,18 @@ pub fn validate_submission(bytes: &[u8], ctx: &SubmissionCtx<'_>) -> Result<Acce
     // 5. Permissions at the server's current guild state.
     ctx.guild.channel(&header.channel_id).ok_or_else(|| err(ErrorCode::NotFound, "unknown channel"))?;
     let perms = ctx.guild.permissions_in(&header.sender, &header.channel_id);
-    let need = |p: Permissions| if perms.contains(p) { Ok(()) } else { Err(err(ErrorCode::Forbidden, "missing permission")) };
+    // What a refusal says depends on who is asking: someone banned or not in the guild is told so, and a member who lacks one permission is told which.
+    let need = |p: Permissions| {
+        if perms.contains(p) {
+            Ok(())
+        } else if ctx.guild.is_banned(&header.sender) {
+            Err(err(ErrorCode::Banned, "you are banned from this guild"))
+        } else if !ctx.guild.is_member(&header.sender) {
+            Err(err(ErrorCode::NotAMember, "you are not a member of this guild"))
+        } else {
+            Err(err(ErrorCode::MissingPermission, &format!("missing permission: {p:?}")))
+        }
+    };
     need(Permissions::VIEW_CHANNEL)?;
     match (header.mode, header.kind) {
         (SecurityMode::Encrypted, _) => need(Permissions::SEND_ENCRYPTED)?,

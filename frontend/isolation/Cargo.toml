@@ -1,0 +1,22 @@
+[package]
+name = "cryptiom-isolation"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Voice isolation of the microphone: RNNoise and DeepFilterNet, run on the engine's worker pool"
+
+[lints]
+workspace = true
+
+[features]
+# DeepFilterNet3's low-latency model (10 ms of delay instead of 30) in place of the standard one.
+low-latency = ["deep_filter/default-model-ll"]
+
+[dependencies]
+cryptiom-client-model = { workspace = true }
+cryptiom-core = { workspace = true }
+deep_filter = { workspace = true }
+nnnoiseless = { workspace = true }
+ndarray = { workspace = true }
+tracing = { workspace = true }

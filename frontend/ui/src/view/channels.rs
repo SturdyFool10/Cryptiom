@@ -105,7 +105,8 @@ impl ClientView {
                         // Why this person (or the call, or this computer) may not come through well, when there is a reason.
                         let is_me = self.find_member(&p.account).is_some_and(|m| m.is_me) || p.account == "me";
                         let reasons = self.call.as_ref().filter(|c| c.channel == l.id).map(|c| c.quality.reasons(&p.account, is_me)).unwrap_or_default();
-                        self.call_person(ui, t, &row_id, if l.parent.is_some() { 28 } else { 16 }, p, &reasons);
+                        let talking = self.call.as_ref().is_some_and(|c| c.channel == l.id && c.speaking.contains(&p.account));
+                        self.call_person(ui, t, &row_id, if l.parent.is_some() { 28 } else { 16 }, p, &reasons, talking);
                         if let Some(at) = self.right_click(ui, &row_id) {
                             let mut entries = self.person_entries(&p.account);
                             // Everyone else in the call has a volume and an output of their own here.

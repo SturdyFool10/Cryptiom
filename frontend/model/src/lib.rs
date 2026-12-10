@@ -9,6 +9,8 @@ pub mod clock;
 pub mod displayed_time;
 pub mod emoji;
 pub mod graphics;
+pub mod humantime;
+pub mod isolation;
 pub mod layout;
 pub mod links;
 pub mod members;

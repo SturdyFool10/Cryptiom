@@ -85,6 +85,10 @@ pub enum Command {
     SaveFile { guild: String, file_id: String, name: String },
     JoinCall { guild: String, channel: String },
     LeaveCall,
+    /// Replaces what a channel or category allows and denies each party.
+    SetChannelPermissions { guild: String, channel: String, overwrites: Vec<OverwriteSnap> },
+    /// Makes a channel's permissions the same as its category's.
+    SyncChannelPermissions { guild: String, channel: String },
     SetCallState { muted: bool, deafened: bool, live: bool, priority: bool },
     /// Where sound goes and how loud each person in a call is (see `audio`). Sent at start and whenever it changes; a call in progress follows it.
     SetAudio { audio: crate::audio::Audio },
@@ -128,6 +132,8 @@ pub enum Command {
     WebImage { url: String },
     /// Fetches a video file a page names, from this computer, to play it. Answered with `Event::WebVideo`.
     WebVideo { url: String },
+    /// Gets a song from a music site (a whole song, or its short preview), to play it in the music player. Answered with `Event::WebAudio`.
+    WebAudio { url: String },
     /// Plans an event (`id` is `None`) or changes one; times are Unix microseconds.
     SaveEvent { guild: String, id: Option<String>, title: String, description: String, starts_at: i64, ends_at: i64, place: String, channel: Option<String> },
     DeleteEvent { guild: String, id: String },
@@ -229,6 +235,9 @@ pub enum Event {
     WebImage { url: String, id: Option<String> },
     /// The answer to `Command::WebVideo`: the id the video is known by (a `FileReady` with that id came first), or `None` if it could not be had.
     WebVideo { url: String, id: Option<String> },
+    /// The answer to `Command::WebAudio`: the id the song is known by (`webm.` for a preview, whose bytes came first in a `FileReady`; `webs.` for a song read as it plays), the
+    /// other songs of its album or playlist as (address, title) when it is one (empty otherwise), or no id if it could not be had.
+    WebAudio { url: String, id: Option<String>, queue: Vec<(String, String)> },
     /// The invite needs an application: the server's name and what it asks.
     Apply { link: String, guild_name: String, description: String, traits: Vec<String>, questions: Vec<String> },
     /// Who is typing in the followed channel (names, not counting you). Sent when it changes.
@@ -702,6 +711,35 @@ pub struct LayoutSnap {
     pub bitrate_kbps: u32,
     /// For a voice channel: lossless voice (FLAC for Musicians) is allowed.
     pub lossless: bool,
+    /// What this channel (or category) allows and denies, per everyone, role and person: its own permissions.
+    pub overwrites: Vec<OverwriteSnap>,
+}
+
+/// Whom a channel's permission applies to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OverwriteWho {
+    Everyone,
+    /// A role, by hex id.
+    Role(String),
+    /// A person, by account (hex).
+    Member(String),
+}
+
+/// What one channel allows and denies one party (`perm::` bits). A bit in neither is left to what the server's roles say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverwriteSnap {
+    pub who: OverwriteWho,
+    pub allow: u64,
+    pub deny: u64,
+}
+
+/// Whether two sets of overwrites say the same thing, in whatever order they are kept.
+pub fn same_overwrites(a: &[OverwriteSnap], b: &[OverwriteSnap]) -> bool {
+    let key = |o: &&OverwriteSnap| format!("{:?}", o.who);
+    let (mut a, mut b): (Vec<&OverwriteSnap>, Vec<&OverwriteSnap>) = (a.iter().filter(|o| o.allow != 0 || o.deny != 0).collect(), b.iter().filter(|o| o.allow != 0 || o.deny != 0).collect());
+    a.sort_by_key(key);
+    b.sort_by_key(key);
+    a == b
 }
 
 impl GuildSnap {
@@ -768,6 +806,11 @@ pub struct CallQuality {
     pub send_channels: u8,
     /// What share of what this computer sends does not reach the voice server, in thousandths.
     pub my_up_loss: u16,
+    /// How different the two channels this computer sends are, in thousandths (0: the same on both sides, a mono sound; 1000: nothing in common); `None` for one channel.
+    pub send_width: Option<u16>,
+    /// How many of the people who have sounded in the last few seconds arrive in stereo (their two sides differ), and how many arrive the same on both sides.
+    pub heard_stereo: u8,
+    pub heard_mono: u8,
 }
 
 impl CallQuality {
@@ -1275,15 +1318,34 @@ impl Protection {
 /// add, how each way of the connection is doing, and how the sound is sealed.
 pub fn call_protection(epoch: u64, live: &CallQuality) -> String {
     let format = live.format;
-    let rate = if format.is_lossless() { "lossless, with no bitrate (about 0.3 to 1.5 megabits a second)".to_owned() } else { format!("{} kbit/s", live.bitrate_kbps) };
+    // The bitrate is that of each channel: a stereo microphone sends two at it.
+    let rate = if format.is_lossless() {
+        "lossless, with no bitrate (about 0.3 to 1.5 megabits a second for each channel)".to_owned()
+    } else if live.send_channels >= 2 {
+        format!("{} kbit/s a channel, {} in all", live.bitrate_kbps, live.bitrate_kbps * 2)
+    } else {
+        format!("{} kbit/s", live.bitrate_kbps)
+    };
     let channels = match live.send_channels {
         0 => "",
         1 => ", mono",
         _ => ", stereo",
     };
+    // Two channels that are the same are heard as mono however they are sent: say so, so the cause is known (the microphone gives one sound on both sides, or not).
+    let width = match (live.send_channels, live.send_width) {
+        (2, Some(w)) if w < 50 => " (the two channels are the same: the microphone gives one sound on both sides, so it is heard as mono)",
+        (2, Some(_)) => " (the two channels differ)",
+        _ => "",
+    };
+    let hearing = match (live.heard_stereo, live.heard_mono) {
+        (0, 0) => String::new(),
+        (s, 0) => format!(" Of the people you hear, {s} arrive in stereo."),
+        (0, m) => format!(" Of the people you hear, {m} arrive as the same sound on both sides (mono)."),
+        (s, m) => format!(" Of the people you hear, {s} arrive in stereo and {m} as the same sound on both sides (mono)."),
+    };
     let loss = |permille: u16| if permille == 0 { "none lost".to_owned() } else { format!("{}.{}% lost", permille / 10, permille % 10) };
     format!(
-        "End-to-end encrypted voice. You send {}: {rate}{channels}, {} ms packets, about {:.0} ms before the sound leaves this computer. Sending: {}. Receiving: {}. The voice server is {}, and this computer is {}. Sealed on each speaker's device with SFrame (ChaCha20-Poly1305) under keys from the channel's MLS group, epoch {epoch}. The relay forwards ciphertext and cannot hear anything.",
+        "End-to-end encrypted voice. You send {}: {rate}{channels}{width}, {} ms packets, about {:.0} ms before the sound leaves this computer. Sending: {}. Receiving: {}.{hearing} The voice server is {}, and this computer is {}. Sealed on each speaker's device with SFrame (ChaCha20-Poly1305) under keys from the channel's MLS group, epoch {epoch}. The relay forwards ciphertext and cannot hear anything.",
         format.label(),
         format.frame_samples() / 48,
         format.encoder_delay_ms(),

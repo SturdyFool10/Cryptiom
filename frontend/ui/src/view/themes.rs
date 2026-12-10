@@ -141,14 +141,13 @@ impl ClientView {
             self.theme_menu = false;
             return;
         }
-        let mut floating = Floating::new(FloatTarget::Element("theme.drop".into()));
-        floating.element_attach_point = AttachPoint::LeftTop;
-        floating.parent_attach_point = AttachPoint::LeftBottom;
-        floating.offset = Vec2::new(0.0, 4.0);
-        floating.z_index = UiLayer::Dropdown.z(10);
         let query = self.value("theme.search").trim().to_lowercase();
         let shown: Vec<usize> = (0..self.themes.len()).filter(|&i| query.is_empty() || self.themes[i].name.to_lowercase().contains(&query)).collect();
         let mut chosen: Option<usize> = None;
+        // The card is its padding, the search box and the list; the list shrinks (and scrolls) when the window has no room for all of it.
+        let list_wanted = LIST_HEIGHT.min(shown.len().max(1) as f32 * ROW);
+        let (floating, room) = super::layout::dropdown_float(ui, "theme.drop", list_wanted + 70.0, UiLayer::Dropdown.z(10));
+        let list_height = list_wanted.min((room - 70.0).max(ROW));
         {
             let _card = ui.element(&ElementDesc::new().id("theme.pop".into()).width(Sizing::Fixed(DROP_WIDTH)).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(8)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).border(Border::all(c(t.divider), 1)).floating(Some(floating)));
             if self.field(ui, t, "theme.search", "Search themes", false) && shown.len() == 1 {
@@ -156,7 +155,7 @@ impl ClientView {
                 chosen = Some(shown[0]);
             }
             {
-                let _list = ui.element(&ElementDesc::new().id("theme.list".into()).width(Sizing::Grow).height(Sizing::Fixed(LIST_HEIGHT.min(shown.len().max(1) as f32 * ROW))).direction(Direction::TopToBottom).clip(Clip::vertical()));
+                let _list = ui.element(&ElementDesc::new().id("theme.list".into()).width(Sizing::Grow).height(Sizing::Fixed(list_height)).direction(Direction::TopToBottom).clip(Clip::vertical()));
                 let offset = ui.scroll_metrics("theme.list").map_or(0.0, |m| -m.offset.y);
                 let first = ((offset / ROW).floor().max(0.0) as usize).saturating_sub(2).min(shown.len());
                 let last = (first + (LIST_HEIGHT / ROW).ceil() as usize + 5).min(shown.len());

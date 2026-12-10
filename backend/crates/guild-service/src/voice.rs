@@ -39,7 +39,7 @@ pub struct MediaGrant {
     pub session_until: UtcMicros,
 }
 
-pub use cryptiom_constants::backend::guild_service::voice::IDLE_TTL_MICROS;
+pub use cryptiom_constants::backend::guild_service::voice::{HEARTBEAT_SECS, IDLE_TTL_MICROS, SWEEP_SECS};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Participant {
@@ -298,6 +298,15 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         })
     }
 
+    /// The heartbeat of a device in a call, every [`HEARTBEAT_SECS`] seconds: it is still there. A device that stops sending it (the app was closed, the computer lost
+    /// power or its network) is dropped from the call by [`sweep_voice`](Self::sweep_voice) once [`IDLE_TTL_MICROS`] has passed. `NotFound` says the device is no longer in a
+    /// call (it was dropped, moved, or taken out), which the caller sees in the call's list as well.
+    pub fn voice_heartbeat(&self, session: &Session, guild: &GuildId) -> Result<(), ProtocolError> {
+        self.authenticate_public(session)?;
+        let now = self.directory_public().now();
+        self.voice().update(guild, &session.account, |p| p.last_seen = now).map(|_| ()).ok_or_else(|| perr(ErrorCode::NotFound, "not in a voice channel"))
+    }
+
     /// Self mute, deafen, live and priority speaking (which only takes effect with PRIORITY_SPEAKER). Also counts as a sign of life.
     pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool, priority: bool) -> Result<(), ProtocolError> {
         self.authenticate_public(session)?;
@@ -465,7 +474,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         }
     }
 
-    /// Drops participants with no sign of life for two minutes. Returns how many.
+    /// Drops participants with no sign of life for [`IDLE_TTL_MICROS`]. Returns how many.
     pub fn sweep_voice(&self) -> usize {
         let now = self.directory_public().now();
         let stale: Vec<_> = self.voice().all().into_iter().filter(|(_, _, p)| now.since(p.last_seen) > IDLE_TTL_MICROS).collect();

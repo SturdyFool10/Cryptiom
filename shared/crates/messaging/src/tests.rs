@@ -431,7 +431,7 @@ fn naming_people_is_open_but_naming_roles_everyone_or_online_needs_the_permissio
     assert_eq!(header.mentions.accounts, [someone]);
     // Broadcasting is refused without the permission to mention everyone, whichever way it is asked for.
     for broadcast in [Mentions { everyone: true, ..Mentions::default() }, Mentions { online: true, ..Mentions::default() }, Mentions { roles: vec![[1; 16]], ..Mentions::default() }] {
-        assert_eq!(code(p.run(&p.encrypted_naming(5, 1, broadcast))), ErrorCode::Forbidden);
+        assert_eq!(code(p.run(&p.encrypted_naming(5, 1, broadcast))), ErrorCode::MissingPermission);
     }
     // Too many names are refused whatever the permission (the owner holds every permission).
     let owner = Pipe::new(&f, &f.owner);
@@ -481,9 +481,9 @@ fn pipeline_session_clock_epoch_and_permission_checks() {
     // 5. Without SEND_ENCRYPTED nothing gets through; non-members have no permissions at all.
     let mut quiet = fixture(Permissions::VIEW_CHANNEL | Permissions::READ_HISTORY);
     let qm = as_member(&mut quiet);
-    assert_eq!(code(Pipe::new(&quiet, &qm).run(&Pipe::new(&quiet, &qm).encrypted(5, 0))), ErrorCode::Forbidden);
+    assert_eq!(code(Pipe::new(&quiet, &qm).run(&Pipe::new(&quiet, &qm).encrypted(5, 0))), ErrorCode::MissingPermission);
     let outsider = member(&mut MapKeys::default());
-    assert_eq!(code(Pipe::new(&f, &outsider).run(&Pipe::new(&f, &outsider).encrypted(5, 0))), ErrorCode::Forbidden);
+    assert_eq!(code(Pipe::new(&f, &outsider).run(&Pipe::new(&f, &outsider).encrypted(5, 0))), ErrorCode::NotAMember, "a stranger is told they are not a member, not that a permission is missing");
 }
 
 #[test]
@@ -492,13 +492,13 @@ fn pipeline_sign_only_needs_its_own_permission_and_a_valid_signature() {
     let m = as_member(&mut f);
     let p = Pipe::new(&f, &m);
     let bytes = sign_only(&f, &m, "announcement").encode();
-    assert_eq!(code(p.run(&bytes)), ErrorCode::Forbidden, "SEND_ENCRYPTED does not imply SEND_SIGN_ONLY");
+    assert_eq!(code(p.run(&bytes)), ErrorCode::MissingPermission, "SEND_ENCRYPTED does not imply SEND_SIGN_ONLY");
 
     let mut g = fixture((Permissions::DEFAULT_EVERYONE - Permissions::ATTACH_FILES) | Permissions::SEND_SIGN_ONLY);
     let gm = as_member(&mut g);
     let gp = Pipe::new(&g, &gm);
     let bytes = sign_only(&g, &gm, "announcement").encode();
-    assert_eq!(code(gp.run(&bytes)), ErrorCode::Forbidden, "digests need ATTACH_FILES");
+    assert_eq!(code(gp.run(&bytes)), ErrorCode::MissingPermission, "digests need ATTACH_FILES");
     let mut g2 = fixture(Permissions::DEFAULT_EVERYONE | Permissions::SEND_SIGN_ONLY | Permissions::ATTACH_FILES);
     let g2m = as_member(&mut g2);
     let g2p = Pipe::new(&g2, &g2m);
@@ -527,7 +527,7 @@ fn pipeline_delete_requires_authorship_or_manage_messages() {
     assert!(pa.run(&delete(&author)).is_ok(), "authors may delete their own messages");
     let mut pb = Pipe::new(&f, &bystander);
     pb.authors.insert(target, author.acct);
-    assert_eq!(code(pb.run(&delete(&bystander))), ErrorCode::Forbidden);
+    assert_eq!(code(pb.run(&delete(&bystander))), ErrorCode::MissingPermission);
     assert_eq!(code(Pipe::new(&f, &bystander).run(&delete(&bystander))), ErrorCode::NotFound, "unknown target");
 }
 

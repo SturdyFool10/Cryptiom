@@ -13,6 +13,7 @@ pub mod filecache;
 pub mod guild;
 pub mod identity;
 pub mod keyring;
+pub mod levels;
 pub mod media;
 pub mod pairing;
 pub mod passkeys;
@@ -30,6 +31,21 @@ pub use client::reports::{Disclosure, ReportItemView, ReportView};
 pub use client::{TeamView, EventView, MAX_SERVER_DESCRIPTION, MAX_SERVER_NAME, MAX_SERVER_TRAIT, MAX_SERVER_TRAITS, ServerProfile, ExpressionView, LayoutView, NewChannel, DeviceView, CallView, ChannelView, Client, GuildAdmin, RoleSpec, GuildView, InviteView, KeyedView, SafetyStatus, SafetyView, MemberView, ParticipantView, RoleView, SendMode, Update};
 pub use guild::{ChannelSession, MediaGrant, Participant, ChannelSnapshot, GuildServer, GuildSession, InviteSettings, Message, Presence, MessageKind, Outgoing, Sealing, RawReport, mls_device};
 pub use passkeys::{MadePasskey, PasskeyCreate, PasskeyProvider, PasskeySign, SignedPasskey};
+pub use cryptiom_isolation::set_runner as set_task_runner;
+
+static SHUTDOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The program is ending: a call stops at its next tick (leaving the relay, closing the microphone and the speakers), and the voice filters' jobs end. Called when the
+/// engine shuts down, so that nothing of a call can outlive the window.
+pub fn request_shutdown() {
+    SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+    cryptiom_isolation::shut_down();
+}
+
+/// Whether [`request_shutdown`] has been called.
+pub fn shutting_down() -> bool {
+    SHUTDOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub use peers::PeerKeys;
 pub use profile::{ChannelEntry, DmEntry, StoredFile, StoredReaction, GuildEntry, Profile, ProfileStore, StoredMessage, StoredReport};
 pub use identity::{Registration, DeviceIdentity, DmItem, IdentityServer, LoginOutcome, PasskeyStep, RegisterOptions, Tokens};

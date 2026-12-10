@@ -211,8 +211,8 @@ fn fail_closed_for_unknown_non_member_and_revoked_devices() {
     assert_eq!(code(g.w.svc.messages(&ghost.session, &g.id, &g.channel, 0, 10)), ErrorCode::Unauthenticated);
     // A verified account that is not a member cannot post or read.
     let stranger = g.w.account(true);
-    assert_eq!(code(g.w.svc.submit_message(&stranger.session, &g.id, &g.encrypted(&stranger, 1, 0, 1))), ErrorCode::Forbidden);
-    assert_eq!(code(g.w.svc.messages(&stranger.session, &g.id, &g.channel, 0, 10)), ErrorCode::Forbidden);
+    assert_eq!(code(g.w.svc.submit_message(&stranger.session, &g.id, &g.encrypted(&stranger, 1, 0, 1))), ErrorCode::NotAMember);
+    assert_eq!(code(g.w.svc.messages(&stranger.session, &g.id, &g.channel, 0, 10)), ErrorCode::NotAMember, "a stranger is told they are not a member");
     // A session cannot post as someone else.
     assert_eq!(code(g.w.svc.submit_message(&stranger.session, &g.id, &g.encrypted(&alice, 1, 0, 1))), ErrorCode::Forbidden);
 
@@ -254,7 +254,7 @@ fn bans_take_effect_immediately_and_epochs_close_on_removal() {
     // Refused either way. The epoch check (RFC step 4) runs before the permission check (step 5), and a
     // removal has just closed the current epoch, so the answer is STALE_EPOCH; reads are Forbidden.
     assert_eq!(code(g.w.svc.submit_message(&bob.session, &g.id, &g.encrypted(&bob, 2, 1, 3))), ErrorCode::StaleEpoch);
-    assert_eq!(code(g.w.svc.messages(&bob.session, &g.id, &g.channel, 0, 10)), ErrorCode::Forbidden);
+    assert_eq!(code(g.w.svc.messages(&bob.session, &g.id, &g.channel, 0, 10)), ErrorCode::Banned, "a banned account is told it is banned");
     assert!(!g.w.svc.viewers(&g.id, &g.channel).unwrap().contains(&bob.acct));
 }
 
@@ -306,7 +306,7 @@ fn sign_only_delete_tombstones_and_the_chain_still_verifies() {
     g.w.tick(61);
     g.w.svc.submit_message(&o.session, &g.id, &m2).unwrap();
     let (bad, _) = g.sign_only(&alice, 1, VisibleKind::Delete, Some(*mid2.as_bytes()));
-    assert_eq!(code(g.w.svc.submit_message(&alice.session, &g.id, &bad)), ErrorCode::Forbidden);
+    assert_eq!(code(g.w.svc.submit_message(&alice.session, &g.id, &bad)), ErrorCode::MissingPermission);
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn guild_events_need_the_authors_own_session_and_a_fresh_clock() {
     let o = g.owner_ref();
     let ev = GuildEvent::new(&o.dev, o.acct, g.w.svc.guild_head(&g.id).ok(), g.w.now(), EventBody::SettingsUpdate { meta: b"x".to_vec() }).encode();
     assert_eq!(code(g.w.svc.submit_guild_event(&alice.session, &g.id, &ev)), ErrorCode::Forbidden, "author is not the session");
-    assert_eq!(code(g.submit(&alice, EventBody::Ban { target: o.acct })), ErrorCode::Forbidden, "no permission");
+    assert_eq!(code(g.submit(&alice, EventBody::Ban { target: o.acct })), ErrorCode::MissingPermission, "no permission");
     // A stale event (built on an old head) gets STATE_CONFLICT.
     let stale = GuildEvent::new(&o.dev, o.acct, Some(Head::new(0, [9; 32])), g.w.now(), EventBody::SettingsUpdate { meta: vec![] }).encode();
     assert_eq!(code(g.w.svc.submit_guild_event(&o.session, &g.id, &stale)), ErrorCode::StateConflict);
@@ -541,7 +541,7 @@ fn channel_epoch_records_are_verified_ordered_first_wins_and_survive_a_restart()
     assert_eq!(code(g.w.svc.submit_channel_epoch(&alice.session, &g.id, &g.channel, &record(&g, &alice, 3, &[]))), ErrorCode::Forbidden, "no shards");
 
     // Identity checks: someone who cannot view the channel, a record naming another distributor, a forged signature.
-    assert_eq!(code(g.w.svc.submit_channel_epoch(&stranger.session, &g.id, &g.channel, &record(&g, &stranger, 3, &[(0, 1, 1)]))), ErrorCode::Forbidden);
+    assert_eq!(code(g.w.svc.submit_channel_epoch(&stranger.session, &g.id, &g.channel, &record(&g, &stranger, 3, &[(0, 1, 1)]))), ErrorCode::NotAMember);
     let by_owner = record(&g, &g.owner_ref(), 3, &[(0, 1, 1)]);
     assert_eq!(code(g.w.svc.submit_channel_epoch(&alice.session, &g.id, &g.channel, &by_owner)), ErrorCode::Forbidden, "alice cannot submit a record that names the owner");
     let mut forged = ChannelEpochRecord::decode(&record(&g, &alice, 3, &[(0, 1, 1)])).unwrap().encode();
@@ -669,6 +669,29 @@ fn user_limit_auto_move_and_removal_clear_presence() {
     // Silent participants time out.
     g.w.tick(121);
     assert_eq!(g.w.svc.sweep_voice(), 1);
+}
+
+#[test]
+fn a_device_that_stops_sending_heartbeats_leaves_the_call_and_one_that_keeps_sending_stays() {
+    let g = with_guild();
+    let (alice, bob) = (g.w.account(true), g.w.account(true));
+    g.join(&alice);
+    g.join(&bob);
+    let vc = call_channel(&g, ChannelKind::Voice, 0);
+    g.w.svc.voice_join(&alice.session, &g.id, &vc, &call_join(&g, &alice, vc)).unwrap();
+    g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
+    // Alice keeps sending a heartbeat every ten seconds; Bob's app was closed and sends none.
+    for _ in 0..3 {
+        g.w.tick(10);
+        g.w.svc.voice_heartbeat(&alice.session, &g.id).unwrap();
+        assert_eq!(g.w.svc.sweep_voice(), 0, "nobody has been silent for longer than three heartbeats yet");
+    }
+    g.w.tick(10);
+    g.w.svc.voice_heartbeat(&alice.session, &g.id).unwrap();
+    assert_eq!(g.w.svc.sweep_voice(), 1, "forty seconds without a heartbeat: Bob is dropped");
+    let left: Vec<_> = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().iter().map(|p| p.account).collect();
+    assert_eq!(left, vec![alice.acct], "and only Alice is in the list");
+    assert_eq!(code(g.w.svc.voice_heartbeat(&bob.session, &g.id)), ErrorCode::NotFound, "a device that was dropped is told it is not in a call");
 }
 
 #[test]
@@ -805,8 +828,12 @@ fn moderators_mute_deafen_and_move_and_the_relay_is_what_holds_them_to_it() {
     for p in [&alice, &bob, &carol] {
         g.w.svc.voice_join(&p.session, &g.id, &vc, &call_join(&g, p, vc)).unwrap();
     }
+    // Priority speaking is a tool that is asked for, not the default: carol may, and has not asked yet.
     let roster = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap();
-    assert!(roster.iter().find(|p| p.account == carol.acct).unwrap().priority, "the server marks who holds priority speaker");
+    assert!(!roster.iter().find(|p| p.account == carol.acct).unwrap().priority, "holding the permission is not asking for it");
+    g.w.svc.voice_update(&carol.session, &g.id, false, false, false, true).unwrap();
+    let roster = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap();
+    assert!(roster.iter().find(|p| p.account == carol.acct).unwrap().priority, "the server marks who holds priority speaker and asked for it");
     assert!(!roster.iter().find(|p| p.account == bob.acct).unwrap().priority);
 
     // Without the permission nothing happens; with it, only to people who rank lower; never the owner.

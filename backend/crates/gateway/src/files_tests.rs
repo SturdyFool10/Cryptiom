@@ -84,7 +84,7 @@ async fn reports_are_accepted_sealed_listed_to_moderators_and_deletable() {
     assert_eq!(r.status, 201, "{:?}", decode_error(&r.body));
     let id = decode(&r.body).get(0).and_then(Value::as_bytes).unwrap().to_vec();
     assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/reports"), Some(&tok), body(5)).await.status, 403, "unknown destination");
-    assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/reports"), Some(&tok), vec![0xff]).await.status, 403);
+    assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/reports"), Some(&tok), vec![0xff]).await.status, 400, "a request that cannot be read is a bad request, not a refusal");
 
     // The owner holds MODERATE_REPORTS: the bundle comes back byte-identical and still sealed.
     let r = f.http.call("GET", &format!("/v1/guilds/{g}/reports"), Some(&tok), vec![]).await;

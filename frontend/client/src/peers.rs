@@ -4,7 +4,7 @@
 //! realm that owns the account, checked against the realm's signed binding, and replayed on this device.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use cryptiom_account_keys::{AccountKeyLog, DeviceCert};
 use cryptiom_core::{AccountRef, DeviceId, IssuerId, UtcMicros};

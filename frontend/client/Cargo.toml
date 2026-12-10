@@ -8,7 +8,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# DeepFilterNet3's low-latency model (10 ms of delay instead of 30) in place of the standard one.
+low-latency-isolation = ["cryptiom-isolation/low-latency"]
+
 [dependencies]
+cryptiom-isolation = { workspace = true }
 cryptiom-constants = { workspace = true }
 flacenc = { workspace = true }
 claxon = { workspace = true }
@@ -32,7 +37,7 @@ cryptiom-pinned-tls = { workspace = true }
 cryptiom-server-trust = { workspace = true }
 cryptiom-sessions = { workspace = true }
 base64 = { workspace = true }
-cryptiom-audio = { workspace = true }
+sturdy = { workspace = true }
 opus = { workspace = true }
 symphonia = { workspace = true }
 cryptiom-voice = { workspace = true }

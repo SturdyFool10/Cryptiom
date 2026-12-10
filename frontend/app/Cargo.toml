@@ -20,6 +20,8 @@ cryptiom-detect = { workspace = true }
 cryptiom-pings = { workspace = true }
 cryptiom-shared = { workspace = true }
 cryptiom-ui = { workspace = true }
+cryptiom-notify = { workspace = true }
+cryptiom-video = { workspace = true }
 serde_json = { workspace = true }
 sturdy = { workspace = true }
 tracing = { workspace = true }

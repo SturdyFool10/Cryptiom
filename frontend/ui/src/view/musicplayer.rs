@@ -5,7 +5,7 @@
 //! that plays on while the app is used. When a song ends the next one in the list is fetched and played. Nothing plays until the Play button of a sound is
 //! pressed, and opening a video pauses the song.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cryptiom_client_model::audio::Bus;
 use cryptiom_video::{Player, SPEEDS, State};
@@ -26,6 +26,8 @@ use cryptiom_constants::frontend::ui::view::musicplayer::RESTART_AFTER;
 pub(super) struct Track {
     pub(super) id: String,
     pub(super) name: String,
+    /// The address of a song from a music site (it is fetched through the app when played); `None` for a sound sent in a message.
+    pub(super) url: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,10 @@ pub(super) struct MusicView {
     /// While the seek bar is dragged: where it would go.
     scrubbing: Option<f64>,
     choosing_output: bool,
+    /// The next song is picked at random from the list.
+    shuffle: bool,
+    /// When playing stops by itself (the sleep timer), and the minutes it was set to.
+    sleep: Option<(Instant, u32)>,
 }
 
 /// What a song is called when the file does not say: the file's name without its extension.
@@ -69,15 +75,48 @@ impl ClientView {
     pub(super) fn play_audio(&mut self, guild: &str, queue: Vec<Track>, index: usize) {
         let Some(track) = queue.get(index).cloned() else { return };
         self.music_wait = Some(MusicWait { guild: guild.to_owned(), queue, index });
-        self.cmd(Command::FetchFile { guild: guild.to_owned(), file_id: track.id });
+        match track.url {
+            // A song from a music site is fetched through the app; a sound of a message from the server.
+            Some(url) => self.cmd(Command::WebAudio { url }),
+            None => self.cmd(Command::FetchFile { guild: guild.to_owned(), file_id: track.id }),
+        }
+    }
+
+    /// Starts a song from a music site (its page address): the whole song as it arrives, or the short preview a site such as Spotify gives.
+    pub(super) fn play_web_audio(&mut self, url: &str, name: &str) {
+        let track = Track { id: String::new(), name: name.to_owned(), url: Some(url.to_owned()) };
+        self.play_audio("", vec![track], 0);
+    }
+
+    /// What the app found out about the song that was asked for. A preview's bytes came first (`FileReady`), so there is nothing to do for one; a song to be read as it
+    /// plays is started here. An album or playlist replaces the list with its songs.
+    pub(super) fn web_audio_ready(&mut self, id: Option<String>, queue: Vec<(String, String)>) {
+        let Some(id) = id else {
+            // The app has said why (a notification).
+            self.music_wait = None;
+            return;
+        };
+        if !id.starts_with("webs.") {
+            return;
+        }
+        let (Some(wait), Some(source)) = (self.music_wait.take(), cryptiom_video::stream::take(&id)) else { return };
+        let wait = if queue.is_empty() { wait } else { MusicWait { guild: wait.guild, queue: queue.into_iter().map(|(url, name)| Track { id: String::new(), name, url: Some(url) }).collect(), index: 0 } };
+        let player = Player::open_stream(source, self.audio.media.clone(), self.audio.media_speakers.channels());
+        self.show_music(player, wait);
     }
 
     /// The bytes of the song that was asked for have arrived.
     pub(super) fn open_music(&mut self, bytes: Vec<u8>) {
         let Some(wait) = self.music_wait.take() else { return };
-        let (mut expanded, mut repeat, mut volume, mut muted) = (true, Repeat::Off, 1.0, false);
+        let player = Player::open(bytes, self.audio.media.clone(), self.audio.media_speakers.channels());
+        self.show_music(player, wait);
+    }
+
+    /// Puts a song on screen, keeping what was set for the one before it (volume, repeat, shuffle, the sleep timer).
+    fn show_music(&mut self, player: Player, wait: MusicWait) {
+        let (mut expanded, mut repeat, mut volume, mut muted, mut shuffle, mut sleep) = (true, Repeat::Off, 1.0, false, false, None);
         if let Some(old) = self.music.take() {
-            (expanded, repeat, volume, muted) = (old.expanded, old.repeat, old.player.volume(), old.player.muted());
+            (expanded, repeat, volume, muted, shuffle, sleep) = (old.expanded, old.repeat, old.player.volume(), old.player.muted(), old.shuffle, old.sleep);
             if let Some(texture) = old.cover {
                 self.video_unload.push(texture.asset);
             }
@@ -86,11 +125,10 @@ impl ClientView {
         if let Some(v) = self.video.as_ref().filter(|v| v.mini) {
             v.player.pause();
         }
-        let player = Player::open(bytes, self.audio.media.clone(), self.audio.media_speakers.channels());
         player.set_volume(volume);
         player.set_muted(muted);
         player.set_looping(repeat == Repeat::One);
-        self.music = Some(MusicView { player, guild: wait.guild, queue: wait.queue, index: wait.index, cover: None, cover_checked: false, expanded, repeat, scrubbing: None, choosing_output: false });
+        self.music = Some(MusicView { player, guild: wait.guild, queue: wait.queue, index: wait.index, cover: None, cover_checked: false, expanded, repeat, scrubbing: None, choosing_output: false, shuffle, sleep });
     }
 
     /// Stops the song and gives its cover back.
@@ -157,15 +195,20 @@ impl ClientView {
             }
         }
         let info = m.player.info().unwrap_or_default();
-        let fallback = m.queue.get(m.index).map(|t| stem(&t.name)).unwrap_or_default();
+        let fallback = m.queue.get(m.index).map(|t| if t.url.is_some() { t.name.clone() } else { stem(&t.name) }).unwrap_or_default();
         let title = if info.tags.title.is_empty() { fallback } else { info.tags.title.clone() };
         let by = [info.tags.artist.clone(), info.tags.album.clone(), info.tags.year.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  -  ");
         let (position, duration) = (m.player.position(), m.player.duration());
+        // The sleep timer is up: the song stops.
+        if m.sleep.is_some_and(|(at, _)| Instant::now() >= at) {
+            m.player.pause();
+            m.sleep = None;
+        }
 
         // When a song ends: the next one, or the list again, or nothing.
         let mut go: Option<usize> = None;
         if state == State::Ended && m.repeat != Repeat::One && self.music_wait.is_none() {
-            go = if m.index + 1 < m.queue.len() { Some(m.index + 1) } else if m.repeat == Repeat::All && !m.queue.is_empty() { Some(0) } else { None };
+            go = self.next_in_list(&m);
         }
         let (mut close, mut collapse, mut expand) = (false, false, false);
         if self.escape && m.expanded {
@@ -196,13 +239,13 @@ impl ClientView {
                 self.music_volume(ui, t, &m);
                 self.music_output(ui, t, &mut m);
                 if m.queue.len() > 1 {
-                    ui.text("In this message", &text(t, 12, true));
+                    ui.text(if m.queue.iter().any(|t| t.url.is_some()) { "In this list" } else { "In this message" }, &text(t, 12, true));
                     for (i, track) in m.queue.clone().iter().enumerate() {
                         let id = format!("music.queue.{i}");
                         let (here, hot) = (i == m.index, ui.hovered(&id));
                         {
                             let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fixed(30.0)).padding(Padding::symmetric(10, 0)).background(c(if here { t.selected } else if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).clip(Clip::horizontal()).cursor(HAND));
-                            ui.text(&format!("{}. {}", i + 1, stem(&track.name)), &text(t, 14, false));
+                            ui.text(&format!("{}. {}", i + 1, if track.url.is_some() { track.name.clone() } else { stem(&track.name) }), &text(t, 14, false));
                         }
                         if ui.clicked(&id) && !here {
                             go = Some(i);
@@ -211,6 +254,20 @@ impl ClientView {
                 }
                 {
                     let _row = ui.element(&ElementDesc::new().id("music.footer".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Right, AlignY::Center)));
+                    // The sleep timer: off, then 15, 30 and 60 minutes; the song stops by itself when it is up.
+                    let sleep_label = match m.sleep {
+                        Some((at, _)) => format!("Sleep in {} min", at.saturating_duration_since(Instant::now()).as_secs().div_ceil(60)),
+                        None => "Sleep timer".to_owned(),
+                    };
+                    if button(ui, t, "music.sleep", &sleep_label, m.sleep.is_some()) {
+                        let next = match m.sleep.map(|(_, minutes)| minutes) {
+                            None => Some(15),
+                            Some(15) => Some(30),
+                            Some(30) => Some(60),
+                            Some(_) => None,
+                        };
+                        m.sleep = next.map(|minutes| (Instant::now() + Duration::from_secs(u64::from(minutes) * 60), minutes));
+                    }
                     if button(ui, t, "music.minimize", "Minimize", false) {
                         collapse = true;
                     }
@@ -248,8 +305,8 @@ impl ClientView {
                 }
                 m.player.toggle();
             }
-            if self.music_button(ui, t, "music.bar.next", Icon::PlayerSkipForward, 32.0, false) && m.index + 1 < m.queue.len() {
-                go = Some(m.index + 1);
+            if self.music_button(ui, t, "music.bar.next", Icon::PlayerSkipForward, 32.0, false) {
+                go = self.next_in_list(&m).or_else(|| (m.queue.len() > 1).then_some(0));
             }
             if self.music_button(ui, t, "music.bar.expand", Icon::ArrowsMaximize, 30.0, false) {
                 expand = true;
@@ -286,6 +343,23 @@ impl ClientView {
                 self.play_audio(&guild, queue, i);
             }
             None => self.music = Some(m),
+        }
+    }
+
+    /// The song after this one: a random other one when shuffling, else the next, else (repeating the list) the first.
+    fn next_in_list(&self, m: &MusicView) -> Option<usize> {
+        let count = m.queue.len();
+        if m.shuffle && count > 1 {
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+            // Never the same one again: a step of 1 to count-1 from here.
+            return Some((m.index + 1 + seed % (count - 1)) % count);
+        }
+        if m.index + 1 < count {
+            Some(m.index + 1)
+        } else if m.repeat == Repeat::All && count > 0 {
+            Some(0)
+        } else {
+            None
         }
     }
 
@@ -346,8 +420,11 @@ impl ClientView {
                 m.player.toggle();
             }
         }
-        if self.music_button(ui, t, "music.next", Icon::PlayerSkipForward, 44.0, false) && m.index + 1 < m.queue.len() {
-            *go = Some(m.index + 1);
+        if self.music_button(ui, t, "music.next", Icon::PlayerSkipForward, 44.0, false) {
+            *go = self.next_in_list(m).or_else(|| (m.queue.len() > 1).then_some(0));
+        }
+        if self.music_button(ui, t, "music.shuffle", Icon::ArrowsShuffle, 40.0, m.shuffle) {
+            m.shuffle = !m.shuffle;
         }
         let speed = m.player.speed();
         let label = if (speed - 1.0).abs() < 0.001 { "1x".to_owned() } else { format!("{speed}x") };

@@ -357,6 +357,25 @@ pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
         let bus = LocalBus::new(1024);
         let bus_for_ws = bus.clone();
         let svc = Arc::new(GuildService::new(store.clone(), Arc::new(bus), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&key_bytes) }));
+        // Anyone in a call who has stopped sending heartbeats (a closed or crashed app) is dropped from it, and everyone watching is told.
+        {
+            let (svc, mut stop) = (svc.clone(), stop_rx.clone());
+            tasks.spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = stop.changed() => return Ok(()),
+                        _ = tokio::time::sleep(Duration::from_secs(cryptiom_constants::backend::guild_service::voice::SWEEP_SECS)) => {
+                            let s = svc.clone();
+                            if let Ok(dropped) = tokio::task::spawn_blocking(move || s.sweep_voice()).await
+                                && dropped > 0
+                            {
+                                tracing::info!(dropped, "people with no heartbeat were taken out of their calls");
+                            }
+                        }
+                    }
+                }
+            });
+        }
         if g.recovery_minutes > 0 {
             svc.enter_recovery(std::time::Duration::from_secs(u64::from(g.recovery_minutes) * 60));
             println!("recovery        : accepting only events signed before now, and no new messages, for {} minutes (restored from a backup)", g.recovery_minutes);

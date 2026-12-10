@@ -22,6 +22,15 @@ use cryptiom_constants::frontend::ui::view::emoji::GRID_H;
 use cryptiom_constants::frontend::ui::view::emoji::RECENT_MAX;
 use cryptiom_constants::frontend::ui::view::emoji::RECENT_TAB;
 
+/// How an emoji is written in a message: `:thumbsup:` for a stock one (the first of its names), the name as it is for a custom one (`:party:`).
+/// `None` when the emoji has no name.
+pub(super) fn code_of(emoji: &str) -> Option<String> {
+    if emoji.len() > 2 && emoji.starts_with(':') && emoji.ends_with(':') {
+        return Some(emoji.to_owned());
+    }
+    emoji::names_of(emoji).first().map(|n| format!(":{n}:"))
+}
+
 fn swatch(v: u32) -> Rgba {
     [((v >> 16) & 0xFF) as f32 / 255.0, ((v >> 8) & 0xFF) as f32 / 255.0, (v & 0xFF) as f32 / 255.0, 1.0]
 }
@@ -128,6 +137,11 @@ impl ClientView {
                     }
                     if hot {
                         hovered_label = Some(label.clone());
+                        // The way to type it, whatever the skin tone showing.
+                        let base = items.get(r * COLUMNS + k).and_then(|(g, _)| code_of(g).or_else(|| emoji::search(&query, 1).first().map(|e| format!(":{}:", e.name))));
+                        if let Some(code) = base {
+                            layout::tooltip_at(ui, t, &id, &code, "", false);
+                        }
                     }
                     if ui.clicked(&id) {
                         chosen = Some(glyph.clone());

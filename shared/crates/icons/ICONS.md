@@ -74,6 +74,7 @@ for, but Cryptiom has no store, payments or premium tier, so **no screen may use
 | `player-skip-forward` | Next song in the music player | Tabler |
 | `music` | A song with no cover picture; the music player | Tabler |
 | `repeat-once` | Play this song again when it ends | Tabler |
+| `arrows-shuffle` | Play the songs of a list in a random order, in the music player | Tabler |
 | `chevron-left` | Back, in a menu of the video player | Tabler |
 | `badge-cc` | Captions of a video | Tabler |
 | `picture-in-picture` | Keep a video playing in a small window while you use the app | Tabler |

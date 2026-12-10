@@ -60,7 +60,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.authenticate_public(session)?;
         let state = self.state_public(guild)?;
         if !state.is_member(&session.account) {
-            return Err(perr(ErrorCode::Forbidden, "not a member of this guild"));
+            return Err(Self::refusal(&state, &session.account, "membership"));
         }
         let now = self.directory_public().now();
         let mut all = self.presence_board().seen.lock_or_recover();
@@ -81,7 +81,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.authenticate_public(session)?;
         let state = self.state_public(guild)?;
         if !state.is_member(&session.account) {
-            return Err(perr(ErrorCode::Forbidden, "not a member of this guild"));
+            return Err(Self::refusal(&state, &session.account, "membership"));
         }
         let now = self.directory_public().now();
         let mut all = self.presence_board().seen.lock_or_recover();

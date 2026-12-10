@@ -3,7 +3,7 @@
 
 use cryptiom_ui::exec::{self, EventSender as Sender, Receiver, Sender as JobSender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use cryptiom_client_model::app::Event;
 use cryptiom_client_model::censor::{Level, Verdict};

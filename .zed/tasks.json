@@ -3,12 +3,13 @@
 //
 // Linux: builds go to ~/.cache/cryptiom-ui, because /tmp is a small tmpfs. Variables are set with env(1) in the command, so this works in fish,
 // zsh and bash alike.
+// Every build ends by printing where the program was put ("==> Built: ...").
 // Windows: scripts\windows-task.cmd builds with scripts\build-windows.cmd (MSVC, MSYS2; see that file for what it needs) into target\, then runs
 // the same deploy/*.sh script as Linux through MSYS2's bash.
 [
   {
     "label": "Run: client (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/run-client.sh",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-app && echo \"==> Built: $HOME/.cache/cryptiom-ui/release/cryptiom-app\" && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/run-client.sh",
     "reveal": "always",
     "use_new_terminal": true
   },
@@ -21,7 +22,7 @@
   },
   {
     "label": "Run: all-in-one server (Linux)",
-    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-all-in-one && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/all-in-one.sh",
+    "command": "env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui CARGO_INCREMENTAL=0 cargo build --release -p cryptiom-all-in-one && echo \"==> Built: $HOME/.cache/cryptiom-ui/release/cryptiom-all-in-one\" && env CARGO_TARGET_DIR=$HOME/.cache/cryptiom-ui deploy/all-in-one.sh",
     "reveal": "always",
     "use_new_terminal": true,
     "allow_concurrent_runs": false

@@ -166,7 +166,7 @@ impl ClientView {
                 if button(ui, t, "srvset.save", "Save Changes", true) {
                     self.error = None;
                     if self.save_server_profile(g.id.clone()) {
-                        self.notice = Some("Server profile saved.".into());
+                        self.notify(cryptiom_notify::Severity::Info, "Server profile saved.");
                     }
                 }
             }
