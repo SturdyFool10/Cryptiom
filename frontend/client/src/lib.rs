@@ -16,14 +16,17 @@ pub mod keyring;
 pub mod levels;
 pub mod media;
 pub mod pairing;
+pub(crate) mod push;
 pub mod passkeys;
 pub mod peers;
+pub mod picture;
 pub mod profile;
 pub mod recovery;
 pub mod sound;
 pub mod spatial;
 pub mod restricted;
 pub mod transport;
+pub mod video_call;
 
 pub use client::applications::{ApplicationForm, ApplicationView};
 pub use client::pings::{GuildPings, PingListener, PingNote, PingTick};

@@ -1,0 +1,40 @@
+[package]
+name = "cryptiom-webcam"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Not `workspace = true`: one module (`hardware`) must use `unsafe` to give FFmpeg a Vulkan device for the graphics card's video encoder (its API is C), as `cryptiom-video`'s
+# `hw` does for decoding. Everything else is held to the workspace's rules.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+
+[dependencies]
+cryptiom-client-model = { workspace = true }
+cryptiom-constants = { workspace = true }
+ffmpeg-next = { workspace = true }
+ffmpeg-sys-next = { workspace = true }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
+openh264 = { version = "0.9", default-features = false, features = ["source"] }
+rav1e = { version = "0.8", default-features = false }
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+zeroize = { workspace = true }
+zune-core = "0.5"
+zune-jpeg = "0.5"
+
+# To look at what a camera offers before nokhwa does: a virtual camera that takes any size makes nokhwa ask for every size there is (an 8 GiB list) and the program is killed.
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = { version = "0.14", default-features = false }

@@ -288,6 +288,15 @@ impl ClientView {
         if !std::mem::take(&mut self.mic_test_seen) {
             self.mic_test = None;
         }
+        // The camera test runs only while the camera page is on screen.
+        if !std::mem::take(&mut self.camera_test_seen) {
+            // Leaving the page ends the test, and the wish to go on with it when the window is back.
+            self.camera_test_paused = false;
+            if self.camera_testing {
+                self.camera_testing = false;
+                self.cmd(Command::TestCamera { on: false });
+            }
+        }
         let mut busy = false;
         if let Some(job) = &self.sound_scan {
             match job.poll() {
@@ -500,6 +509,11 @@ impl ClientView {
         let on = !self.audio.gate_off;
         if self.option_row(ui, t, "sound.gate.on", ("Noise gate", Some("With the gate on, your microphone is muted until any of its channels is louder than the line, so keyboard noise, fans and a quiet room are not sent. Off sends everything your microphone hears.")), on, OptionKind::Checkbox) {
             self.audio.gate_off = on;
+            self.sound_changed();
+        }
+        let hidden = !self.audio.reveal_speaking;
+        if self.option_row(ui, t, "sound.hide.speaking", ("Hide when you are speaking", Some("On, your voice is sent at a constant rate and the quiet between words is sent as silence, so the servers that carry a call cannot tell from the packets when you speak. It uses the bandwidth of a call that never goes quiet. Off sends only what you say.")), hidden, OptionKind::Checkbox) {
+            self.audio.reveal_speaking = hidden;
             self.sound_changed();
         }
         let gate = self.audio.gate();

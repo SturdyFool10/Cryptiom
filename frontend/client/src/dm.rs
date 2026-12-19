@@ -19,7 +19,7 @@ use crate::identity::DeviceIdentity;
 use crate::{ClientError, Result};
 
 use cryptiom_constants::frontend::client::dm::INFO;
-use cryptiom_constants::frontend::client::dm::MAX_DEVICES;
+use cryptiom_constants::frontend::client::dm::{MAX_DEVICES, MIN_PADDED};
 
 fn aad(sender: &AccountRef, recipient: &AccountRef, sent_at: UtcMicros) -> Vec<u8> {
     [sender.issuer.as_bytes().as_slice(), sender.subject.as_bytes(), recipient.issuer.as_bytes(), recipient.subject.as_bytes(), &sent_at.as_unix_micros().to_be_bytes()].concat()
@@ -29,9 +29,19 @@ fn local(e: impl std::fmt::Display) -> ClientError {
     ClientError::Local(e.to_string())
 }
 
+/// What is sealed: the text and the sender's name, with zeros (key 2, which readers ignore) added so that its length is one of Padmé's few lengths and never less than
+/// [`MIN_PADDED`]. Without this the size of a sealed message, which the identity server sees, says almost exactly how long the text is.
+fn padded_plain(text: &str, handle: &str) -> Result<Vec<u8>> {
+    let build = |pad: usize| cbor::encode(&Obj::new().put(0, text).put(1, handle).put(2, vec![0u8; pad]).build()).map_err(local);
+    let bare = build(0)?.len();
+    // The padding's own length field is at most a few bytes; the result lands within them of the target, which is still one of a handful of sizes.
+    let target = cryptiom_crypto_suite::padding::padme_len(bare + 8).max(MIN_PADDED);
+    build(target.saturating_sub(bare + 4))
+}
+
 /// Seals `text` for every active device in `recipient_log`.
 pub fn seal_payload(me: &DeviceIdentity, recipient: &AccountRef, recipient_log: &AccountKeyLog, sent_at: UtcMicros, text: &str) -> Result<Vec<u8>> {
-    let plain = cbor::encode(&Obj::new().put(0, text).put(1, me.handle.as_str()).build()).map_err(local)?;
+    let plain = padded_plain(text, &me.handle)?;
     let aad = aad(&me.account, recipient, sent_at);
     let now = UtcMicros::now();
     let mut copies = Vec::new();
@@ -119,5 +129,18 @@ mod tests {
         assert_eq!(copies.len(), 3);
         let empty = AccountKeyLog::create(&SigningKey::generate().unwrap(), UtcMicros::now());
         assert!(seal_payload(&alice.id, &bob.id.account, &empty, UtcMicros::now(), "hi").is_err());
+    }
+
+    #[test]
+    fn sealed_size_does_not_say_how_long_the_text_is() {
+        let (alice, bob) = (person("alice", 1), person("bob", 1));
+        let at = UtcMicros::now();
+        let size = |t: &str| seal_payload(&alice.id, &bob.id.account, &bob.id.log, at, t).unwrap().len();
+        let (a, b, c) = (size("hi"), size("see you at noon, bring the thing"), size(&"x".repeat(150)));
+        assert!(a.abs_diff(b) <= 8 && a.abs_diff(c) <= 8, "{a} {b} {c}: short messages all look alike");
+        assert!(size(&"x".repeat(2000)) > a, "a long one is still longer");
+        let long = "y".repeat(2000);
+        let payload = seal_payload(&alice.id, &bob.id.account, &bob.id.log, at, &long).unwrap();
+        assert_eq!(open_payload(&bob.id, &alice.id.account, at, &payload).unwrap().0, long, "padding is stripped on reading");
     }
 }

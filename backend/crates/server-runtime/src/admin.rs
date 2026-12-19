@@ -91,6 +91,13 @@ pub fn handle(ctx: &AdminCtx, line: &str) -> String {
                 Err(e) => err(&e.to_string()),
             }
         }
+        ["identity", "owner", issuer, subject] => {
+            let (Some(identity), Some(acct)) = (&ctx.identity, account(issuer, subject)) else { return err("no identity server here, or a malformed account id") };
+            match identity.operator_transfer_owner(&acct) {
+                Ok(()) => "ok the server was handed over".into(),
+                Err(e) => err(&e.to_string()),
+            }
+        }
         ["identity", "pending"] => match ctx.identity.as_ref().map(|i| i.pending_registrations()) {
             None => err("no identity server here"),
             Some(Err(e)) => err(&e.to_string()),

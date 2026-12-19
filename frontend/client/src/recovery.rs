@@ -84,7 +84,7 @@ impl Client {
         let codes: Vec<String> = kit.codes.iter().map(|c| c.display().to_string()).collect();
         let me = DeviceIdentity { account, handle: handle.to_owned(), ark: new_ark, device, device_hpke: hpke_sk, vault_key: bundle.vault_key, log, recovery: None };
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let tokens = crate::client::sign_in(&mut ident, &me, profile.password_verifier.as_deref(), None)?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, None);
@@ -153,7 +153,7 @@ impl Client {
 
         let me = DeviceIdentity { account, handle: handle.to_owned(), ark, device, device_hpke: hpke_sk, vault_key, log, recovery: None };
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, passkeys);
         client.restore_guilds_from_vault(&[]);
@@ -170,9 +170,9 @@ impl Client {
         match client.vault_guild_list() {
             Ok(guilds) => {
                 let count = guilds.len();
-                for (server, guild, name) in guilds {
+                for (server, guild, name, keys) in guilds {
                     match Enrollment::parse(&server) {
-                        Ok(server) => client.add_known_guild(server, guild, name),
+                        Ok(server) => client.add_known_guild(server, guild, name, keys),
                         Err(e) => client.note(format!("Could not restore {name}: its server link is damaged ({e})")),
                     }
                 }

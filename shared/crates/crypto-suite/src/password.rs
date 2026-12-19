@@ -38,14 +38,18 @@ pub struct ClientCost(pub Argon2Params);
 impl ClientCost {
     pub const MAX_MEMORY_KIB: u32 = 512 * 1024;
     pub const MAX_ITERATIONS: u32 = 10;
-    pub const MIN_MEMORY_KIB: u32 = 8;
+    /// The least the app will do to a password for a realm: the smallest setting OWASP recommends for Argon2id (19 MiB, 2 passes). A realm that asks for less, or one that was
+    /// broken into and made to ask for less, cannot make the sealed copy of an account's keys cheap to guess at. Tests of the protocol, which make many accounts, build with
+    /// `weak-costs-for-tests` and may go lower.
+    pub const MIN_MEMORY_KIB: u32 = if cfg!(any(test, feature = "weak-costs-for-tests")) { 8 } else { 19 * 1024 };
+    pub const MIN_ITERATIONS: u32 = if cfg!(any(test, feature = "weak-costs-for-tests")) { 1 } else { 2 };
 
     /// The realm's cost if it is within bounds, else an error saying which bound it broke.
     pub fn clamped(p: Argon2Params) -> Result<Self, CryptoError> {
         if p.memory_kib > Self::MAX_MEMORY_KIB {
             return Err(CryptoError::Parameters("this realm asks for more memory than the app will use to check a password"));
         }
-        if p.iterations > Self::MAX_ITERATIONS || p.iterations == 0 || p.parallelism == 0 || p.parallelism > 4 || p.memory_kib < Self::MIN_MEMORY_KIB {
+        if p.iterations > Self::MAX_ITERATIONS || p.iterations < Self::MIN_ITERATIONS || p.parallelism == 0 || p.parallelism > 4 || p.memory_kib < Self::MIN_MEMORY_KIB {
             return Err(CryptoError::Parameters("this realm's password hashing settings are outside what the app accepts"));
         }
         Ok(Self(p))

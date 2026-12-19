@@ -16,6 +16,8 @@ pub(super) struct TeamEdit {
     rights: u64,
     /// An account about to be deleted: asked a second time first.
     confirm_delete: bool,
+    /// Something about to be done to someone in the list (account, `delete` or `owner`): asked a second time first.
+    confirm: Option<(String, String)>,
     /// The code about to be made: no end date, and no limit on how many people may use it.
     code_forever: bool,
     code_unlimited: bool,
@@ -77,7 +79,7 @@ impl ClientView {
         if team.can(team_rights::ACCOUNTS) || team.can(team_rights::TEAM) {
             self.group(ui, t, ("team.people.all", "People"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
                 if team.can(team_rights::ACCOUNTS) {
-                    this.group(ui, t, ("team.accounts", "Accounts"), 2, true, |this: &mut Self, ui: &mut Ui<'_>| this.team_accounts(ui, t));
+                    this.group(ui, t, ("team.accounts", "Accounts"), 2, true, |this: &mut Self, ui: &mut Ui<'_>| this.team_accounts(ui, t, &team));
                 }
                 if team.can(team_rights::TEAM) {
                     this.group(ui, t, ("team.people", "Team members"), 2, true, |this: &mut Self, ui: &mut Ui<'_>| this.team_people(ui, t, &team));
@@ -271,8 +273,73 @@ impl ClientView {
         }
     }
 
-    fn team_accounts(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        ui.text("Name an account by its username. You can only act on people who rank below you, never the owner.", &text(t, 13, true));
+    /// Everyone registered on the server, searched and paged, with what the team may do to each; and the same by name for someone not in view.
+    fn team_accounts(&mut self, ui: &mut Ui<'_>, t: &Theme, team: &TeamSnap) {
+        use cryptiom_client_model::app::USERS_PAGE;
+        ui.text("Everyone registered on this server, newest first. You can only act on people who rank below you, never the owner.", &text(t, 13, true));
+        {
+            let _row = ui.element(&ElementDesc::new().id("team.users.search".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            let mut go = self.field(ui, t, "team.users.q", "Search by username", false);
+            go |= button(ui, t, "team.users.go", "Search", true);
+            if go {
+                let query = self.value("team.users.q");
+                self.team_edit.confirm = None;
+                self.cmd(Command::Team(TeamCommand::Users { query, offset: 0 }));
+            }
+        }
+        let (from, to) = (team.users_offset + u64::from(!team.users.is_empty()), team.users_offset + team.users.len() as u64);
+        ui.text(&if team.users_total == 0 { "Nobody matches.".to_owned() } else { format!("{from} to {to} of {}", team.users_total) }, &text(t, 12, true));
+        let now = now_micros();
+        for u in &team.users {
+            let _row = ui.element(&ElementDesc::new().id(format!("team.user.{}", u.account)).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            {
+                let _name = ui.element(&ElementDesc::new().id(format!("team.user.{}.name", u.account)).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
+                let mut label = if u.status == "deleted" { "(deleted account)".to_owned() } else { u.name.clone() };
+                if u.is_owner {
+                    label.push_str("  OWNER");
+                }
+                if u.is_me {
+                    label.push_str("  (you)");
+                }
+                ui.text(&label, &text(t, 14, u.status == "deleted"));
+            }
+            let days = (now.saturating_sub(u.created_micros) / 86_400_000_000).max(0);
+            ui.text(&format!("{}, {}", u.status, if days == 0 { "joined today".to_owned() } else { format!("joined {days} day{} ago", if days == 1 { "" } else { "s" }) }), &text(t, 12, true));
+            if u.status == "deleted" || u.is_owner || u.is_me {
+                continue;
+            }
+            let account = u.account.clone();
+            let (to_do, label) = if u.status == "suspended" { ("unsuspend", "Restore") } else { ("suspend", "Suspend") };
+            if u.status != "pending" && button(ui, t, &format!("team.user.{account}.{to_do}"), label, false) {
+                self.team_edit.confirm = None;
+                self.cmd(Command::Team(TeamCommand::Act { who: account.clone(), action: to_do.into() }));
+            }
+            for (action, ask, sure, danger) in [("delete", "Delete", "Delete for good: yes", false), ("owner", "Make owner", "Hand the server over: yes", team.owner && u.status == "active")] {
+                if action == "owner" && !danger {
+                    continue;
+                }
+                if self.team_edit.confirm.as_ref().is_some_and(|(a, w)| *a == account && w == action) {
+                    if button(ui, t, &format!("team.user.{account}.{action}.sure"), sure, true) {
+                        self.team_edit.confirm = None;
+                        self.cmd(Command::Team(if action == "delete" { TeamCommand::Act { who: account.clone(), action: "delete".into() } } else { TeamCommand::TransferOwner { who: account.clone() } }));
+                    }
+                } else if button(ui, t, &format!("team.user.{account}.{action}"), ask, false) {
+                    self.team_edit.confirm = Some((account.clone(), action.to_owned()));
+                }
+            }
+        }
+        {
+            let _row = ui.element(&ElementDesc::new().id("team.users.pages".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
+            if team.users_offset > 0 && button(ui, t, "team.users.prev", "Previous", false) {
+                self.team_edit.confirm = None;
+                self.cmd(Command::Team(TeamCommand::Users { query: team.users_query.clone(), offset: team.users_offset.saturating_sub(USERS_PAGE) }));
+            }
+            if to < team.users_total && button(ui, t, "team.users.next", "Next", false) {
+                self.team_edit.confirm = None;
+                self.cmd(Command::Team(TeamCommand::Users { query: team.users_query.clone(), offset: team.users_offset + USERS_PAGE }));
+            }
+        }
+        ui.text("By username, for someone who is not in view:", &text(t, 12, true));
         self.field(ui, t, "team.who", "Username", false);
         let _row = ui.element(&ElementDesc::new().id("team.account.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
         let who = self.value("team.who").trim().to_owned();

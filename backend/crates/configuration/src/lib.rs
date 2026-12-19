@@ -349,26 +349,125 @@ pub mod secrets {
     use std::io::{self, Write};
     use std::path::Path;
 
-    /// Reads a 32-byte secret stored as 64 hex characters, creating it (mode 0600) on first run.
-    /// The file is created exclusively, so two starts cannot race to different keys.
+    use cryptiom_crypto_suite::aead::{self, AeadKey};
+    use cryptiom_crypto_suite::passphrase::{Argon2Params, KEY_FILE_PARAMS, derive_key};
+
+    /// The passphrase that seals the server's secret key files, if the operator set one: the text of `CRYPTIOM_KEY_PASSPHRASE`, or the contents of the file named by
+    /// `CRYPTIOM_KEY_PASSPHRASE_FILE` (without its final newline). Not in the config file, which is the kind of file that gets copied around with the keys.
+    pub fn passphrase_from_env() -> io::Result<Option<Vec<u8>>> {
+        if let Some(p) = std::env::var_os("CRYPTIOM_KEY_PASSPHRASE").filter(|p| !p.is_empty()) {
+            return Ok(Some(p.to_string_lossy().into_owned().into_bytes()));
+        }
+        match std::env::var_os("CRYPTIOM_KEY_PASSPHRASE_FILE") {
+            Some(path) => {
+                let mut bytes = fs::read(&path).map_err(|e| io::Error::new(e.kind(), format!("reading the key passphrase file {}: {e}", Path::new(&path).display())))?;
+                while matches!(bytes.last(), Some(b'\n' | b'\r')) {
+                    bytes.pop();
+                }
+                Ok((!bytes.is_empty()).then_some(bytes))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// The key the database files are encrypted under, if the operator set one: the text of `CRYPTIOM_DB_KEY`, or the contents of the file named by `CRYPTIOM_DB_KEY_FILE`
+    /// (without its final newline). Like the key-file passphrase it is not in the config file.
+    pub fn database_key_from_env() -> io::Result<Option<Vec<u8>>> {
+        if let Some(k) = std::env::var_os("CRYPTIOM_DB_KEY").filter(|k| !k.is_empty()) {
+            return Ok(Some(k.to_string_lossy().into_owned().into_bytes()));
+        }
+        match std::env::var_os("CRYPTIOM_DB_KEY_FILE") {
+            Some(path) => {
+                let mut bytes = fs::read(&path).map_err(|e| io::Error::new(e.kind(), format!("reading the database key file {}: {e}", Path::new(&path).display())))?;
+                while matches!(bytes.last(), Some(b'\n' | b'\r')) {
+                    bytes.pop();
+                }
+                Ok((!bytes.is_empty()).then_some(bytes))
+            }
+            None => Ok(None),
+        }
+    }
+
+    const SEALED: &str = "cryptiom-sealed-key-v1";
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn unhex(s: &str) -> Option<Vec<u8>> {
+        s.as_bytes().chunks_exact(2).map(|pair| std::str::from_utf8(pair).ok().and_then(|p| u8::from_str_radix(p, 16).ok())).collect()
+    }
+
+    /// `cryptiom-sealed-key-v1:salt:nonce:ciphertext` (hex): the secret under ChaCha20-Poly1305, with a key from the passphrase by Argon2id.
+    fn seal(secret: &[u8; 32], passphrase: &[u8], params: Argon2Params) -> io::Result<String> {
+        let other = |e: cryptiom_crypto_suite::CryptoError| io::Error::other(e.to_string());
+        let salt: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(other)?;
+        let nonce: [u8; aead::NONCE_LEN] = cryptiom_crypto_suite::random::array().map_err(other)?;
+        let key = derive_key(passphrase, &salt, params).map_err(other)?;
+        let ct = aead::seal(&AeadKey::from_bytes(*key), &nonce, SEALED.as_bytes(), secret).map_err(other)?;
+        Ok(format!("{SEALED}:{}:{}:{}", hex(&salt), hex(&nonce), hex(&ct)))
+    }
+
+    fn open_sealed(text: &str, passphrase: &[u8], params: Argon2Params, path: &Path) -> io::Result<[u8; 32]> {
+        let bad = || io::Error::new(io::ErrorKind::InvalidData, format!("{} is damaged (restore it from a backup)", path.display()));
+        let parts: Vec<&str> = text.split(':').collect();
+        let [_, salt, nonce, ct] = parts.as_slice() else { return Err(bad()) };
+        let (salt, nonce, ct) = (unhex(salt).ok_or_else(bad)?, unhex(nonce).ok_or_else(bad)?, unhex(ct).ok_or_else(bad)?);
+        let nonce: [u8; aead::NONCE_LEN] = nonce.try_into().map_err(|_| bad())?;
+        let key = derive_key(passphrase, &salt, params).map_err(|e| io::Error::other(e.to_string()))?;
+        let plain = aead::open(&AeadKey::from_bytes(*key), &nonce, SEALED.as_bytes(), &ct).map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, format!("the passphrase does not open {}", path.display())))?;
+        <[u8; 32]>::try_from(plain).map_err(|_| bad())
+    }
+
+    fn write_private(path: &Path, text: &str, exclusive: bool) -> io::Result<()> {
+        // Written beside it and moved over, so a crash leaves the old file or the new one and never half of either.
+        let target = if exclusive { path.to_path_buf() } else { path.with_extension("new") };
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let _ = if exclusive { Ok(()) } else { fs::remove_file(&target) };
+        let mut f = opts.open(&target)?;
+        writeln!(f, "{text}")?;
+        f.sync_all()?;
+        if !exclusive {
+            fs::rename(&target, path)?;
+        }
+        Ok(())
+    }
+
+    /// Reads a 32-byte secret, creating it (mode 0600) on first run. It is 64 hex characters, or, when the operator set a passphrase (see [`passphrase_from_env`]), sealed under
+    /// it: a plain file is sealed in place the first time a passphrase is given, and a sealed file cannot be read without it. The file is created exclusively, so two starts
+    /// cannot race to different keys.
     pub fn load_or_create(path: &Path) -> io::Result<[u8; 32]> {
+        load_or_create_with(path, passphrase_from_env()?.as_deref(), KEY_FILE_PARAMS)
+    }
+
+    pub fn load_or_create_with(path: &Path, passphrase: Option<&[u8]>, params: Argon2Params) -> io::Result<[u8; 32]> {
         match fs::read_to_string(path) {
             Ok(text) => {
                 let t = text.trim();
-                let bytes: Option<Vec<u8>> = t.as_bytes().chunks_exact(2).map(|pair| std::str::from_utf8(pair).ok().and_then(|s| u8::from_str_radix(s, 16).ok())).collect();
-                bytes
+                if t.starts_with(SEALED) {
+                    let Some(p) = passphrase else {
+                        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is sealed: set CRYPTIOM_KEY_PASSPHRASE (or CRYPTIOM_KEY_PASSPHRASE_FILE) to the passphrase it was sealed with", path.display())));
+                    };
+                    return open_sealed(t, p, params, path);
+                }
+                let secret = unhex(t)
                     .and_then(|v| <[u8; 32]>::try_from(v).ok())
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{} is not 64 hex characters (is the key file damaged? restore it from a backup, or delete it to make a new one, which changes this server's identity)", path.display())))
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{} is not 64 hex characters (is the key file damaged? restore it from a backup, or delete it to make a new one, which changes this server's identity)", path.display())))?;
+                if let Some(p) = passphrase {
+                    write_private(path, &seal(&secret, p, params)?, false)?;
+                }
+                Ok(secret)
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let secret: [u8; 32] = cryptiom_crypto_suite::random::array().map_err(|e| io::Error::other(e.to_string()))?;
-                let mut opts = fs::OpenOptions::new();
-                opts.write(true).create_new(true);
-                #[cfg(unix)]
-                std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-                let mut f = opts.open(path)?;
-                writeln!(f, "{}", secret.iter().map(|b| format!("{b:02x}")).collect::<String>())?;
-                f.sync_all()?;
+                let text = match passphrase {
+                    Some(p) => seal(&secret, p, params)?,
+                    None => hex(&secret),
+                };
+                write_private(path, &text, true)?;
                 Ok(secret)
             }
             Err(e) => Err(e),
@@ -378,6 +477,32 @@ pub mod secrets {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_passphrase_seals_the_key_and_nothing_opens_it_without_it() {
+            const FAST: Argon2Params = Argon2Params { memory_kib: 64, iterations: 1, parallelism: 1 };
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("k");
+            // Made sealed from the start.
+            let made = load_or_create_with(&p, Some(b"correct horse"), FAST).unwrap();
+            let on_disk = fs::read_to_string(&p).unwrap();
+            assert!(on_disk.starts_with(SEALED) && !on_disk.contains(&hex(&made)), "the secret is not in the file");
+            assert_eq!(load_or_create_with(&p, Some(b"correct horse"), FAST).unwrap(), made);
+            assert_eq!(load_or_create_with(&p, Some(b"wrong"), FAST).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(load_or_create_with(&p, None, FAST).unwrap_err().kind(), io::ErrorKind::PermissionDenied, "never silently replaced by a new key");
+            // A plain file from before is sealed in place the first time a passphrase is given, to the same secret.
+            let plain = dir.path().join("old");
+            let old = load_or_create_with(&plain, None, FAST).unwrap();
+            assert!(!fs::read_to_string(&plain).unwrap().starts_with(SEALED));
+            assert_eq!(load_or_create_with(&plain, Some(b"pw"), FAST).unwrap(), old);
+            assert!(fs::read_to_string(&plain).unwrap().starts_with(SEALED), "now sealed");
+            assert_eq!(load_or_create_with(&plain, Some(b"pw"), FAST).unwrap(), old);
+            #[cfg(unix)]
+            assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&plain).unwrap().permissions()) & 0o777, 0o600);
+            // A damaged one is an error.
+            fs::write(&p, format!("{SEALED}:00:00:00")).unwrap();
+            assert!(load_or_create_with(&p, Some(b"correct horse"), FAST).is_err());
+        }
 
         #[test]
         fn created_once_then_stable_and_private() {

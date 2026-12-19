@@ -22,7 +22,7 @@ mod outbox;
 
 pub use blobs::{BlobMeta, BlobWrite, BlobStore, EpochStore, ReportRecord, ReportStore, WebhookPost, WebhookStore};
 pub use guild::{AcceptOutcome, GuildStore, MessageStore, NewMessage, ReceiptDraft, StoredMessage};
-pub use identity::{AccountRecord, AccountStatus, Credential, CredentialKind, DmItem, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm, OutboundDm, RecoveryUpdate, RealmRecord, TeamRole};
+pub use identity::{AccountRecord, AccountStatus, Credential, CredentialKind, DmItem, GuildNote, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm, OutboundDm, RecoveryUpdate, RealmRecord, TeamRole};
 /// A consistent snapshot of a live database, safe to take while the server is running.
 pub mod backup_crypt;
 

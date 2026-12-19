@@ -12,7 +12,7 @@ workspace = true
 cryptiom-account-keys = { workspace = true }
 cryptiom-account-vault = { workspace = true }
 cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
+cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
 cryptiom-gateway = { workspace = true }
 cryptiom-group-keys = { workspace = true }
 cryptiom-guild-state = { workspace = true }

@@ -32,6 +32,7 @@ pub(super) enum Act {
     ToggleCategory(String),
     NewEntry { guild: String, kind: LayoutKind, parent: Option<String> },
     Invite(String),
+    MoveServer(String),
     /// Opens one of a server's management dialogs: `roles`, `applications`, `expressions`, `events` or `webhooks`.
     Manage { guild: String, what: &'static str },
     NewPoll { guild: String, channel: String },
@@ -104,6 +105,13 @@ pub(super) struct Confirm {
     command: Command,
 }
 
+impl ClientView {
+    /// Asks first: `command` is sent only if the person says yes to `message`.
+    pub(super) fn ask(&mut self, message: String, command: Command) {
+        self.confirm = Some(Confirm { message, command });
+    }
+}
+
 /// Someone's card, open where it was clicked.
 pub(super) struct PersonCard {
     account: String,
@@ -121,9 +129,10 @@ pub(super) use cryptiom_constants::frontend::ui::view::menu::MENU_W;
 use cryptiom_constants::frontend::ui::view::menu::UNFOLD;
 
 impl ClientView {
-    /// The pointer position if element `id` was right-clicked this frame.
+    /// The pointer position if element `id` was right-clicked this frame, or a finger rested on it long enough to count as a press and hold (a touch screen has no right button).
     pub(super) fn right_click(&self, ui: &mut Ui<'_>, id: &str) -> Option<Vec2> {
-        sturdy::ui_kit::pressed(ui, id, sturdy::MouseButton::Right).then(|| ui.pointer_position())
+        let held = ui.pointer_is_touch() && ui.gesture().long_press && ui.hovered(id);
+        (sturdy::ui_kit::pressed(ui, id, sturdy::MouseButton::Right) || held).then(|| ui.pointer_position())
     }
 
     pub(super) fn open_menu(&mut self, at: Vec2, entries: Vec<Entry>) {
@@ -284,6 +293,10 @@ impl ClientView {
             }
             Act::NewEntry { guild, kind, parent } => self.form = Some(Form::NewChannel(guild, kind, parent)),
             Act::Invite(guild) => self.form = Some(Form::Invite(guild)),
+            Act::MoveServer(guild) => {
+                self.set_field("form.moveto", "");
+                self.form = Some(Form::MoveGuild(guild));
+            }
             Act::NewThread { guild, channel } => {
                 self.set_field("form.thread.name", "");
                 self.new_thread_members.clear();
@@ -535,5 +548,15 @@ pub(super) fn server_entries(g: &cryptiom_client_model::app::GuildSnap, replies_
     }
     out.push(Entry::new(format!("Replies ping by default: {}", if replies_ping { "on" } else { "off" }), Some(Icon::ArrowBackUp), Act::ToggleReplyPing(g.id.clone())));
     out.push(Entry::new("Copy server ID", Some(Icon::Copy), Act::Copy(g.id.clone())).after_line());
+    if g.can(perm::ADMINISTRATOR) {
+        out.push(Entry::new("Move server to another provider...", Some(Icon::ArrowBackUp), Act::MoveServer(g.id.clone())));
+    }
+    if g.is_owner {
+        // An owner cannot leave until they have handed the server over: the entry says so, rather than being missing.
+        out.push(Entry::new("Leave server...", Some(Icon::TrashX), Act::Confirm { message: format!("You own \"{}\", so you cannot leave it yet. First hand it to another member: open their card in the member list and choose \"Make owner\". Then you can leave.", g.name), command: Command::LeaveGuild { guild: g.id.clone() } }));
+    }
+    if !g.is_owner {
+        out.push(Entry::new("Leave server", Some(Icon::TrashX), Act::Confirm { message: format!("Leave \"{}\"? Its messages and keys are removed from this device, and you can only come back with a new invite.", g.name), command: Command::LeaveGuild { guild: g.id.clone() } }).danger());
+    }
     out
 }

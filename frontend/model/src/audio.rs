@@ -409,6 +409,9 @@ pub struct Audio {
     pub gate_db: i16,
     /// How long the gate stays open after the sound falls below the level, in milliseconds (`None` is the default, 300 ms).
     pub gate_hold_ms: Option<u32>,
+    /// Whether when you are speaking is left visible to the servers that carry your voice. By default it is not: the voice is encoded at a constant rate and, while the
+    /// gate is shut, what is sent is encoded silence, so every packet looks like every other. That costs the bandwidth of a call that never goes quiet.
+    pub reveal_speaking: bool,
     /// Voice isolation of the main microphone (see `isolation`).
     pub isolation: crate::isolation::Isolation,
     /// How many speakers the voice and media outputs have (the interface output is only ever tested).

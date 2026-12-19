@@ -141,6 +141,8 @@ async fn hello<S: IdentityStore + 'static>(State(st): St<S>, Extension(conn): Ex
                 let c = st.svc.password_client_cost();
                 vec![Value::Uint(c.memory_kib.into()), Value::Uint(c.iterations.into()), Value::Uint(c.parallelism.into())]
             }))
+            // The installation's public key (the id above is a hash of it), for a client that knows this realm only from an invite.
+            .put(7, st.installation.public().to_bytes())
             .build(),
     ))
 }
@@ -229,6 +231,45 @@ async fn change_password<S: IdentityStore + 'static>(State(st): St<S>, headers: 
     let (current, new) = (r.bytes_n::<32>(0).map_err(bad)?, r.bytes_n::<32>(1).map_err(bad)?);
     let svc = st.svc.clone();
     blocking(move || svc.change_password(&token, &current, &new)).await?;
+    Ok(empty())
+}
+
+/// Leaves a note for an account of this server: `{0: issuer, 1: subject, 2: guild, 3: the link of the server the guild is on now}`.
+async fn note_guild<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap, body: Bytes) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let (v, _) = parse(&body, &[0, 1, 2, 3])?;
+    let r = Reader::new(&v, &[0, 1, 2, 3]).map_err(bad)?;
+    let target = AccountRef::new(IssuerId::from_bytes(r.bytes_n::<16>(0).map_err(bad)?), SubjectId::from_bytes(r.bytes_n::<16>(1).map_err(bad)?));
+    let (guild, link) = (r.bytes_n::<16>(2).map_err(bad)?, r.text(3).map_err(bad)?.to_owned());
+    let svc = st.svc.clone();
+    blocking(move || svc.note_guild(&token, &target, &guild, &link)).await?;
+    Ok(empty())
+}
+
+/// What was left for the signed-in account: `[{0: guild, 1: link, 2: when}...]`, newest first.
+async fn my_guild_notes<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let svc = st.svc.clone();
+    let notes = blocking(move || svc.my_guild_notes(&token)).await?;
+    let items = notes.into_iter().map(|n| Obj::new().put(0, n.guild).put(1, n.link.as_str()).put_int(2, n.at.as_unix_micros()).build()).collect();
+    Ok(ok(StatusCode::OK, Value::Array(items)))
+}
+
+async fn forget_guild_notes<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap, Path(guild): Path<String>) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let guild = id16(&guild)?;
+    let svc = st.svc.clone();
+    blocking(move || svc.forget_guild_notes(&token, &guild)).await?;
+    Ok(empty())
+}
+
+/// Ends the signed-in account: `{0: the password's hash}`. The server's owner is refused (they hand it over first).
+async fn delete_my_account<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap, body: Bytes) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let (v, _) = parse(&body, &[0])?;
+    let current = Reader::new(&v, &[0]).and_then(|r| r.bytes_n::<32>(0)).map_err(bad)?;
+    let svc = st.svc.clone();
+    blocking(move || svc.delete_own_account(&token, &current)).await?;
     Ok(empty())
 }
 
@@ -374,6 +415,55 @@ async fn team_assign<S: IdentityStore + 'static>(State(st): St<S>, headers: Head
     let svc = st.svc.clone();
     blocking(move || svc.team_assign(&token, &target, &role, on)).await?;
     Ok(ok(StatusCode::OK, Value::Map(vec![])))
+}
+
+/// A page of the accounts on the server: `?q=` a part of a name, `?status=` active, suspended, deleted or pending, `?offset=`, `?limit=`. Returns `[total, [user...]]`, each user
+/// `{0: issuer, 1: subject, 2: handle, 3: status, 4: created, 5: owner}`.
+async fn team_users<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap, Query(p): Query<UsersQuery>) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let status = match p.status.as_deref() {
+        None | Some("") => None,
+        Some("active") => Some(cryptiom_storage::AccountStatus::Active),
+        Some("suspended") => Some(cryptiom_storage::AccountStatus::Suspended),
+        Some("deleted") => Some(cryptiom_storage::AccountStatus::Deleted),
+        Some("pending") => Some(cryptiom_storage::AccountStatus::Pending),
+        Some(_) => return Err(perr(ErrorCode::BadRequest, "unknown state")),
+    };
+    let (query, offset, limit) = (p.q.unwrap_or_default(), p.offset.unwrap_or(0), p.limit.unwrap_or(50));
+    let svc = st.svc.clone();
+    let (rows, total) = blocking(move || svc.team_users(&token, &query, status, offset, limit)).await?;
+    let rows = rows
+        .into_iter()
+        .map(|r| {
+            let state = match r.status {
+                cryptiom_storage::AccountStatus::Active => "active",
+                cryptiom_storage::AccountStatus::Suspended => "suspended",
+                cryptiom_storage::AccountStatus::Deleted => "deleted",
+                cryptiom_storage::AccountStatus::Pending => "pending",
+            };
+            Obj::new().put(0, r.account.issuer.as_bytes()).put(1, r.account.subject.as_bytes()).put(2, r.handle.as_str()).put(3, state).put_int(4, r.created_at.as_unix_micros()).put(5, r.owner).build()
+        })
+        .collect();
+    Ok(ok(StatusCode::OK, Value::Array(vec![Value::Uint(total), Value::Array(rows)])))
+}
+
+#[derive(serde::Deserialize)]
+struct UsersQuery {
+    q: Option<String>,
+    status: Option<String>,
+    offset: Option<u64>,
+    limit: Option<u64>,
+}
+
+/// Hands the server to another account: `{0: issuer, 1: subject}`. Only the owner.
+async fn team_transfer_owner<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMap, body: Bytes) -> Api<Response> {
+    let token = bearer(&headers)?;
+    let (v, _) = parse(&body, &[0, 1])?;
+    let r = Reader::new(&v, &[0, 1]).map_err(bad)?;
+    let target = AccountRef::new(IssuerId::from_bytes(r.bytes_n::<16>(0).map_err(bad)?), SubjectId::from_bytes(r.bytes_n::<16>(1).map_err(bad)?));
+    let svc = st.svc.clone();
+    blocking(move || svc.team_transfer_owner(&token, &target)).await?;
+    Ok(empty())
 }
 
 /// `suspend`, `unsuspend`, `delete`, `approve` or `reject` one account.
@@ -784,6 +874,9 @@ pub fn identity_router<S: IdentityStore + 'static>(state: Arc<IdentityState<S>>)
         .route("/v1/login/mfa", post(login_mfa::<S>))
         .route("/v1/login/passkey", post(login_passkey::<S>))
         .route("/v1/password", post(change_password::<S>))
+        .route("/v1/account/delete", post(delete_my_account::<S>))
+        .route("/v1/notes", post(note_guild::<S>).get(my_guild_notes::<S>))
+        .route("/v1/notes/{guild}", axum::routing::delete(forget_guild_notes::<S>))
         .route("/v1/passkey/rp", get(passkey_rp::<S>))
         .route("/v1/credentials/passkey", post(add_passkey::<S>))
         .route("/v1/refresh", post(refresh::<S>))
@@ -793,6 +886,8 @@ pub fn identity_router<S: IdentityStore + 'static>(state: Arc<IdentityState<S>>)
         .route("/v1/vault", put(vault_put::<S>).get(vault_get::<S>))
         .route("/v1/team", get(team_list::<S>))
         .route("/v1/team/me", get(team_me::<S>))
+        .route("/v1/team/users", get(team_users::<S>))
+        .route("/v1/team/owner", post(team_transfer_owner::<S>))
         .route("/v1/team/pending", get(team_pending::<S>))
         .route("/v1/team/registration", get(team_registration::<S>).put(team_set_registration::<S>))
         .route("/v1/team/passkeys", get(team_passkeys::<S>).put(team_set_passkeys::<S>))

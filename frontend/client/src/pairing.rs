@@ -120,7 +120,7 @@ impl Client {
             .put(0, cert.encode())
             .put(1, self.me.ark.to_bytes())
             .put(3, self.me.vault_key)
-            .put(2, Value::Array(guilds.into_iter().map(|(server, guild, name)| Obj::new().put(0, server.as_str()).put(1, guild.as_slice()).put(2, name.as_str()).build()).collect()))
+            .put(2, Value::Array(guilds.into_iter().map(|(server, guild, name, keys)| Obj::new().put(0, server.as_str()).put(1, guild.as_slice()).put(2, name.as_str()).put(3, crate::client::names::NameRing::from_keys(cryptiom_core::GuildId::from_bytes(guild), keys).to_value()).build()).collect()))
             .build();
         let sealed = channel.seal(&cbor::to_bytes(&reply)).map_err(|e| local(format!("sealing the reply: {e}")))?;
         self.ident.pair_put(&id, "existing", "payload", &sealed)?;
@@ -173,12 +173,12 @@ impl Client {
         }
 
         let me = DeviceIdentity { account, handle: handle.to_owned(), ark, device, device_hpke: hpke_sk, vault_key: r.opt_bytes_n(3).map_err(|e| local(e.to_string()))?.unwrap_or([0; 32]), log, recovery: None };
-        let guilds: Vec<(String, [u8; 16], String)> = match r.get(2) {
+        let guilds: Vec<crate::client::GuildListItem> = match r.get(2) {
             Some(Value::Array(items)) => items
                 .iter()
                 .filter_map(|g| {
-                    let gr = Reader::new(g, &[0, 1, 2]).ok()?;
-                    Some((gr.text(0).ok()?.to_owned(), gr.bytes_n::<16>(1).ok()?, gr.text(2).ok()?.to_owned()))
+                    let gr = Reader::new(g, &[0, 1, 2, 3]).ok()?;
+                    Some((gr.text(0).ok()?.to_owned(), gr.bytes_n::<16>(1).ok()?, gr.text(2).ok()?.to_owned(), gr.get(3).map(crate::client::names::NameRing::from_value).unwrap_or_default()))
                 })
                 .collect(),
             _ => vec![],
@@ -189,22 +189,22 @@ impl Client {
 
 impl Client {
     /// The servers and communities this computer is in: `(server link, guild id, name)`.
-    pub(crate) fn guild_list(&self) -> Vec<(String, [u8; 16], String)> {
-        self.guilds_for_pairing().into_iter().map(|g: &LiveGuild| (g.server_link(), *g.id.as_bytes(), g.name.clone())).collect()
+    pub(crate) fn guild_list(&self) -> Vec<crate::client::GuildListItem> {
+        self.guilds_for_pairing().into_iter().map(|g: &LiveGuild| (g.server_link(), *g.id.as_bytes(), g.name.clone(), g.name_keys())).collect()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn finish_join(profile_path: &std::path::Path, passphrase: &str, home: Enrollment, mut ident: IdentityServer<PinnedTls>, me: DeviceIdentity, password: &str, guilds: Vec<(String, [u8; 16], String)>, mut passkeys: Option<Box<dyn crate::passkeys::PasskeyProvider>>) -> Result<Self> {
+    fn finish_join(profile_path: &std::path::Path, passphrase: &str, home: Enrollment, mut ident: IdentityServer<PinnedTls>, me: DeviceIdentity, password: &str, guilds: Vec<crate::client::GuildListItem>, mut passkeys: Option<Box<dyn crate::passkeys::PasskeyProvider>>) -> Result<Self> {
         let verifier = ident.password_verifier(&me.handle, password)?;
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let tokens = crate::client::sign_in(&mut ident, &me, profile.password_verifier.as_deref(), passkeys.as_deref_mut())?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, passkeys);
         // Join every server's channels with this computer's own keys; one that is offline now is retried by later polls.
-        for (server, guild, name) in guilds {
+        for (server, guild, name, keys) in guilds {
             match Enrollment::parse(&server) {
-                Ok(server) => client.add_known_guild(server, guild, name.clone()),
+                Ok(server) => client.add_known_guild(server, guild, name.clone(), keys),
                 Err(e) => client.note(format!("Could not add {name}: its server link is damaged ({e})")),
             }
         }

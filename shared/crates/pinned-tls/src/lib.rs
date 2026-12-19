@@ -11,8 +11,10 @@ use std::sync::Arc;
 
 use cryptiom_server_trust::{EXPORTER_LABEL, EXPORTER_LEN};
 use rustls::crypto::ring::default_provider;
-use rustls::pki_types::CertificateDer;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, verify_tls13_signature};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -54,6 +56,44 @@ pub fn public_client_config() -> Result<Arc<ClientConfig>, TlsError> {
         return Err(TlsError::NoNativeRoots);
     }
     client_config_with_roots(roots)
+}
+
+/// Takes whatever certificate the server shows and checks nothing about it except that the server holds its key (the handshake signature). Used only where the caller
+/// then checks the installation-key proof over this connection's exporter value against a key it already trusts: that proof is what names the server, and a
+/// party that terminated TLS in between has a different exporter value, so it cannot make one that verifies. The certificate adds nothing the proof does not.
+#[derive(Debug)]
+struct AnyCertificate(Arc<CryptoProvider>);
+
+impl ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(&self, _end_entity: &CertificateDer<'_>, _intermediates: &[CertificateDer<'_>], _server_name: &ServerName<'_>, _ocsp: &[u8], _now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(&self, _message: &[u8], _cert: &CertificateDer<'_>, _dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::PeerIncompatible(rustls::PeerIncompatible::Tls12NotOffered))
+    }
+
+    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// Client TLS for a server known only by its installation key (a short invite link gives a host name and a code, not a certificate): TLS 1.3 only, any
+/// certificate accepted. **The caller must check the installation-key proof** (see [`installation_exporter`]) before sending or trusting anything: without it this
+/// connects to anyone.
+pub fn unrooted_client_config() -> Result<Arc<ClientConfig>, TlsError> {
+    let provider = Arc::new(default_provider());
+    let mut cfg = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    Ok(Arc::new(cfg))
 }
 
 /// A TLS connection that can export keying material (server or client side).

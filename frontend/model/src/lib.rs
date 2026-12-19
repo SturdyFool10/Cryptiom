@@ -17,6 +17,7 @@ pub mod members;
 pub mod natural_language;
 pub mod reply;
 pub mod typing;
+pub mod video;
 pub mod search;
 pub mod settings_search;
 pub mod shell;

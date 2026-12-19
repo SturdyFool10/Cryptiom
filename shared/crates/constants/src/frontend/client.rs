@@ -71,10 +71,36 @@ pub mod client {
         pub const CHECK_EVERY: Duration = Duration::from_secs(45);
     }
 }
+pub mod picture {
+    /// The largest picture that is cleaned of its details before it is sent (it is held in memory while it is). A larger one is refused.
+    pub const MAX_PICTURE_BYTES: usize = 128 * 1024 * 1024;
+}
+pub mod push {
+    use std::time::Duration;
+    /// The gateway's subprotocol (the server's own constant is the same one).
+    pub use crate::backend::gateway::frames::SUBPROTOCOL;
+    /// How often a connection says it is still there (the server drops one that has been silent for three of its own intervals, thirty seconds each).
+    pub const BEAT: Duration = Duration::from_secs(10);
+    /// How long a connection waits for news before it looks at what else needs doing (a stop, new subscriptions, a heartbeat).
+    pub const LOOK: Duration = Duration::from_millis(250);
+    /// The wait before a dropped connection is made again: the first, and the longest it grows to.
+    pub const MIN_WAIT: Duration = Duration::from_secs(2);
+    pub const MAX_WAIT: Duration = Duration::from_secs(30);
+    /// The largest frame taken (the server sends none bigger).
+    pub const FRAME_MAX: usize = 64 * 1024;
+}
+pub mod names {
+    /// What a name-key copy is sealed with (HPKE info).
+    pub const INFO: &[u8] = b"cryptiom name key v1";
+    /// Most names the owner's device seals in one look at the guild (each is one event), so a guild with many channels is sealed over a few looks.
+    pub const MAX_RESEAL_PER_POLL: usize = 20;
+}
 pub mod dm {
     pub const INFO: &[u8] = b"RFC0001 dm payload";
     /// Most devices a payload is sealed to (an account has few).
     pub const MAX_DEVICES: usize = 16;
+    /// A sealed message's plaintext is never shorter than this (bytes), so short messages are all the same size.
+    pub const MIN_PADDED: usize = 256;
 }
 pub mod filecache {
     /// How much the cache may hold before the oldest files are removed (at start-up).
@@ -96,6 +122,8 @@ pub mod identity {
     pub const DAY_MICROS: i64 = 86_400 * 1_000_000;
     /// How long the first device's certificate lasts before it must be renewed.
     pub const DEVICE_CERT_DAYS: i64 = 90;
+    /// A device renews its certificate once it has this few days left, so that one that is used is never without.
+    pub const RENEW_CERT_WITHIN_DAYS: i64 = 30;
 }
 pub mod keyring {
     use std::time::Duration;
@@ -120,6 +148,12 @@ pub mod media {
     /// What kind of audio a frame carries: the first byte of what is encrypted (so the relay cannot see it, and anyone can decode whatever anyone sends).
     pub const TAG_OPUS: u8 = 1;
     pub const TAG_FLAC: u8 = 2;
+    /// A piece of an encoded video picture (see `media::video`).
+    pub const TAG_VIDEO: u8 = 3;
+    /// How much of an encoded picture one datagram carries, leaving room for the tag, the piece's header, SFrame's header and tag and the relay hop's.
+    pub const VIDEO_CHUNK: usize = 1000;
+    /// The most pieces one picture may come in (about half a megabyte): more is refused rather than held in memory.
+    pub const VIDEO_MAX_PIECES: u16 = 512;
     /// A lossless frame is a quarter of a 20 ms frame (5 ms, 240 samples a channel): small enough that even noise, which does not compress, fits one network packet
     /// (240 samples of stereo is 960 bytes), and the least delay.
     pub const FLAC_CHUNK: usize = FRAME_SAMPLES / 4;

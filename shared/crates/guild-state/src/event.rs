@@ -35,6 +35,9 @@ pub use cryptiom_constants::shared::guild_state::event::MAX_NICKNAME_CHARS;
 pub use cryptiom_constants::shared::guild_state::event::MAX_TIMED_ROLES;
 
 pub use cryptiom_constants::shared::guild_state::event::MAX_MOVE_LOG;
+pub use cryptiom_constants::shared::guild_state::event::MAX_MOVE_LINK;
+pub use cryptiom_constants::shared::guild_state::event::MAX_FALLBACKS;
+pub use cryptiom_constants::shared::guild_state::event::{MAX_NAME_WRAPS, MAX_NAME_WRAP_BYTES};
 use cryptiom_constants::shared::guild_state::event::MAX_EVENT_LEN;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +53,9 @@ pub enum EventBody {
     InviteRevoke { invite_id: InviteId },
     /// The joiner's encoded device certificates and the account log head they were verified against.
     /// `answers` are the applicant's replies to the guild's application questions (the guild server can read them: they are part of the log).
-    JoinRequest { invite_id: InviteId, account_log_head: Head, certs: Vec<Vec<u8>>, answers: Vec<String> },
+    /// `answers` are sealed (each `sealed:` and text) when `wraps` is not empty: the key they are sealed under, copied to each device of the members who may review applications,
+    /// so the guild's server stores them without being able to read them.
+    JoinRequest { invite_id: InviteId, account_log_head: Head, certs: Vec<Vec<u8>>, answers: Vec<String>, wraps: Vec<NameWrap> },
     /// Reveals the invite secret so every client can check it against the invite's hash.
     Admission { invite_id: InviteId, secret: [u8; 32] },
     AdmissionApprove { target: AccountRef, invite_id: Option<InviteId> },
@@ -88,6 +93,10 @@ pub enum EventBody {
     /// Sets how a member is called in this guild (empty clears it). Your own needs CHANGE_NICKNAME; someone else's MANAGE_NICKNAMES and a
     /// higher rank.
     NicknameSet { target: AccountRef, nickname: String },
+    /// The key that names (the guild's, its channels' and its roles') are sealed under, held by members and not by the server: key epoch `epoch`, with its ring of
+    /// keys (this epoch's and every earlier one) sealed to each listed device. The next epoch (a rotation, when someone leaves or is removed) needs the right to
+    /// moderate, or that a device that left still holds the current one; the current epoch again only adds copies for devices that lack one.
+    NameKey { epoch: u32, wraps: Vec<NameWrap> },
     /// Records which account key log is yours (its genesis hash), once, so a later move can be checked without the old server.
     ArkPin { genesis: [u8; 32] },
     /// Taken by the NEW account: `from` has moved here, shown by `log`, the encoded events of its account key log, whose genesis is
@@ -101,6 +110,16 @@ pub enum EventBody {
     /// Adds a custom emoji or a soundboard sound, or changes one that exists (same id).
     ExpressionUpsert { expression: Expression },
     ExpressionDelete { expression_id: ExpressionId },
+    /// The guild now lives on another guild server: `to` is that server's link (its address and key, as an enrollment) and `installation` the key it will answer with.
+    /// Needs ADMINISTRATOR. The old server then takes nothing new (it still answers reads and the export of the guild), and members' computers follow the link once the
+    /// new server has the log up to this event. The latest such event wins, so a guild can move again.
+    /// `renumbered`: the new server did not get the old one's numbering (the guild was put back up from a member's copy, with no messages on the server), so every computer
+    /// starts reading from the beginning there.
+    GuildMoved { to: String, installation: [u8; 32], renumbered: bool },
+    /// Where the guild is to be put back up if its server goes away: up to four server links, in the order to try. Needs ADMINISTRATOR. The latest such event is the list.
+    /// A member's computer that finds the server gone looks at these; an administrator's computer that finds it gone for long enough puts the guild up on the first that
+    /// answers, and says so in the log (`GuildMoved`).
+    GuildFallbacks { links: Vec<String> },
     /// Turns an application down: it leaves the queue and the person may apply again.
     JoinReject { target: AccountRef },
 }
@@ -132,6 +151,31 @@ fn rotations_from(items: &[Value]) -> Result<Vec<(ChannelId, u64)>, GuildError> 
             Ok((ChannelId::from_bytes(rr.bytes_n(0)?), rr.u64(1)?))
         })
         .collect()
+}
+
+/// One device's copy of the name key ring, sealed to the device's HPKE key by whoever made it. The account is stated so the rules can tell a copy for a member from a
+/// copy for someone who left; it is not proof of anything, and a copy that does not open is simply not used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameWrap {
+    pub account: AccountRef,
+    pub device: DeviceId,
+    pub enc: [u8; 32],
+    pub sealed: Vec<u8>,
+}
+
+impl NameWrap {
+    fn to_value(&self) -> Value {
+        Obj::new().put(0, account_to_value(&self.account)).put(1, self.device.as_bytes()).put(2, self.enc).put(3, self.sealed.as_slice()).build()
+    }
+
+    fn from_value(v: &Value) -> Result<Self, GuildError> {
+        let r = Reader::new(v, &[0, 1, 2, 3])?;
+        let sealed = r.bytes(3)?;
+        if sealed.len() > MAX_NAME_WRAP_BYTES {
+            return Err(WireError::Field { key: 3, expected: "a sealed key ring of reasonable size" }.into());
+        }
+        Ok(Self { account: account_from_value(r.req(0)?, 0)?, device: DeviceId::from_bytes(r.bytes_n(1)?), enc: r.bytes_n(2)?, sealed: sealed.to_vec() })
+    }
 }
 
 impl EventBody {
@@ -169,12 +213,15 @@ impl EventBody {
             Self::JoinReject { .. } => "join_reject",
             Self::NicknameSet { .. } => "nickname_set",
             Self::ArkPin { .. } => "ark_pin",
+            Self::NameKey { .. } => "name_key",
             Self::AccountMove { .. } => "account_move",
             Self::EventUpsert { .. } => "event_upsert",
             Self::EventDelete { .. } => "event_delete",
             Self::EventInterest { .. } => "event_interest",
             Self::ExpressionUpsert { .. } => "expression_upsert",
             Self::ExpressionDelete { .. } => "expression_delete",
+            Self::GuildMoved { .. } => "guild_moved",
+            Self::GuildFallbacks { .. } => "guild_fallbacks",
         }
     }
 
@@ -192,10 +239,11 @@ impl EventBody {
             Self::ChannelDelete { channel_id } => k(6).put(1, channel_id.as_bytes()),
             Self::InviteCreate { invite } => k(7).put(1, invite.to_value()),
             Self::InviteRevoke { invite_id } => k(8).put(1, invite_id.0),
-            Self::JoinRequest { invite_id, account_log_head, certs, answers } => {
+            Self::JoinRequest { invite_id, account_log_head, certs, answers, wraps } => {
                 let o = k(9).put(1, invite_id.0).put(2, head_to_value(account_log_head)).put(3, Value::Array(certs.iter().map(|c| Value::Bytes(c.clone())).collect()));
                 // Left out when there are none, so a request without answers encodes as it always did.
-                if answers.is_empty() { o } else { o.put(4, texts_value(answers)) }
+                let o = if answers.is_empty() { o } else { o.put(4, texts_value(answers)) };
+                if wraps.is_empty() { o } else { o.put(5, Value::Array(wraps.iter().map(NameWrap::to_value).collect())) }
             }
             Self::Admission { invite_id, secret } => k(10).put(1, invite_id.0).put(2, secret),
             Self::AdmissionApprove { target, invite_id } => k(11).put(1, account_to_value(target)).put_opt(2, invite_id.map(|i| i.0)),
@@ -238,6 +286,13 @@ impl EventBody {
             Self::ExpressionUpsert { expression } => k(34).put(1, expression.to_value()),
             Self::ExpressionDelete { expression_id } => k(35).put(1, expression_id),
             Self::ArkPin { genesis } => k(36).put(1, genesis),
+            // `renumbered` is left out when it is not set, so a move encodes as it always did.
+            Self::GuildMoved { to, installation, renumbered } => {
+                let o = k(39).put(1, to.as_str()).put(2, installation);
+                if *renumbered { o.put(3, true) } else { o }
+            }
+            Self::GuildFallbacks { links } => k(40).put(1, texts_value(links)),
+            Self::NameKey { epoch, wraps } => k(38).put(1, u64::from(*epoch)).put(2, Value::Array(wraps.iter().map(NameWrap::to_value).collect())),
             Self::AccountMove { from, log } => k(37).put(1, account_to_value(from)).put(2, Value::Array(log.iter().map(|e| Value::Bytes(e.clone())).collect())),
             Self::NicknameSet { target, nickname } => k(30).put(1, account_to_value(target)).put(2, nickname.as_str()),
         }
@@ -285,6 +340,16 @@ impl EventBody {
                     .collect::<Result<_, _>>()?,
                 answers: match r.get(4) {
                     Some(_) => texts_from(r.array(4)?, 4)?,
+                    None => vec![],
+                },
+                wraps: match r.get(5) {
+                    Some(_) => {
+                        let items = r.array(5)?;
+                        if items.len() > MAX_NAME_WRAPS {
+                            return Err(WireError::Field { key: 5, expected: "at most 48 sealed keys" }.into());
+                        }
+                        items.iter().map(NameWrap::from_value).collect::<Result<_, GuildError>>()?
+                    }
                     None => vec![],
                 },
             },
@@ -355,6 +420,31 @@ impl EventBody {
             34 => Self::ExpressionUpsert { expression: Expression::from_value(r.req(1)?)? },
             35 => Self::ExpressionDelete { expression_id: r.bytes_n(1)? },
             36 => Self::ArkPin { genesis: r.bytes_n(1)? },
+            39 => {
+                let to = r.text(1)?;
+                if to.is_empty() || to.len() > MAX_MOVE_LINK {
+                    return Err(WireError::Field { key: 1, expected: "a server link of reasonable length" }.into());
+                }
+                Self::GuildMoved { to: to.to_owned(), installation: r.bytes_n(2)?, renumbered: r.get(3).is_some() && r.bool(3)? }
+            }
+            40 => {
+                let items = r.array(1)?;
+                if items.len() > MAX_FALLBACKS {
+                    return Err(WireError::Field { key: 1, expected: "at most four server links" }.into());
+                }
+                let links = texts_from(items, 1)?;
+                if links.iter().any(|l| l.is_empty() || l.len() > MAX_MOVE_LINK) {
+                    return Err(WireError::Field { key: 1, expected: "server links of reasonable length" }.into());
+                }
+                Self::GuildFallbacks { links }
+            }
+            38 => {
+                let items = r.array(2)?;
+                if items.is_empty() || items.len() > MAX_NAME_WRAPS {
+                    return Err(WireError::Field { key: 2, expected: "between one and 48 sealed keys" }.into());
+                }
+                Self::NameKey { epoch: u32::try_from(r.u64(1)?).map_err(|_| WireError::Field { key: 1, expected: "a key epoch" })?, wraps: items.iter().map(NameWrap::from_value).collect::<Result<_, GuildError>>()? }
+            }
             37 => {
                 let items = r.array(2)?;
                 if items.len() > MAX_MOVE_LOG {

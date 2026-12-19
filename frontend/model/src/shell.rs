@@ -68,6 +68,8 @@ pub enum SettingsPage {
     /// The time zone and how dates and times are written.
     DateTime,
     Voice,
+    /// The camera: which one, how it is encoded, and in what formats.
+    Video,
     Notifications,
     Keybinds,
     /// Debug overlays and the layout inspector.

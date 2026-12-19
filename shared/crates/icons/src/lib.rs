@@ -129,6 +129,8 @@ icons! {
     VolumePriority => "volume-priority", "Priority speaking in a call (the volume icon with an up arrow; drawn for Cryptiom in the Tabler style)";
     PhoneX => "phone-x", "Leave the call";
     DeviceTv => "device-tv", "Go live in a call";
+    Video => "video", "Camera on in a call";
+    VideoOff => "video-off", "Camera off in a call";
     Hash => "hash", "A text channel (the slanted # reads as italic)";
     ArrowBackUp => "arrow-back-up", "Reply to a message";
     MoodSmile => "mood-smile", "Add a reaction";
@@ -171,6 +173,11 @@ impl Icon {
     /// Microphone or muted-microphone icon.
     pub fn microphone(muted: bool) -> Icon {
         if muted { Icon::MicrophoneOff } else { Icon::Microphone }
+    }
+
+    /// Camera icon: the camera is on, or off (crossed out).
+    pub fn camera(on: bool) -> Icon {
+        if on { Icon::Video } else { Icon::VideoOff }
     }
 
     /// Headphones or deafened-headphones icon.
@@ -241,6 +248,7 @@ mod tests {
         assert_eq!(Icon::signal(9), Icon::AntennaBars5);
         assert_eq!((Icon::microphone(true), Icon::microphone(false)), (Icon::MicrophoneOff, Icon::Microphone));
         assert_eq!((Icon::headphones(true), Icon::headphones(false)), (Icon::HeadphonesOff, Icon::Headphones));
+        assert_eq!((Icon::camera(true), Icon::camera(false)), (Icon::Video, Icon::VideoOff));
     }
 
     #[test]

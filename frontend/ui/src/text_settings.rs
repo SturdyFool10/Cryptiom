@@ -614,6 +614,8 @@ pub struct Saved {
     pub displayed_time: cryptiom_client_model::displayed_time::DisplayedTime,
     /// Where sound goes (interface, voice, media, microphone) and how loud each person in a call is.
     pub audio: cryptiom_client_model::audio::Audio,
+    /// The camera, and how its picture is encoded and sent in a call.
+    pub video: cryptiom_client_model::video::Video,
     /// Which graphics API and card the window draws with, the frame limit, HDR and how text and icons are rasterised.
     pub graphics: cryptiom_client_model::graphics::GraphicsSettings,
 }
@@ -638,7 +640,7 @@ pub fn zone_key(zone: cryptiom_client_model::app::Zone) -> String {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { theme: String::new(), text: TextSettings::default(), typing_hidden: Vec::new(), censor: cryptiom_client_model::censor::Level::default().key().to_owned(), hide_gore: true, reply_ping_off: Vec::new(), zone: "system".to_owned(), autolock_minutes: 0, blur: cryptiom_client_model::censor::BlurQuality::default().key().to_owned(), displayed_time: Default::default(), audio: Default::default(), graphics: Default::default() }
+        Self { theme: String::new(), text: TextSettings::default(), typing_hidden: Vec::new(), censor: cryptiom_client_model::censor::Level::default().key().to_owned(), hide_gore: true, reply_ping_off: Vec::new(), zone: "system".to_owned(), autolock_minutes: 0, blur: cryptiom_client_model::censor::BlurQuality::default().key().to_owned(), displayed_time: Default::default(), audio: Default::default(), video: Default::default(), graphics: Default::default() }
     }
 }
 

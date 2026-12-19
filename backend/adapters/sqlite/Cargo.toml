@@ -8,6 +8,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Encrypts the database files (SQLCipher with its own OpenSSL). Off by default so the other builds are spared a vendored OpenSSL; see `encryption`.
+sqlcipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
 [dependencies]
 cryptiom-constants = { workspace = true }
 cryptiom-account-vault = { workspace = true }
@@ -17,6 +21,7 @@ cryptiom-crypto-suite = { workspace = true }
 cryptiom-eventing = { workspace = true }
 cryptiom-guild-state = { workspace = true }
 cryptiom-messaging = { workspace = true }
+cryptiom-sql = { workspace = true }
 cryptiom-storage = { workspace = true }
 rusqlite = { workspace = true }
 tempfile = { workspace = true }

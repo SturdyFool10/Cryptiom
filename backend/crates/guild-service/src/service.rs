@@ -11,6 +11,8 @@ use cryptiom_storage::{BlobMeta, GuildBackend, NewMessage, ReportRecord, StoredM
 
 use crate::directory::DeviceDirectory;
 
+mod transfer;
+
 /// An authenticated connection: the account and the device whose certificate was verified at login.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -69,6 +71,10 @@ pub struct GuildService<S> {
     installation: cryptiom_server_trust::InstallationKey,
     limiter: Mutex<RateLimiter<(Operation, Scope)>>,
     states: Mutex<HashMap<GuildId, GuildState>>,
+    /// Which guild an invite is in, learned as invites are looked up (an invite id is derived from its code, so it cannot be guessed to be enumerated).
+    invite_index: Mutex<HashMap<cryptiom_invites::InviteId, GuildId>>,
+    /// When the guilds were last searched for an invite no index entry named, and how many searches that second: a search of every guild is the one costly thing a stranger can ask for.
+    invite_scans: Mutex<(i64, u32)>,
     epochs: ChannelEpochs,
     voice: crate::voice::VoiceRegistry,
     presence: crate::presence::PresenceBoard,
@@ -94,7 +100,7 @@ fn store_err(e: cryptiom_storage::StoreError) -> ProtocolError {
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     pub fn new(store: Arc<S>, publisher: Arc<dyn EventPublisher>, directory: Arc<DeviceDirectory>, config: GuildServiceConfig) -> Self {
-        Self { store, publisher, directory, installation: config.installation_key, limiter: Mutex::new(RateLimiter::default()), states: Mutex::new(HashMap::new()), epochs: ChannelEpochs::default(), voice: Default::default(), presence: Default::default(), pings: Default::default(), ping_sink: std::sync::OnceLock::new(), typing: Default::default(), profiles: Default::default(), media: std::sync::OnceLock::new(), recovery: Mutex::new(None) }
+        Self { store, publisher, directory, installation: config.installation_key, limiter: Mutex::new(RateLimiter::default()), states: Mutex::new(HashMap::new()), invite_index: Mutex::new(HashMap::new()), invite_scans: Mutex::new((0, 0)), epochs: ChannelEpochs::default(), voice: Default::default(), presence: Default::default(), pings: Default::default(), ping_sink: std::sync::OnceLock::new(), typing: Default::default(), profiles: Default::default(), media: std::sync::OnceLock::new(), recovery: Mutex::new(None) }
     }
 
     /// Tells this server where its media relay is. Without it, `voice_media_grant` refuses.
@@ -144,6 +150,12 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let events = self.store.guild_log(&GuildScope::new(*guild), None, 100_000).map_err(store_err)?;
         let kinds = events.iter().map(|e| e.body.kind_name()).collect();
         Ok((self.state(guild)?.head(), kinds))
+    }
+
+    /// For tests: every event of the guild's log as the server stores it (the bytes it could read), oldest first.
+    #[doc(hidden)]
+    pub fn log_bytes_for_test(&self, guild: &GuildId) -> Result<Vec<Vec<u8>>, ProtocolError> {
+        Ok(self.store.guild_log(&GuildScope::new(*guild), None, 100_000).map_err(store_err)?.iter().map(|e| e.encode()).collect())
     }
 
     /// For tests: forgets cached guild states so the next call re-reads (and re-verifies) the stored log, as after
@@ -277,6 +289,39 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         Ok(state)
     }
 
+    /// The signed invite with this id, for someone who holds its code and so can ask for it by id without being a member (or signed in): they check it against
+    /// the code themselves, which is what makes it safe to hand to anyone. Revoked, expired and used-up invites are not found.
+    pub fn find_invite(&self, id: &cryptiom_invites::InviteId) -> Result<cryptiom_invites::Invite, ProtocolError> {
+        let missing = || perr(ErrorCode::NotFound, "no such invite");
+        let now = self.directory.now();
+        let usable = |state: &GuildState| {
+            state.invite(id).filter(|r| !r.revoked && !r.invite.is_expired(now) && (r.invite.max_uses == 0 || r.uses < r.invite.max_uses)).map(|r| r.invite.clone())
+        };
+        let known = self.invite_index.lock_or_recover().get(id).copied();
+        if let Some(guild) = known {
+            return usable(&self.state(&guild)?).ok_or_else(missing);
+        }
+        {
+            let mut scans = self.invite_scans.lock_or_recover();
+            let second = now.as_unix_micros() / 1_000_000;
+            if scans.0 != second {
+                *scans = (second, 0);
+            }
+            scans.1 += 1;
+            if scans.1 > cryptiom_constants::backend::guild_service::invites::SCANS_PER_SECOND {
+                return Err(ProtocolError { retry_after_ms: Some(1000), ..perr(ErrorCode::RateLimited, "too many invite lookups") });
+            }
+        }
+        for guild in self.store.guilds().map_err(store_err)? {
+            let state = self.state(&guild)?;
+            if state.invite(id).is_some() {
+                self.invite_index.lock_or_recover().insert(*id, guild);
+                return usable(&state).ok_or_else(missing);
+            }
+        }
+        Err(missing())
+    }
+
     fn check_clock(&self, sent_at: UtcMicros) -> Result<(), ProtocolError> {
         let now = self.directory.now();
         time::check_client_skew(sent_at, now).map_err(|c| ProtocolError { server_now: Some(now), ..perr(c, "client clock is too far from the server's") })
@@ -316,6 +361,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         }
 
         let mut state = self.state(guild)?;
+        self.refuse_if_moved(&state)?;
         state.apply(&ev, &self.directory.active_view()).map_err(|e| perr(e.code(), &e.to_string()))?;
         let scope = GuildScope::new(*guild);
         if let Err(e) = self.store.append_guild_event(&scope, &ev) {
@@ -388,6 +434,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let sender_key = self.directory.active_key(&session.account, &session.device).ok_or_else(|| perr(ErrorCode::Unauthenticated, "unknown, expired, or revoked device"))?;
         self.refuse_while_recovering(None)?;
         let state = self.state(guild)?;
+        self.refuse_if_moved(&state)?;
         let scope = GuildScope::new(*guild);
         let header = peek_header(envelope)?;
 
@@ -522,7 +569,8 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     /// The first half of an upload that arrives as a stream: everything that can be checked before the file is read (who may attach files
     /// here, the size limit, the rate limit and the hourly volume, all by the length the sender declared).
     pub fn begin_upload(&self, session: &Session, guild: &GuildId, channel: &ChannelId, id: [u8; 32], len: u64) -> Result<UploadSlot, ProtocolError> {
-        self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL | Permissions::ATTACH_FILES)?;
+        let state = self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL | Permissions::ATTACH_FILES)?;
+        self.refuse_if_moved(&state)?;
         if len > MAX_ATTACHMENT_BYTES as u64 {
             return Err(perr(ErrorCode::PayloadTooLarge, "attachment is over the size limit"));
         }
@@ -676,6 +724,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     pub fn submit_channel_epoch(&self, session: &Session, guild: &GuildId, channel: &ChannelId, bytes: &[u8]) -> Result<u64, ProtocolError> {
         let key = self.directory.active_key(&session.account, &session.device).ok_or_else(|| perr(ErrorCode::Unauthenticated, "unknown, expired, or revoked device"))?;
         let state = self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
+        self.refuse_if_moved(&state)?;
         let rec = cryptiom_group_keys::epoch::ChannelEpochRecord::decode(bytes).map_err(|e| perr(ErrorCode::UnsupportedCriticalField, &e.to_string()))?;
         if rec.channel_id != *channel || rec.distributor != session.account || rec.distributor_device != session.device {
             return Err(perr(ErrorCode::Forbidden, "the record names another channel or distributor"));
@@ -713,7 +762,8 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         if bytes.is_empty() || bytes.len() > MAX_GROUP_INFO {
             return Err(perr(ErrorCode::PayloadTooLarge, "group info is empty or too large"));
         }
-        self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
+        let state = self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
+        self.refuse_if_moved(&state)?;
         self.rate_limit(&Request { op: Operation::GuildEvent, account: session.account, device: session.device, channel: Some(*channel), guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
         if !self.store.put_group_info(&GuildScope::new(*guild), channel, epoch, bytes).map_err(store_err)? {
             return Err(perr(ErrorCode::StateConflict, "group info for this epoch already exists"));
@@ -734,7 +784,8 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         if bytes.is_empty() || bytes.len() > MAX_MLS_MESSAGE {
             return Err(perr(ErrorCode::PayloadTooLarge, "handshake message is empty or too large"));
         }
-        self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
+        let state = self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
+        self.refuse_if_moved(&state)?;
         self.rate_limit(&Request { op: Operation::GuildEvent, account: session.account, device: session.device, channel: Some(*channel), guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
         let seq = self.store.append_mls_message(&GuildScope::new(*guild), channel, bytes).map_err(store_err)?;
         self.publisher.publish(Event::ChannelEpochAdvanced { guild: *guild, channel: *channel, epoch: seq });

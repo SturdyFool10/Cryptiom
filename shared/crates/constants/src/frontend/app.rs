@@ -4,6 +4,8 @@ pub mod controller {
     use std::time::Duration;
     /// How often the worker looks for new messages when nothing else is happening.
     pub const POLL_EVERY: Duration = Duration::from_millis(1500);
+    /// How often a device in a call re-reads who is in it and sends its heartbeat, apart from the slower poll.
+    pub const CALL_TICK: Duration = Duration::from_millis(300);
     /// How often to ask who is typing in the channel on screen.
     pub const TYPING_LOOK_EVERY: Duration = Duration::from_millis(1500);
 }

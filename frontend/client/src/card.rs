@@ -159,6 +159,8 @@ pub struct Cards {
     /// Our card changed (or a server is new to us) and must be published at the next beat.
     pub(crate) dirty: bool,
     pub(crate) published_to: HashSet<[u8; 16]>,
+    /// The guilds our card went to sealed (one published before the guild had a key is sent again once it has).
+    pub(crate) published_sealed: HashSet<[u8; 16]>,
 }
 
 /// Whether these bytes look like a picture the interface can draw.

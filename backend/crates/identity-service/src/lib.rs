@@ -15,10 +15,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub mod dm;
+pub mod notes;
 pub mod pairing;
 pub mod passkeys;
 pub mod pings;
 pub mod registration;
+pub mod removal;
 pub mod team;
 
 use cryptiom_account_keys::{AccountBinding, AccountKeyLog, EventBody, LogEvent};
@@ -569,6 +571,12 @@ impl<S: IdentityStore> IdentityService<S> {
             // A computer being added: only if the key really is the one the id names, and it was never on the account (a
             // revoked or expired computer does not get back in this way).
             (Err(_), Some(key)) if key.device_id() == *device && log.devices().all(|d| d.cert.device_id != *device) => *key,
+            // A computer whose certificate ran out a while ago (it was off) may sign in with its password so it can renew the certificate: never one that was revoked, and
+            // not one that has been out of date for years. Every guild server still holds the old certificate to its dates until the renewal is in the log.
+            (Err(cryptiom_account_keys::AccountKeyError::CertExpired), _) => match log.device(device) {
+                Some(entry) if entry.revoked_at.is_none() && now.since(entry.cert.expires_at) <= cryptiom_constants::backend::identity_service::certs::EXPIRED_SIGN_IN_GRACE_MICROS => entry.cert.verifying_key().map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?,
+                _ => return Err(perr(ErrorCode::Unauthenticated, "device certificate is not valid at this time")),
+            },
             (Err(e), _) => return Err(perr(ErrorCode::Unauthenticated, &e.to_string())),
         };
         let assurance = if user_verified { Assurance::A2 } else { Assurance::A1 };
@@ -861,9 +869,13 @@ impl<S: IdentityStore> IdentityService<S> {
         self.store.set_status(account, AccountStatus::Active).map_err(store_err)
     }
 
-    /// Tombstones the account permanently.
+    /// Ends the account permanently: what the server holds for it that is not public is deleted, its name is freed, and it is tombstoned.
     pub fn delete(&self, account: &AccountRef) -> Result<(), ProtocolError> {
-        self.store.set_status(account, AccountStatus::Deleted).map_err(store_err)?;
+        // However it is asked for (the person, the team, the operator): the owner of the server is not ended, so the server is never left without one.
+        if self.store.team_owner(&self.issuer).map_err(store_err)? == Some(*account) {
+            return Err(perr(ErrorCode::Forbidden, "that account owns this server: it has to be handed to someone else first"));
+        }
+        self.store.purge_account(account).map_err(store_err)?;
         self.sessions.lock_or_recover().revoke_account(account);
         Ok(())
     }

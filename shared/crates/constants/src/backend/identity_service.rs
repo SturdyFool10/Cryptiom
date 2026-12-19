@@ -52,6 +52,11 @@ pub mod registration {
     pub const MODE_KEY: &str = "registration.mode";
     pub const QUESTIONS_KEY: &str = "registration.questions";
 }
+pub mod certs {
+    /// A computer whose certificate ran out can still sign in (with its password) for this long after, so that one that was off for months can renew it and carry on.
+    /// A certificate that was revoked, or has been out of date longer than this, cannot: that computer is added again.
+    pub const EXPIRED_SIGN_IN_GRACE_MICROS: i64 = 2 * 365 * 86_400 * 1_000_000;
+}
 pub mod team {
     pub const MAX_ROLES: usize = 50;
     pub const MAX_ROLE_NAME: usize = 32;

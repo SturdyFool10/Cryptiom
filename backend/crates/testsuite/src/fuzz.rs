@@ -172,7 +172,7 @@ fn guild_events_of_every_shape() {
         EventBody::ChannelUpsert { channel: ch },
         EventBody::InviteCreate { invite: Box::new(inv) },
         EventBody::Admission { invite_id: cryptiom_invites::InviteId([8; 16]), secret: [9; 32] },
-        EventBody::JoinRequest { invite_id: cryptiom_invites::InviteId([8; 16]), account_log_head: Head::new(2, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec!["because".into()] },
+        EventBody::JoinRequest { invite_id: cryptiom_invites::InviteId([8; 16]), account_log_head: Head::new(2, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec!["because".into()], wraps: vec![] },
         EventBody::TimedGrant { target: a, until: t(99), allow: Permissions::empty(), deny: Permissions::SEND_ENCRYPTED, add_roles: vec![[1; 16]], remove_roles: vec![] },
         EventBody::TimedClear { target: a },
         EventBody::ApplicationForm { questions: vec!["why?".into()] },

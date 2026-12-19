@@ -2,7 +2,7 @@
 
 pub const BACKUP_USAGE: &str = "usage: backup-verify <backup-file> <secret-key-file> <identity|guild>";
 pub mod admin {
-    pub const HELP: &str = "commands: identity suspend|unsuspend|delete <issuer-hex> <subject-hex> | identity invite <code> <days> <uses> | identity pending | identity approve|reject <issuer-hex> <subject-hex> | backup identity|guild <new-file-path>";
+    pub const HELP: &str = "commands: identity suspend|unsuspend|delete <issuer-hex> <subject-hex> | identity owner <issuer-hex> <subject-hex> (hand the server to another account) | identity invite <code> <days> <uses> | identity pending | identity approve|reject <issuer-hex> <subject-hex> | backup identity|guild <new-file-path>";
 }
 pub mod relay {
     use std::time::Duration;

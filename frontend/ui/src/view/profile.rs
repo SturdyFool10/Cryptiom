@@ -230,6 +230,15 @@ impl ClientView {
                 self.person_card = None;
             }
         }
+        // The owner can hand the server to another member (and cannot leave until they have).
+        let heir = g.members.iter().find(|m| m.account == account && !m.is_me && !m.is_owner);
+        if g.is_owner && let Some(heir) = heir {
+            let (message, command) = (format!("Hand \"{}\" over to {}? They become its owner and you become an ordinary member. This cannot be undone by you.", g.name, heir.name), Command::TransferGuild { guild: g.id.clone(), member: account.to_owned() });
+            if button(ui, t, &format!("member.owner.{account}"), "Make owner", false) {
+                self.ask(message, command);
+                self.person_card = None;
+            }
+        }
         if g.can(perm::MODERATE_MEMBERS) {
             let until = g.members.iter().find(|m| m.account == account).and_then(|m| m.timed_out_until);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX));

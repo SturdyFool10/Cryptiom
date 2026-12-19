@@ -611,7 +611,7 @@ fn the_server_counts_a_call_from_the_first_person_in_until_the_last_one_out_and_
     assert_eq!(g.w.svc.voice().started(&g.id, &vc), Some(began));
     let roster = g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap();
     assert!(roster.iter().all(|p| p.call_started_micros == began.as_unix_micros() && p.call_started_micros <= p.server_now_micros), "everyone is told the same start, and it is not in the future");
-    g.w.svc.voice_update(&bob.session, &g.id, false, false, true, false).unwrap();
+    g.w.svc.voice_update(&bob.session, &g.id, false, false, true, false, false).unwrap();
     assert!(g.w.svc.voice_participants(&bob.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.live), "live is the person's own word, shown to all");
     assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
     assert!(g.w.svc.voice().started(&g.id, &vc).is_none(), "an empty call is over: the next one starts afresh");
@@ -640,7 +640,7 @@ fn voice_channels_have_a_text_companion_and_joining_follows_the_permissions() {
 
     g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
     assert_eq!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().len(), 2);
-    g.w.svc.voice_update(&bob.session, &g.id, true, false, false, false).unwrap();
+    g.w.svc.voice_update(&bob.session, &g.id, true, false, false, false, false).unwrap();
     assert!(g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().iter().any(|p| p.account == bob.acct && p.muted));
     assert!(g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
     assert!(!g.w.svc.voice_leave(&bob.session, &g.id).unwrap());
@@ -680,15 +680,16 @@ fn a_device_that_stops_sending_heartbeats_leaves_the_call_and_one_that_keeps_sen
     let vc = call_channel(&g, ChannelKind::Voice, 0);
     g.w.svc.voice_join(&alice.session, &g.id, &vc, &call_join(&g, &alice, vc)).unwrap();
     g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
-    // Alice keeps sending a heartbeat every ten seconds; Bob's app was closed and sends none.
+    // Alice keeps sending a heartbeat on time; Bob's app was closed and sends none.
+    let beat = cryptiom_constants::backend::guild_service::voice::HEARTBEAT_SECS as i64;
     for _ in 0..3 {
-        g.w.tick(10);
+        g.w.tick(beat);
         g.w.svc.voice_heartbeat(&alice.session, &g.id).unwrap();
         assert_eq!(g.w.svc.sweep_voice(), 0, "nobody has been silent for longer than three heartbeats yet");
     }
-    g.w.tick(10);
+    g.w.tick(beat);
     g.w.svc.voice_heartbeat(&alice.session, &g.id).unwrap();
-    assert_eq!(g.w.svc.sweep_voice(), 1, "forty seconds without a heartbeat: Bob is dropped");
+    assert_eq!(g.w.svc.sweep_voice(), 1, "four heartbeats without one from Bob: he is dropped");
     let left: Vec<_> = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap().iter().map(|p| p.account).collect();
     assert_eq!(left, vec![alice.acct], "and only Alice is in the list");
     assert_eq!(code(g.w.svc.voice_heartbeat(&bob.session, &g.id)), ErrorCode::NotFound, "a device that was dropped is told it is not in a call");
@@ -831,7 +832,7 @@ fn moderators_mute_deafen_and_move_and_the_relay_is_what_holds_them_to_it() {
     // Priority speaking is a tool that is asked for, not the default: carol may, and has not asked yet.
     let roster = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap();
     assert!(!roster.iter().find(|p| p.account == carol.acct).unwrap().priority, "holding the permission is not asking for it");
-    g.w.svc.voice_update(&carol.session, &g.id, false, false, false, true).unwrap();
+    g.w.svc.voice_update(&carol.session, &g.id, false, false, false, true, false).unwrap();
     let roster = g.w.svc.voice_participants(&alice.session, &g.id, &vc).unwrap();
     assert!(roster.iter().find(|p| p.account == carol.acct).unwrap().priority, "the server marks who holds priority speaker and asked for it");
     assert!(!roster.iter().find(|p| p.account == bob.acct).unwrap().priority);
@@ -883,3 +884,30 @@ fn moderators_mute_deafen_and_move_and_the_relay_is_what_holds_them_to_it() {
     assert_eq!(g.w.svc.voice_moved(&bob.session, &g.id).unwrap(), None, "asking clears it");
     assert_eq!(code(g.w.svc.voice_moderate(&alice.session, &g.id, &vc, &bob.acct, A::Mute(true))), ErrorCode::NotFound, "no longer here");
 }
+
+#[test]
+fn a_camera_goes_on_only_where_the_channel_allows_video_and_is_shown_as_the_persons_own_word() {
+    let g = with_guild();
+    let (alice, bob) = (g.w.account(true), g.w.account(true));
+    g.join(&alice);
+    g.join(&bob);
+    let open = call_channel(&g, ChannelKind::Voice, 0);
+    // A second channel where everyone is refused cameras.
+    let no_cameras = ChannelId::new_v7();
+    let ch = Channel { id: no_cameras, meta: vec![], kind: ChannelKind::Voice, overwrites: vec![cryptiom_guild_state::Overwrite { target: cryptiom_guild_state::OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::VIDEO }], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 2, user_limit: 0, nsfw: false, attached_to: None };
+    g.submit(&g.owner_ref(), EventBody::ChannelUpsert { channel: ch }).unwrap();
+
+    g.w.svc.voice_join(&alice.session, &g.id, &open, &call_join(&g, &alice, open)).unwrap();
+    g.w.svc.voice_update(&alice.session, &g.id, false, false, false, false, true).unwrap();
+    assert!(g.w.svc.voice_participants(&alice.session, &g.id, &open).unwrap().iter().any(|p| p.camera && !p.live), "allowed here, and that is a camera, not the LIVE mark");
+
+    g.w.svc.voice_join(&bob.session, &g.id, &no_cameras, &call_join(&g, &bob, no_cameras)).unwrap();
+    assert_eq!(code(g.w.svc.voice_update(&bob.session, &g.id, false, false, false, false, true)), ErrorCode::Forbidden, "refused where video is denied");
+    assert!(g.w.svc.voice_participants(&bob.session, &g.id, &no_cameras).unwrap().iter().all(|p| !p.camera), "and not shown as on");
+    // Going live is its own thing: it needs no camera, and a channel that does not allow cameras does not stop it.
+    g.w.svc.voice_update(&bob.session, &g.id, false, false, true, false, false).unwrap();
+    assert!(g.w.svc.voice_participants(&bob.session, &g.id, &no_cameras).unwrap().iter().any(|p| p.live && !p.camera));
+    g.w.svc.voice_update(&bob.session, &g.id, true, false, false, false, false).unwrap();
+}
+
+mod moving_tests;

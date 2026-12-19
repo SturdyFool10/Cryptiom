@@ -202,8 +202,8 @@ impl AccountKeyLog {
     }
 
     /// Verifies a certificate presented by a peer against this log: it must be recorded in the log,
-    /// signed by the ARK that was current when it was added, within its validity window at `now`, and
-    /// not revoked as of `now`.
+    /// signed by the ARK that was current when it was added, within its validity window at `now` (or
+    /// renewed by the same device with the same keys, whose current certificate is), and not revoked as of `now`.
     pub fn verify_cert(&self, cert: &DeviceCert, now: UtcMicros) -> Result<(), AccountKeyError> {
         let entry = self.devices.get(&cert.device_id).ok_or(AccountKeyError::UnknownDevice)?;
         // Judged at `now`: a revocation recorded after that time does not retroactively void a message
@@ -218,7 +218,12 @@ impl AccountKeyLog {
             return Err(AccountKeyError::BadCert("certificate is not recorded in the account log"));
         }
         cert.verify_signature(&self.ark_for_event(cert.log_seq)?)?;
-        cert.check_time(now)
+        match cert.check_time(now) {
+            // An older certificate of a device that has renewed it (the renewal keeps the keys): what other computers hold inside their key groups was made with the
+            // certificate the device had then, and stays good for as long as the device's current certificate is.
+            Err(AccountKeyError::CertExpired) if entry.cert.signing_key == cert.signing_key && entry.cert.hpke_key == cert.hpke_key => entry.cert.check_time(now),
+            other => other,
+        }
     }
 
     /// The device's certificate if it is currently usable.
@@ -446,6 +451,21 @@ mod tests {
         assert_eq!(log.verify_cert(&cert, t(-1)), Err(AccountKeyError::CertExpired), "not yet valid");
         assert!(DeviceCert::issue(&ark, a, &d.sk.verifying_key(), d.hpke_pk, DeviceKind::Person, t(0), 181 * DAY, 0).is_err());
         assert!(DeviceCert::issue(&ark, a, &d.sk.verifying_key(), d.hpke_pk, DeviceKind::Person, t(0), 0, 0).is_err());
+    }
+
+    #[test]
+    fn what_a_device_made_with_an_old_certificate_stays_good_while_it_has_a_current_one_and_not_without() {
+        let (mut log, ark, d, cert, a) = log_with_device();
+        // Out of date and never renewed: no.
+        assert_eq!(log.verify_cert(&cert, t(100)), Err(AccountKeyError::CertExpired));
+        // Renewed: the certificate held inside someone's key group (the old one) checks out against the log, as long as the current one is in date.
+        let renewed = log.add_device(&ark, a, &d.sk.verifying_key(), d.hpke_pk, DeviceKind::Person, t(100), 90 * DAY).unwrap();
+        assert!(log.verify_cert(&cert, t(120)).is_ok());
+        assert!(log.verify_cert(&renewed, t(120)).is_ok());
+        assert_eq!(log.verify_cert(&cert, t(200)), Err(AccountKeyError::CertExpired), "the current one ran out too");
+        // A different device's old certificate is not helped by this one's renewal, and a revoked device is not helped by anything.
+        log.revoke_device(&ark, cert.device_id, t(130)).unwrap();
+        assert_eq!(log.verify_cert(&cert, t(140)), Err(AccountKeyError::Revoked));
     }
 
     #[test]

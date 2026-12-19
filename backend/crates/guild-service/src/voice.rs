@@ -39,7 +39,7 @@ pub struct MediaGrant {
     pub session_until: UtcMicros,
 }
 
-pub use cryptiom_constants::backend::guild_service::voice::{HEARTBEAT_SECS, IDLE_TTL_MICROS, SWEEP_SECS};
+pub use cryptiom_constants::backend::guild_service::voice::IDLE_TTL_MICROS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Participant {
@@ -67,6 +67,8 @@ pub struct Participant {
     pub wants_priority: bool,
     /// Broadcasting (the red LIVE mark beside their name): their own client says so.
     pub live: bool,
+    /// Their camera is on (allowed only with VIDEO in the channel). Everyone shows a person's picture only while this says it is on.
+    pub camera: bool,
     /// When the call began, in Unix microseconds by the server's clock: the moment the first person joined an empty call, kept until it is empty again. The same for
     /// everyone in it. Filled in when a roster is handed out (zero elsewhere).
     pub call_started_micros: i64,
@@ -211,8 +213,23 @@ fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
 }
 
 impl<S: GuildBackend + 'static> GuildService<S> {
+    /// Tells the media relay to end a participant's session now, so someone who was removed, moved or went silent stops being heard at once and not when their ticket
+    /// runs out. Best effort (a datagram): a relay that does not get it still ends the session with the ticket.
+    fn revoke_on_relay(&self, guild: GuildId, channel: ChannelId, slot: u32) {
+        use std::net::ToSocketAddrs;
+        let Some(relay) = self.media_relay() else { return };
+        let Some(addr) = relay.address.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return };
+        let datagram = cryptiom_voice::relay::revoke_datagram(self.installation_signing_key(), (*guild.as_bytes(), *channel.as_bytes()), slot, self.directory_public().now());
+        let bind = if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+        // Best effort: nothing to do about a failure but let the ticket run out.
+        let _ = std::net::UdpSocket::bind(bind).and_then(|s| s.send_to(&datagram, addr));
+    }
+
     fn announce_voice(&self, guild: GuildId, channel: ChannelId, p: &Participant, present: bool) {
-        self.publish(Event::VoiceStateChanged { guild, channel, account: p.account, present, speaker: p.speaker, muted: p.muted, deafened: p.deafened, hand_raised: p.hand_raised, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority, live: p.live });
+        if !present {
+            self.revoke_on_relay(guild, channel, p.slot);
+        }
+        self.publish(Event::VoiceStateChanged { guild, channel, account: p.account, present, speaker: p.speaker, muted: p.muted, deafened: p.deafened, hand_raised: p.hand_raised, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority, live: p.live, camera: p.camera });
     }
 
     fn voice_channel_state(&self, session: &Session, guild: &GuildId, channel: &ChannelId, need: Permissions) -> Result<(GuildState, ChannelKind), ProtocolError> {
@@ -234,6 +251,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     /// any other call in this guild. Returns the participants after the join.
     pub fn voice_join(&self, session: &Session, guild: &GuildId, channel: &ChannelId, call_join: &[u8]) -> Result<Vec<Participant>, ProtocolError> {
         let (state, kind) = self.voice_channel_state(session, guild, channel, Permissions::VIEW_CHANNEL | Permissions::CONNECT_VOICE)?;
+        self.refuse_if_moved(&state)?;
         let cj = CallJoin::decode(call_join).map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?;
         if cj.guild != *guild || cj.channel != *channel || cj.account != session.account || cj.device != session.device {
             return Err(perr(ErrorCode::Forbidden, "the call-join names another guild, channel, or device"));
@@ -256,7 +274,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             ChannelKind::Stage => perms.contains(Permissions::MANAGE_CHANNELS),
             _ => perms.contains(Permissions::SPEAK),
         };
-        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: false, may_priority: perms.contains(Permissions::PRIORITY_SPEAKER), wants_priority: false, live: false, call_started_micros: 0, server_now_micros: 0 };
+        let p = Participant { account: session.account, slot: self.voice().alloc_slot(*guild, *channel), device: session.device, joined_at: now, last_seen: now, muted: false, deafened: false, speaker, hand_raised: false, server_muted: false, server_deafened: false, priority: false, may_priority: perms.contains(Permissions::PRIORITY_SPEAKER), wants_priority: false, live: false, camera: false, call_started_micros: 0, server_now_micros: 0 };
         self.voice().put(*guild, *channel, p.clone());
         self.announce_voice(*guild, *channel, &p, true);
         Ok(self.roster_of(guild, channel))
@@ -307,14 +325,26 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.voice().update(guild, &session.account, |p| p.last_seen = now).map(|_| ()).ok_or_else(|| perr(ErrorCode::NotFound, "not in a voice channel"))
     }
 
-    /// Self mute, deafen, live and priority speaking (which only takes effect with PRIORITY_SPEAKER). Also counts as a sign of life.
-    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool, priority: bool) -> Result<(), ProtocolError> {
+    /// Self mute, deafen, live (the LIVE mark), camera and priority speaking (which only takes effect with PRIORITY_SPEAKER). Also counts as a sign of life.
+    ///
+    /// The server cannot see what is sent, so this is where a camera is allowed: turning one on needs VIDEO in the channel, and what everyone else shows of a person is only
+    /// what this says they have on. A person without the right who sends video anyway is not shown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn voice_update(&self, session: &Session, guild: &GuildId, muted: bool, deafened: bool, live: bool, priority: bool, camera: bool) -> Result<(), ProtocolError> {
         self.authenticate_public(session)?;
+        if camera {
+            let (channel, _) = self.voice().update(guild, &session.account, |_| {}).ok_or_else(|| perr(ErrorCode::NotFound, "not in a voice channel"))?;
+            let state = self.state_public(guild)?;
+            if !state.permissions_in(&session.account, &channel).contains(Permissions::VIDEO) {
+                return Err(perr(ErrorCode::Forbidden, "you may not turn a camera on in this channel"));
+            }
+        }
         let now = self.directory_public().now();
         let (ch, p) = self.voice().update(guild, &session.account, |p| {
             p.muted = muted;
             p.deafened = deafened;
             p.live = live;
+            p.camera = camera;
             p.wants_priority = priority;
             p.priority = priority && p.may_priority;
             p.last_seen = now;

@@ -11,7 +11,7 @@ use super::*;
 const NAV: [(&str, &[(SettingsPage, &str)]); 4] = [
     ("ACCOUNT", &[(SettingsPage::MyAccount, "My account"), (SettingsPage::Profile, "Profile"), (SettingsPage::Devices, "Computers and sign-in"), (SettingsPage::Privacy, "Privacy"), (SettingsPage::Security, "Security")]),
     ("DISPLAY", &[(SettingsPage::Appearance, "Appearance"), (SettingsPage::Text, "Text and fonts"), (SettingsPage::Graphics, "Graphics"), (SettingsPage::DateTime, "Date and time")]),
-    ("SOUND", &[(SettingsPage::Voice, "Sound")]),
+    ("SOUND AND VIDEO", &[(SettingsPage::Voice, "Sound"), (SettingsPage::Video, "Camera and video")]),
     ("ADVANCED", &[(SettingsPage::Advanced, "Advanced")]),
 ];
 
@@ -114,6 +114,7 @@ impl ClientView {
             }
             SettingsPage::Graphics => self.graphics_page(ui, t),
             SettingsPage::Voice => self.sound_page(ui, t),
+            SettingsPage::Video => self.video_page(ui, t),
             SettingsPage::Advanced => self.advanced_page(ui, t),
             SettingsPage::DateTime => {
                 ui.text("Date and time", &text(t, 26, false));
@@ -356,6 +357,15 @@ impl ClientView {
                 ui.text("Revoking a lost computer stops it signing in and removes it from your communities' keys, so it reads nothing new.", &text(t, 12, true));
             }
         });
+        self.group(ui, t, ("devices.move", "Move to another server"), 1, false, |this: &mut Self, ui: &mut Ui<'_>| {
+            ui.text("Your account lives on one identity server. You can move it to another: you keep your keys, your servers and your conversations, and the people you talk to are told. Old mentions of you find you at the new place.", &text(t, 13, true));
+            if button(ui, t, "account.move", "Move my account...", false) && this.busy.is_none() {
+                for id in ["form.moveacct.link", "form.moveacct.invite", "form.moveacct.password"] {
+                    this.set_field(id, "");
+                }
+                this.form = Some(Form::MoveAccount);
+            }
+        });
         self.group(ui, t, ("devices.passkeys", "Passkeys"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
             ui.text("Passkey: a security key or your phone, asked for after your password. Once added, signing in needs it.", &text(t, 13, true));
             {
@@ -443,6 +453,14 @@ impl ClientView {
             }
             this.clear("duress.passphrase");
             this.status(ui, t);
+        });
+        self.group(ui, t, ("security.delete", "Delete my account"), 1, false, |this: &mut Self, ui: &mut Ui<'_>| {
+            ui.text("Ends this account for good. Its identity server deletes everything it holds for it (your password, your keys' backup, your picture, your waiting messages) and frees your username; you leave every server you are in, and your keys and messages are removed from this computer. It cannot be undone. If you own a server, or the identity server your account is on, hand it to someone else first.", &text(t, 13, true));
+            if button(ui, t, "account.delete", "Delete my account...", false) && this.busy.is_none() {
+                this.set_field("form.delete.password", "");
+                this.set_field("form.delete.confirm", "");
+                this.form = Some(Form::DeleteAccount);
+            }
         });
     }
 

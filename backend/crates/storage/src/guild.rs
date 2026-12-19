@@ -71,6 +71,11 @@ pub trait MessageStore: Send + Sync {
     /// `(last channel_seq, chain_hash)`; `(0, zeros)` for an empty channel.
     fn channel_head(&self, scope: &GuildScope, channel: &ChannelId) -> Result<Head>;
 
+    /// Stores a message that came with a guild that moved here, at the place it had (`msg.channel_seq`, which must be the next one in its channel; one already stored
+    /// is left as it is and gives `false`). `sign` makes this server's receipt from the chain hash so far. A deleted message (no envelope) is kept as it was. No
+    /// delivery is queued: nobody is told about what was already old.
+    fn import_message(&self, scope: &GuildScope, channel: &ChannelId, msg: &StoredMessage, sign: &dyn Fn(&[u8; 32]) -> Receipt) -> Result<bool>;
+
     fn lookup_envelope_hash(&self, scope: &GuildScope, id: &MessageId) -> Result<Option<[u8; 32]>>;
 
     fn lookup_author(&self, scope: &GuildScope, id: &[u8; 16]) -> Result<Option<AccountRef>>;

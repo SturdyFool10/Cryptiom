@@ -91,10 +91,15 @@ fn set_fullscreen(ui: &mut Ui<'_>, on: bool) {
 
 /// Writes a decoded picture into the player's texture, making it (again) when there is none or the size changed.
 pub(super) fn upload(ui: &mut Ui<'_>, texture: &mut Option<VideoTexture>, frame: &cryptiom_video::Frame) {
+    upload_rgba(ui, texture, &frame.rgba, frame.width, frame.height);
+}
+
+/// Writes RGBA pixels into a texture, making it (again) when there is none or the size changed.
+pub(super) fn upload_rgba(ui: &mut Ui<'_>, texture: &mut Option<VideoTexture>, rgba: &[u8], width: u32, height: u32) {
     let mut engine = ui.engine();
     let mut assets = engine.assets();
-    if let Some(t) = texture.as_ref().filter(|t| t.width == frame.width && t.height == frame.height) {
-        if let Err(e) = assets.update_texture(t.asset, &frame.rgba) {
+    if let Some(t) = texture.as_ref().filter(|t| t.width == width && t.height == height) {
+        if let Err(e) = assets.update_texture(t.asset, rgba) {
             tracing::warn!(error = %e, "a picture of the video could not be shown");
         }
         return;
@@ -102,9 +107,9 @@ pub(super) fn upload(ui: &mut Ui<'_>, texture: &mut Option<VideoTexture>, frame:
     if let Some(old) = texture.take() {
         let _ = assets.unload(old.asset);
     }
-    match assets.create_texture(&frame.rgba, frame.width, frame.height, TexturePixelFormat::Rgba8, TextureColorSpace::Srgb, TextureKind::ColorAlpha, "video", false, false) {
+    match assets.create_texture(rgba, width, height, TexturePixelFormat::Rgba8, TextureColorSpace::Srgb, TextureKind::ColorAlpha, "video", false, false) {
         Ok(asset) => match assets.texture_handle(asset) {
-            Ok(handle) => *texture = Some(VideoTexture { asset, handle, width: frame.width, height: frame.height }),
+            Ok(handle) => *texture = Some(VideoTexture { asset, handle, width, height }),
             Err(e) => tracing::warn!(error = %e, "the video's picture has no texture"),
         },
         Err(e) => tracing::warn!(error = %e, "the video's picture could not be made"),

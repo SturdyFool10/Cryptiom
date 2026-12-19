@@ -748,4 +748,28 @@ mod tests {
         let restored = MlsDevice::restore(&key, &cert, &dev.export_state().unwrap()).unwrap();
         assert!(restored.load_group(ch).unwrap().is_none());
     }
+
+    #[test]
+    fn a_members_commits_leave_as_private_messages_and_only_a_joiners_are_in_the_clear() {
+        // What the guild's server stores of a key change (it stores every handshake message) must not say what the change was. A member's commit is a private message;
+        // an external commit (someone joining) has to be a public message (RFC 9420 section 12.4.3.2), and says only that someone joined.
+        let mut a = account();
+        let (dev, _) = device(&mut a);
+        let ch = ChannelId::new_v7();
+        let mut g = dev.create_group(ch).unwrap();
+        let kind = |bytes: &[u8]| match MlsMessageIn::tls_deserialize_exact(bytes).unwrap().extract() {
+            MlsMessageBodyIn::PrivateMessage(_) => "private",
+            MlsMessageBodyIn::PublicMessage(_) => "public",
+            _ => "other",
+        };
+        let refresh = g.refresh(&dev).unwrap();
+        assert_eq!(kind(&refresh), "private", "a key update is a private message");
+        let mut b = account();
+        let (dev_b, _) = device(&mut b);
+        let (bob_kp, _) = (dev_b.key_package().unwrap(), 0);
+        let (commit, _welcome) = g.add(&dev, &[bob_kp], &|_| true).unwrap();
+        assert_eq!(kind(&commit), "private", "adding someone is a private message");
+        let removal = g.remove(&dev, &dev_b.device_id(), &|_| true).unwrap();
+        assert_eq!(kind(&removal), "private", "and so is removing someone");
+    }
 }

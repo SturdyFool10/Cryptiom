@@ -382,3 +382,93 @@ pub fn mls_conformance(store: &dyn crate::EpochStore) {
     assert_eq!(store.mls_messages(&scope, &a, 1, 1).unwrap(), vec![(2, b"c2".to_vec())]);
     assert!(store.mls_messages(&scope, &a, 3, 10).unwrap().is_empty());
 }
+
+/// The team's list of users, deleting an account's data, and handing the server to someone else.
+pub fn account_admin_conformance(store: &dyn IdentityStore) {
+    let issuer = IssuerId::from_bytes([8; 16]);
+    store.create_realm(&RealmRecord { issuer, public_key: [3; 32] }).unwrap();
+    let make = |handle: &str, at: i64| {
+        let who = acct();
+        let rec = AccountRecord { subject: who.subject, handle: handle.into(), status: AccountStatus::Active, created_at: t(at) };
+        store.create_account(&issuer, &rec, b"genesis", b"binding").unwrap();
+        AccountRef::new(issuer, who.subject)
+    };
+    // The first account on a server is its owner.
+    let alice = make("alice", 1);
+    assert!(store.team_claim_owner(&alice).unwrap());
+    let (bob, _odd, pct) = (make("Bobby", 2), make("a_b", 3), make("100%", 4));
+    store.set_status(&bob, AccountStatus::Suspended).unwrap();
+
+    // Newest first, in pages, with the number that match in all.
+    let (page, total) = store.accounts_page(&issuer, "", None, 0, 3).unwrap();
+    assert_eq!((total, page.iter().map(|r| r.handle.as_str()).collect::<Vec<_>>()), (4, vec!["100%", "a_b", "Bobby"]));
+    let (page, _) = store.accounts_page(&issuer, "", None, 3, 3).unwrap();
+    assert_eq!(page.iter().map(|r| r.handle.as_str()).collect::<Vec<_>>(), ["alice"]);
+    assert!(store.accounts_page(&issuer, "", None, 10, 3).unwrap().0.is_empty());
+    // A search is text in any case, a state narrows it, and `%` and `_` are only themselves.
+    assert_eq!(store.accounts_page(&issuer, "BOB", None, 0, 10).unwrap().0.len(), 1);
+    assert_eq!(store.accounts_page(&issuer, "", Some(AccountStatus::Suspended), 0, 10).unwrap().1, 1);
+    assert_eq!(store.accounts_page(&issuer, "%", None, 0, 10).unwrap().0.iter().map(|r| r.handle.as_str()).collect::<Vec<_>>(), ["100%"], "a percent sign is not a wildcard");
+    assert_eq!(store.accounts_page(&issuer, "a_b", None, 0, 10).unwrap().0.len(), 1, "an underscore is not a single-character wildcard");
+    assert_eq!(store.accounts_page(&issuer, "' OR 1=1 --", None, 0, 10).unwrap().1, 0);
+
+    // Ownership moves in one step, and only from whoever has it.
+    assert_eq!(store.team_owner(&issuer).unwrap(), Some(alice));
+    assert!(!store.team_transfer_owner(&issuer, &pct, &bob).unwrap(), "not the owner");
+    assert!(store.team_transfer_owner(&issuer, &alice, &pct).unwrap());
+    assert_eq!(store.team_owner(&issuer).unwrap(), Some(pct));
+    assert!(!store.team_transfer_owner(&issuer, &alice, &bob).unwrap(), "the old owner no longer is");
+
+    // Deleting an account's data: what is private goes, the log stays, the handle is free again.
+    let cred = Credential { id: vec![1], kind: CredentialKind::Native, data: vec![9; 32], user_verification: true, created_at: t(2) };
+    store.add_credential(&alice, &cred).unwrap();
+    store.set_avatar(&alice, Some(b"picture")).unwrap();
+    store.set_dm_policy(&alice, DmPolicy::default()).unwrap();
+    store.team_assign(&alice, &[5; 16], true).ok();
+    store.purge_account(&alice).unwrap();
+    assert!(store.credentials(&alice).unwrap().is_empty() && store.avatar(&alice).unwrap().is_none());
+    assert_eq!(store.account(&issuer, &alice.subject).unwrap().unwrap().status, AccountStatus::Deleted);
+    assert_eq!(store.account_log(&alice).unwrap().len(), 1, "what the account signed can still be checked");
+    assert_eq!(store.account_by_handle(&issuer, "alice").unwrap(), None, "the name is free");
+    let again = make("alice", 9);
+    assert_ne!(again, alice);
+    assert!(matches!(store.purge_account(&AccountRef::new(issuer, acct().subject)), Err(StoreError::NotFound)));
+}
+
+/// Notes left at an account's identity server about guilds that moved.
+pub fn guild_note_conformance(store: &dyn IdentityStore) {
+    let issuer = IssuerId::from_bytes([6; 16]);
+    store.create_realm(&RealmRecord { issuer, public_key: [3; 32] }).unwrap();
+    let who = acct();
+    let a = AccountRef::new(issuer, who.subject);
+    store.create_account(&issuer, &AccountRecord { subject: who.subject, handle: "noted".into(), status: AccountStatus::Active, created_at: t(1) }, b"g", b"b").unwrap();
+    let (g1, g2, g3) = ([1u8; 16], [2u8; 16], [3u8; 16]);
+    let long_ago = t(0);
+    // Left, newest first; the same link again only refreshes it.
+    store.put_guild_note(&a, &g1, "cryptiom://server/one", t(10), 3, 2, long_ago).unwrap();
+    store.put_guild_note(&a, &g1, "cryptiom://server/two", t(20), 3, 2, long_ago).unwrap();
+    store.put_guild_note(&a, &g1, "cryptiom://server/one", t(30), 3, 2, long_ago).unwrap();
+    let notes = store.guild_notes(&a).unwrap();
+    assert_eq!(notes.iter().map(|n| (n.link.as_str(), n.at)).collect::<Vec<_>>(), [("cryptiom://server/one", t(30)), ("cryptiom://server/two", t(20))]);
+    // At most three links for one guild: the oldest goes.
+    store.put_guild_note(&a, &g1, "cryptiom://server/three", t(40), 3, 2, long_ago).unwrap();
+    store.put_guild_note(&a, &g1, "cryptiom://server/four", t(50), 3, 2, long_ago).unwrap();
+    let links: Vec<String> = store.guild_notes(&a).unwrap().into_iter().map(|n| n.link).collect();
+    assert_eq!(links, ["cryptiom://server/four", "cryptiom://server/three", "cryptiom://server/one"]);
+    // At most two guilds for one account: the one whose newest note is the oldest goes.
+    store.put_guild_note(&a, &g2, "cryptiom://server/x", t(60), 3, 2, long_ago).unwrap();
+    store.put_guild_note(&a, &g3, "cryptiom://server/y", t(70), 3, 2, long_ago).unwrap();
+    let guilds: std::collections::BTreeSet<[u8; 16]> = store.guild_notes(&a).unwrap().into_iter().map(|n| n.guild).collect();
+    assert_eq!(guilds, [g2, g3].into_iter().collect());
+    // Old notes go as a new one is left, and a guild is forgotten when it is found.
+    store.put_guild_note(&a, &g2, "cryptiom://server/z", t(100), 3, 2, t(65)).unwrap();
+    assert_eq!(store.guild_notes(&a).unwrap().iter().map(|n| n.link.as_str()).collect::<Vec<_>>(), ["cryptiom://server/z", "cryptiom://server/y"]);
+    assert_eq!(store.delete_guild_notes(&a, &g3).unwrap(), 1);
+    assert_eq!(store.guild_notes(&a).unwrap().len(), 1);
+    // Hostile text is only data.
+    store.put_guild_note(&a, &g2, "x'); DROP TABLE guild_notes; --", t(110), 3, 2, long_ago).unwrap();
+    assert_eq!(store.guild_notes(&a).unwrap().len(), 2);
+    // Ending the account takes its notes.
+    store.purge_account(&a).unwrap();
+    assert!(store.guild_notes(&a).unwrap().is_empty());
+}

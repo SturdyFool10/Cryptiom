@@ -14,6 +14,8 @@ fn guild_store_passes_the_conformance_suite() {
 fn identity_store_passes_the_conformance_suite() {
     conformance::identity_conformance(&SqliteStore::open_identity_in_memory().unwrap());
     conformance::dm_conformance(&SqliteStore::open_identity_in_memory().unwrap());
+    conformance::account_admin_conformance(&SqliteStore::open_identity_in_memory().unwrap());
+    conformance::guild_note_conformance(&SqliteStore::open_identity_in_memory().unwrap());
 }
 
 #[test]
@@ -239,4 +241,81 @@ fn uploaded_files_are_kept_on_disk_as_they_arrived_checked_and_removed_with_thei
     assert_eq!(s.delete_blobs_for_message(&g, &m).unwrap(), 1);
     assert!(walk(&dir.path().join("guild.blobs")).is_empty());
     assert!(s.open_blob(&g, &id).unwrap().is_none());
+}
+
+// ---- SQL injection -------------------------------------------------------------------------------------------------------------------------------------------------
+
+/// Every call that runs SQL passes the text of the query as one of the `cryptiom-sql` crate's embedded files (or says, on the same line, why it is one of the program's own fixed texts: `sql-static`).
+/// So nothing that came from outside (a handle, a name, a search) can ever become part of a query's text: it can only be a bound value. This reads the adapters' own source.
+#[test]
+fn no_query_is_built_from_text_that_could_have_come_from_outside() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![];
+    for dir in [here.join("src"), here.join("../postgres/src")] {
+        for entry in std::fs::read_dir(&dir).map(|d| d.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+            let path = entry.path();
+            // This file only talks about queries; it does not run any.
+            if path.extension().is_some_and(|e| e == "rs") && path.file_name().is_some_and(|n| n != "tests.rs") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(!files.is_empty());
+    // The calls that take the text of a query. (A prepared statement's own `query_map(params)` and `execute(params)` take values, not text: those begin with `params!` or a list.)
+    let calls = [".execute(", ".execute_batch(", ".prepare(", ".prepare_cached(", ".query_row(", ".query_one(", ".batch_execute(", ".simple_query("];
+    let mut checked = 0;
+    let mut bad = vec![];
+    for path in files {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        // Only what is not test code: from the start of the file to a `#[cfg(test)]` that opens a test module.
+        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        let lines: Vec<&str> = code.lines().collect();
+        for (n, line) in lines.iter().enumerate() {
+            for call in calls {
+                let mut from = 0;
+                while let Some(at) = line.get(from..).and_then(|l| l.find(call)) {
+                    let after = &line[from + at + call.len()..];
+                    // The query text may start on the next line (a raw string after the bracket).
+                    let rest = if after.trim().is_empty() { lines.get(n + 1).copied().unwrap_or_default() } else { after };
+                    let rest = rest.trim_start().trim_start_matches('&').trim_start();
+                    let values = rest.starts_with("params!") || rest.starts_with('[') || rest.starts_with("&[") || rest.starts_with("rusqlite::params");
+                    let literal = values || rest.starts_with("sql::");
+                    checked += 1;
+                    if !literal && !line.contains("sql-static") {
+                        bad.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
+                    }
+                    from += at + call.len();
+                }
+            }
+        }
+    }
+    assert!(checked > 50, "the scan looked at {checked} calls: it is not finding the queries");
+    assert!(bad.is_empty(), "a query is not a literal:\n{}", bad.join("\n"));
+}
+
+/// Hostile text is only ever data: it is stored and found as it is, and nothing else happens.
+#[test]
+fn text_made_to_break_a_query_is_stored_and_found_as_it_is_and_breaks_nothing() {
+    use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
+    use cryptiom_storage::{AccountRecord, AccountStatus, IdentityStore, RealmRecord};
+    let store = SqliteStore::open_identity_in_memory().unwrap();
+    let issuer = IssuerId::from_bytes([9; 16]);
+    store.create_realm(&RealmRecord { issuer, public_key: [3; 32] }).unwrap();
+    let hostile = ["x'); DROP TABLE accounts; --", "' OR '1'='1", "\" OR 1=1 --", "a%", "_", "robert'); DELETE FROM accounts WHERE ('1'='1", "\\", "; PRAGMA key = 'x'; --", "\u{0}nul", "emoji \u{1F9E8}"];
+    for (i, handle) in hostile.iter().enumerate() {
+        let subject = SubjectId::random();
+        let rec = AccountRecord { subject, handle: (*handle).to_owned(), status: AccountStatus::Active, created_at: UtcMicros::from_unix_micros(i as i64 + 1) };
+        store.create_account(&issuer, &rec, b"genesis", b"binding").unwrap();
+        assert_eq!(store.account_by_handle(&issuer, handle).unwrap().map(|r| r.handle), Some((*handle).to_owned()), "{handle:?}");
+        assert_eq!(store.account(&issuer, &subject).unwrap().map(|r| r.handle), Some((*handle).to_owned()));
+        let _ = AccountRef::new(issuer, subject);
+    }
+    // Every account is still there, and none was found by a handle that only looks like another through SQL's own rules.
+    assert_eq!(store.account_count().unwrap(), hostile.len() as u64);
+    assert!(store.account_by_handle(&issuer, "' OR '1'='1' --").unwrap().is_none());
+    assert!(store.account_by_handle(&issuer, "%").unwrap().is_none(), "a wildcard is not a wildcard in a lookup");
+    // Settings (keys and values the server's own admins write) are the same.
+    store.set_setting("k'); DROP TABLE settings; --", Some(b"v'); DROP TABLE settings; --")).unwrap();
+    assert_eq!(store.setting("k'); DROP TABLE settings; --").unwrap().as_deref(), Some(&b"v'); DROP TABLE settings; --"[..]));
+    assert_eq!(store.account_count().unwrap(), hostile.len() as u64);
 }

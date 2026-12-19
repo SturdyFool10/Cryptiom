@@ -8,6 +8,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets the protocol's tests, which make many accounts, use password hashing settings below the floor the app enforces. Never on in a build of the app or a server.
+weak-costs-for-tests = []
+
 [dependencies]
 cryptiom-constants = { workspace = true }
 argon2 = { workspace = true }

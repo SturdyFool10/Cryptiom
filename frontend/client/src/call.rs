@@ -6,15 +6,18 @@
 use cryptiom_core::MutexExt;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::audio::AudioBackend;
 use cryptiom_client_model::audio::Audio;
-use crate::media::{MediaPipe, level};
+use crate::media::{MediaPipe, VideoPacket, level};
+use crate::video_call::{Outlet, SenderInfo, VideoHub, VideoSender};
+use cryptiom_client_model::video::{Video, VideoFormat};
+use cryptiom_webcam::capture::FrameSource;
 use crate::{ClientError, Result};
 
 use cryptiom_constants::frontend::client::call::VAD_LEVEL;
@@ -98,6 +101,8 @@ enum Cmd {
     People(Vec<u32>),
     /// The devices, the speaker layout, the microphone's channels and the placing of voices.
     Configure(Box<Audio>),
+    /// One encoded picture of this device's camera, to be sent.
+    Video(Box<(VideoFormat, bool, Vec<u8>)>),
 }
 
 pub struct CallHandle {
@@ -105,6 +110,46 @@ pub struct CallHandle {
     pub status: Arc<Mutex<CallStatus>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// The pictures of everyone's cameras (this one's too), as they are being shown. Empty when no one has a camera on.
+    pub video: Arc<VideoHub>,
+    /// How many of this device's pictures are waiting to be sent (when the call falls behind, new ones are not made to wait behind them).
+    queued: Arc<AtomicUsize>,
+    pub(crate) slot: u32,
+    camera: Mutex<Option<VideoSender>>,
+    /// Who was in the call at the last look, so that someone arriving gets a key frame to start from.
+    known: Mutex<std::collections::HashSet<u32>>,
+    decoder: Option<JoinHandle<()>>,
+    /// Whose pictures are shown: the people who have said they have a camera on.
+    allowed: Arc<Mutex<std::collections::HashSet<u32>>>,
+}
+
+/// Where a camera's pictures go: to the call thread, which seals and sends them.
+struct Outbox {
+    tx: Sender<Cmd>,
+    queued: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Outlet for Outbox {
+    fn send(&self, format: VideoFormat, key: bool, data: Vec<u8>) -> bool {
+        if self.stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        // A picture is no use late: with a backlog, a delta picture is dropped (the receiver waits for the next key frame, which is not dropped).
+        if self.queued.load(Ordering::Relaxed) > MAX_QUEUED_PICTURES && !key {
+            return true;
+        }
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        self.tx.send(Cmd::Video(Box::new((format, key, data)))).is_ok()
+    }
+}
+
+const MAX_QUEUED_PICTURES: usize = 6;
+
+/// What the call thread needs for video, besides the pipe.
+struct VideoLink {
+    to_decoder: SyncSender<VideoPacket>,
+    queued: Arc<AtomicUsize>,
 }
 
 impl CallHandle {
@@ -130,9 +175,52 @@ impl CallHandle {
         let _ = self.tx.send(Cmd::Route { slot, gain, output, azimuth });
     }
 
-    /// Who else is in the call, so voices placed automatically spread over the right number of people.
+    /// Who else is in the call, so voices placed automatically spread over the right number of people. Someone who has just come in is sent a key frame, if a camera is on.
     pub fn set_people(&self, slots: Vec<u32>) {
+        let arrived = {
+            let mut known = self.known.lock_or_recover();
+            let arrived = slots.iter().any(|s| !known.contains(s));
+            *known = slots.iter().copied().collect();
+            arrived
+        };
+        if arrived && let Some(camera) = self.camera.lock_or_recover().as_ref() {
+            camera.request_key();
+        }
         let _ = self.tx.send(Cmd::People(slots));
+    }
+
+    /// Whose pictures to show: the people the server says have a camera on. Pictures of anyone else are dropped, and what is on screen of them is let go of.
+    pub fn set_video_from(&self, slots: Vec<u32>) {
+        let now: std::collections::HashSet<u32> = slots.into_iter().collect();
+        let gone: Vec<u32> = self.allowed.lock_or_recover().difference(&now).copied().collect();
+        *self.allowed.lock_or_recover() = now;
+        for slot in gone {
+            self.video.remove(slot);
+        }
+    }
+
+    /// Turns a camera on for this call: its pictures are encoded as the settings ask and sent, sealed like the sound is. A camera that was on is replaced.
+    pub fn start_camera(&self, open: impl FnOnce() -> std::result::Result<Box<dyn FrameSource>, String> + Send + 'static, video: Video) {
+        let outlet: Arc<dyn Outlet> = Arc::new(Outbox { tx: self.tx.clone(), queued: self.queued.clone(), stop: self.stop.clone() });
+        *self.camera.lock_or_recover() = Some(VideoSender::start(Box::new(open), video, outlet, self.video.clone(), self.slot));
+    }
+
+    /// Turns the camera off. The last picture of it is let go of at once.
+    pub fn stop_camera(&self) {
+        let camera = self.camera.lock_or_recover().take();
+        finish_within(CAMERA_STOP_WAIT, "the camera", move || drop(camera));
+        self.video.remove(self.slot);
+    }
+
+    /// What the camera is doing, if one is on: how it encodes, or why it stopped.
+    pub fn camera(&self) -> Option<SenderInfo> {
+        self.camera.lock_or_recover().as_ref().map(|c| {
+            let mut info = c.info.lock_or_recover().clone();
+            if info.error.is_none() && !c.running() {
+                info.error = Some("the camera stopped".into());
+            }
+            info
+        })
     }
 
     /// The sound settings: devices, speaker layout, microphone channels, whether voices are placed around the listener.
@@ -155,17 +243,50 @@ impl CallHandle {
         let _ = self.tx.send(Cmd::Keys(keys));
     }
 
+    /// Ends the call: the camera, the sound and the picture decoder are stopped and let go of. Waits for them only so long (see `finish_within`): a sound device that is stuck
+    /// is left to finish on its own, and the call is over here all the same.
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        let (camera, sound, decoder) = (self.camera.lock_or_recover().take(), self.thread.take(), self.decoder.take());
+        finish_within(CALL_STOP_WAIT, "the call's sound", move || {
+            drop(camera);
+            if let Some(t) = sound {
+                let _ = t.join();
+            }
+            if let Some(t) = decoder {
+                let _ = t.join();
+            }
+        });
+        self.video.clear();
+    }
+}
+
+/// How long ending a call waits for its sound and pictures to stop, and turning a camera off waits for it.
+const CALL_STOP_WAIT: Duration = Duration::from_millis(1500);
+const CAMERA_STOP_WAIT: Duration = Duration::from_millis(1000);
+
+/// Runs `finish` (which waits for something to stop: a thread, a device) on a thread of its own and waits for it at most `wait`. A device or a sound system that is stuck
+/// (opening or closing it never returns) would otherwise stop everything that waits for it, which is the whole app's controls; this way what is stuck is left behind to finish
+/// if it ever does, and the caller goes on.
+fn finish_within(wait: Duration, what: &str, finish: impl FnOnce() + Send + 'static) {
+    let (done, finished) = channel::<()>();
+    let started = std::thread::Builder::new().name("let-go".into()).spawn(move || {
+        finish();
+        let _ = done.send(());
+    });
+    match started {
+        Ok(_) if finished.recv_timeout(wait).is_err() => tracing::warn!(what, "did not stop in time (a device may be stuck); it is left to finish on its own"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, what, "could not stop it on a thread of its own"),
     }
 }
 
 impl Drop for CallHandle {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // The camera is off, and every picture let go of, whenever the call is.
+        *self.camera.lock_or_recover() = None;
+        self.video.clear();
     }
 }
 
@@ -181,10 +302,21 @@ pub fn start(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn Audio
     let (tx, rx) = channel();
     let (ready_tx, ready_rx) = channel::<std::result::Result<(), String>>();
     let (st, sp) = (status.clone(), stop.clone());
+    let slot = setup.slot;
+    // Pictures that arrive are decoded on a thread of their own, so that decoding never makes the sound wait.
+    let hub = Arc::new(VideoHub::default());
+    let queued = Arc::new(AtomicUsize::new(0));
+    let (to_decoder, pictures) = sync_channel::<VideoPacket>(64);
+    let allowed = Arc::new(Mutex::new(std::collections::HashSet::new()));
+    let decoder = {
+        let (hub, stop, allowed) = (hub.clone(), stop.clone(), allowed.clone());
+        std::thread::Builder::new().name("video-decode".into()).spawn(move || crate::video_call::receive(pictures, hub, stop, allowed)).ok()
+    };
+    let link = VideoLink { to_decoder, queued: queued.clone() };
     let thread = std::thread::Builder::new()
         .name("voice".into())
         .spawn(move || {
-            let result = run(setup, open_audio, rx, &st, &sp, &ready_tx);
+            let result = run(setup, open_audio, rx, &st, &sp, &ready_tx, link);
             if let Err(e) = result {
                 let msg = e.to_string();
                 let _ = ready_tx.send(Err(msg.clone()));
@@ -195,7 +327,7 @@ pub fn start(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn Audio
         })
         .map_err(|e| ClientError::Local(e.to_string()))?;
     match ready_rx.recv_timeout(Duration::from_secs(10)) {
-        Ok(Ok(())) => Ok(CallHandle { tx, status, stop, thread: Some(thread) }),
+        Ok(Ok(())) => Ok(CallHandle { tx, status, stop, thread: Some(thread), video: hub, queued, slot, camera: Mutex::new(None), known: Mutex::new(Default::default()), decoder, allowed }),
         Ok(Err(e)) => {
             let _ = thread.join();
             Err(ClientError::Local(e))
@@ -207,7 +339,7 @@ pub fn start(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn Audio
     }
 }
 
-fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBackend>>, rx: Receiver<Cmd>, status: &Mutex<CallStatus>, stop: &AtomicBool, ready: &Sender<std::result::Result<(), String>>) -> Result<()> {
+fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBackend>>, rx: Receiver<Cmd>, status: &Mutex<CallStatus>, stop: &AtomicBool, ready: &Sender<std::result::Result<(), String>>, video: VideoLink) -> Result<()> {
     let mut keys = setup.keys.clone();
     let my_base = keys.my_key().ok_or_else(|| ClientError::Local("no key for this device in the channel group".into()))?;
     let mut audio = open_audio()?;
@@ -255,6 +387,8 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
     let mut recv_meters: HashMap<u32, crate::levels::LevelLog> = HashMap::new();
     // The noise gate, as a level of the sound (root-mean-square); `None` sends everything.
     let mut gate: Option<f32> = Some(VAD_LEVEL);
+    // Whether what is sent looks the same whether or not anyone is speaking (the default): see `Audio::reveal_speaking`.
+    let mut hide_speaking = true;
     // How long the gate stays open after the sound falls below its level.
     let mut hold = cryptiom_client_model::audio::Audio::default().gate_hold();
     // Whether this computer keeps up: ticks of the 20 ms loop that came late, and the sound output's own count of buffers it was late with, over a few seconds.
@@ -290,11 +424,20 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 Cmd::StopSound => sound = None,
                 Cmd::Route { slot, gain, output, azimuth } => audio.set_route(slot, gain, output.as_deref(), azimuth),
                 Cmd::People(slots) => audio.set_people(&slots),
+                Cmd::Video(picture) => {
+                    video.queued.fetch_sub(1, Ordering::Relaxed);
+                    let (format, key, data) = *picture;
+                    let _ = pipe.send_video(format, key, &data);
+                }
                 Cmd::Configure(settings) => {
                     audio.configure(&settings);
                     frame_samples = settings.voice_format.frame_samples();
                     gate = settings.gate().map(|db| 10f32.powf(f32::from(db) / 20.0));
                     hold = settings.gate_hold();
+                    hide_speaking = !settings.reveal_speaking;
+                    if let Err(e) = pipe.set_constant(hide_speaking) {
+                        tracing::warn!(error = %e, "the voice could not be set to a constant rate");
+                    }
                     if let Err(e) = pipe.set_codec(settings.voice_format, settings.voice_bitrate()) {
                         tracing::warn!(error = %e, "the voice could not be set to the chosen format");
                     }
@@ -354,6 +497,11 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
                 if l > 0.02 {
                     status.lock_or_recover().last_loud = Some(Instant::now());
                 }
+            } else if hide_speaking {
+                // The gate is shut, and the quiet is sent as encoded silence at the same rate, so that the relay and the server cannot tell from the packets when this person speaks.
+                if pipe.send_pcm(&vec![0i16; frame.len()], channels as u8).is_err() {
+                    break;
+                }
             }
         }
         if sound.is_some() && !sound_sent && Instant::now() >= sound_due {
@@ -363,7 +511,12 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             mix(&mut frame, 1, frame_samples, &mut sound, &mut audio, deafened);
             let _ = pipe.send_pcm(&frame, 1);
         }
-        for mut inc in pipe.poll(&lookup(&keys)) {
+        let heard = pipe.poll(&lookup(&keys));
+        // Pictures that arrived whole go to the thread that decodes them; one that cannot be taken (a backlog) is let go of.
+        for picture in pipe.take_video() {
+            let _ = video.to_decoder.try_send(picture);
+        }
+        for mut inc in heard {
             received += 1;
             recv_meters.entry(inc.slot).or_insert_with(|| crate::levels::LevelLog::new(format!("call.received[{}]", inc.slot))).push_i16(2, &inc.pcm, &format!("{} from the sender, who sent {} channel{}", inc.codec, inc.sent_channels, if inc.sent_channels == 1 { "" } else { "s" }));
             if unheard.contains(&inc.slot) {
@@ -636,5 +789,169 @@ mod tests {
         let e = start(mk(4, 0, true), || Err(ClientError::Local("no microphone was found".into()))).err().unwrap();
         assert!(e.to_string().contains("microphone"));
         stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Two people in a call; one turns a camera (a made-up pattern) on with the given settings, and the other sees it.
+    fn camera_call(video: cryptiom_client_model::video::Video) -> (CallHandle, CallHandle, Arc<AtomicBool>) {
+        let guild = SigningKey::generate().unwrap();
+        let (addr, pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let bases: HashMap<u32, [u8; 32]> = [(0, [10; 32]), (1, [11; 32])].into();
+        let setup = |slot: u32, leaf: u32| {
+            let t = MediaTicket::new(([1; 16], [2; 16]), slot, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+            CallSetup { relay: addr, slot, session_key: t.session_key, ticket: t.seal(&guild, &pk).unwrap(), keys: CallKeys::from_bases(7, leaf, bases.clone()), can_speak: true }
+        };
+        let a = start(setup(1, 0), || Ok(Box::new(SyntheticAudio::new(None).0))).unwrap();
+        let b = start(setup(2, 1), || Ok(Box::new(SyntheticAudio::new(None).0))).unwrap();
+        a.set_people(vec![2]);
+        // The server says the camera is on (here, by hand): only then is it shown.
+        b.set_video_from(vec![1]);
+        a.start_camera(|| Ok(Box::new(cryptiom_webcam::capture::TestPattern::new(320, 240, 15))), video);
+        (a, b, stop)
+    }
+
+    fn wait_for_picture(call: &CallHandle, slot: u32) -> Option<Arc<crate::video_call::Shown>> {
+        for _ in 0..200 {
+            if let Some(p) = call.video.get(slot) {
+                return Some(p);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        None
+    }
+
+    /// Leaving a call with the real sound devices open takes no longer than a moment. Needs a microphone and speakers; run with `--ignored`.
+    #[test]
+    #[ignore = "needs a microphone and speakers"]
+    fn a_call_with_the_real_sound_devices_ends_at_once_when_left() {
+        let audio = cryptiom_client_model::audio::Audio::default();
+        let guild = SigningKey::generate().unwrap();
+        let (addr, pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let bases: HashMap<u32, [u8; 32]> = [(0, [10; 32]), (1, [11; 32])].into();
+        let t = MediaTicket::new(([1; 16], [2; 16]), 1, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+        let setup = CallSetup { relay: addr, slot: 1, session_key: t.session_key, ticket: t.seal(&guild, &pk).unwrap(), keys: CallKeys::from_bases(7, 0, bases), can_speak: true };
+        let a2 = audio.clone();
+        let call = start(setup, move || crate::audio::EngineAudio::open(true, &a2).map(|a| Box::new(a) as Box<dyn AudioBackend>)).unwrap();
+        eprintln!("started");
+        call.configure(audio);
+        std::thread::sleep(Duration::from_secs(3));
+        eprintln!("slept; stopping");
+        let at = std::time::Instant::now();
+        call.stop();
+        eprintln!("call over in {:?}", at.elapsed());
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Leaving a call with a real camera on takes no longer than a picture or two. Needs a camera; run with `--ignored`.
+    #[test]
+    #[ignore = "needs a camera"]
+    fn a_call_with_a_real_camera_on_ends_at_once_when_left() {
+        use cryptiom_webcam::capture::{Camera, FrameSource};
+        let video = cryptiom_client_model::video::Video::default();
+        let guild = SigningKey::generate().unwrap();
+        let (addr, pk, stop) = relay_thread(&guild);
+        let now = UtcMicros::now().as_unix_micros();
+        let bases: HashMap<u32, [u8; 32]> = [(0, [10; 32]), (1, [11; 32])].into();
+        let t = MediaTicket::new(([1; 16], [2; 16]), 1, UtcMicros::from_unix_micros(now + 60_000_000), true, UtcMicros::from_unix_micros(now + 600_000_000)).unwrap();
+        let setup = CallSetup { relay: addr, slot: 1, session_key: t.session_key, ticket: t.seal(&guild, &pk).unwrap(), keys: CallKeys::from_bases(7, 0, bases), can_speak: true };
+        let call = start(setup, || Ok(Box::new(SyntheticAudio::new(None).0))).unwrap();
+        let (id, size, height, fps) = (video.camera.clone(), video.size, video.send_height(), video.frames_per_second());
+        call.start_camera(move || Camera::open(id.as_deref(), size, height, fps, false).map(|c| Box::new(c) as Box<dyn FrameSource>).map_err(|e| e.to_string()), video);
+        std::thread::sleep(Duration::from_secs(3));
+        eprintln!("camera: {:?}", call.camera());
+        let at = std::time::Instant::now();
+        call.stop_camera();
+        eprintln!("camera off in {:?}", at.elapsed());
+        let at = std::time::Instant::now();
+        call.stop();
+        eprintln!("call over in {:?}", at.elapsed());
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_camera_in_a_call_is_seen_by_the_other_person_in_every_format_and_let_go_of_when_it_stops() {
+        use cryptiom_client_model::video::{EncoderPreference, Video, VideoFormat};
+        for (name, video) in [
+            ("the default plan", Video { fps: 15, ..Video::default() }),
+            ("Motion JPEG on the processor", Video { fps: 15, encoder: EncoderPreference::Software, formats: vec![VideoFormat::Mjpeg], ..Video::default() }),
+            ("AV1 on the processor", Video { fps: 15, encoder: EncoderPreference::Software, formats: vec![VideoFormat::Av1], ..Video::default() }),
+        ] {
+            let (a, b, stop) = camera_call(video);
+            let seen = wait_for_picture(&b, 1).unwrap_or_else(|| panic!("{name}: nothing was seen"));
+            assert_eq!((seen.picture.width, seen.picture.height), (320, 240), "{name}");
+            let mean = seen.picture.rgba.chunks_exact(4).map(|p| u64::from(p[0])).sum::<u64>() / (320 * 240);
+            assert!((20..240).contains(&mean), "{name}: the picture is not a picture ({mean})");
+            // The sender sees its own picture, and says how it is being encoded.
+            assert!(wait_for_picture(&a, 1).is_some(), "{name}: no preview");
+            let info = a.camera().unwrap();
+            assert!(info.error.is_none() && info.encoder.is_some(), "{name}: {info:?}");
+            eprintln!("{name}: {}", info.encoder.unwrap_or_default());
+            // The picture keeps being replaced while the camera is on.
+            let first = seen.number;
+            let moved = (0..120).any(|_| {
+                std::thread::sleep(Duration::from_millis(25));
+                b.video.get(1).is_some_and(|p| p.number > first)
+            });
+            assert!(moved, "{name}: the picture did not move");
+            // Camera off: the picture is let go of on both sides, the other's within a moment of the last one.
+            a.stop_camera();
+            assert!(a.video.get(1).is_none(), "{name}: the preview stays");
+            std::thread::sleep(Duration::from_millis(3600));
+            assert!(b.video.get(1).is_none(), "{name}: the other side keeps the last picture");
+            a.stop();
+            b.stop();
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn pictures_from_someone_the_server_has_not_said_has_a_camera_on_are_never_shown() {
+        use cryptiom_client_model::video::{EncoderPreference, Video, VideoFormat};
+        let (a, b, stop) = camera_call(Video { fps: 15, encoder: EncoderPreference::Software, formats: vec![VideoFormat::Mjpeg], ..Video::default() });
+        assert!(wait_for_picture(&b, 1).is_some(), "shown while the server says the camera is on");
+        // The server says it is not (the person had no right to a camera here, or turned it off): what was on screen goes, and nothing more is shown though pictures keep coming.
+        b.set_video_from(vec![]);
+        assert!(b.video.get(1).is_none());
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(b.video.get(1).is_none(), "pictures that keep arriving are dropped unseen");
+        b.set_video_from(vec![1]);
+        assert!(wait_for_picture(&b, 1).is_some(), "and shown again once the server says so");
+        a.stop();
+        b.stop();
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_call_that_ends_lets_go_of_every_picture() {
+        let (a, b, stop) = camera_call(cryptiom_client_model::video::Video { fps: 15, encoder: cryptiom_client_model::video::EncoderPreference::Software, formats: vec![cryptiom_client_model::video::VideoFormat::Mjpeg], ..Default::default() });
+        let video = b.video.clone();
+        assert!(wait_for_picture(&b, 1).is_some());
+        b.stop();
+        assert!(video.slots().is_empty(), "leaving the call empties the hub");
+        a.stop();
+        stop.store(true, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn nothing_that_handles_a_picture_writes_to_disk() {
+        for (file, source) in [
+            ("video_call.rs", include_str!("video_call.rs")),
+            ("media/video.rs", include_str!("media/video.rs")),
+            ("webcam capture.rs", include_str!("../../webcam/src/capture.rs")),
+            ("webcam convert.rs", include_str!("../../webcam/src/convert.rs")),
+            ("webcam decode.rs", include_str!("../../webcam/src/decode.rs")),
+            ("webcam encode.rs", include_str!("../../webcam/src/encode.rs")),
+            ("webcam encode/hardware.rs", include_str!("../../webcam/src/encode/hardware.rs")),
+            ("webcam encode/software_av1.rs", include_str!("../../webcam/src/encode/software_av1.rs")),
+            ("webcam encode/software_h264.rs", include_str!("../../webcam/src/encode/software_h264.rs")),
+            ("webcam encode/software_mjpeg.rs", include_str!("../../webcam/src/encode/software_mjpeg.rs")),
+            ("webcam frame.rs", include_str!("../../webcam/src/frame.rs")),
+        ] {
+            let code: String = source.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            for banned in ["std::fs", "File::", "tempfile", "OpenOptions", "write_all(", "fs::write"] {
+                assert!(!code.contains(banned), "{file} uses {banned}");
+            }
+        }
     }
 }

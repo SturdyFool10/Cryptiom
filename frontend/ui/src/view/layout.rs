@@ -333,3 +333,24 @@ mod dropdown_tests {
         assert!(opens_below(100.0, 400.0, 400.0), "fits both: under, as usual");
     }
 }
+
+/// The smallest a thing to tap with a finger should be (UI units): a mouse can aim at less.
+pub(super) const TOUCH_TARGET: f32 = 44.0;
+
+impl ClientView {
+    /// Once a frame: a finger dragging inside a scroll area scrolls it (with momentum), and whether a finger or a mouse is in use decides how big controls are.
+    pub(super) fn touch_tend(&mut self, ui: &mut Ui<'_>) {
+        if !self.touch_scroll_on {
+            let mut scroll = ui.scroll_settings();
+            scroll.touch_drag_scroll = true;
+            ui.set_scroll_settings(&scroll);
+            self.touch_scroll_on = true;
+        }
+        self.touch = ui.pointer_is_touch();
+    }
+
+    /// How tall a control is that is `mouse` tall with a mouse: at least a fingertip when a finger is in use.
+    pub(super) fn tap_height(&self, mouse: f32) -> f32 {
+        if self.touch { mouse.max(TOUCH_TARGET) } else { mouse }
+    }
+}

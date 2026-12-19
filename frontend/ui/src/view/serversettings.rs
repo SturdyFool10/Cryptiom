@@ -16,6 +16,7 @@ pub(super) enum ServerPage {
     Invites,
     Access,
     Bans,
+    Standby,
     Integrations,
 }
 
@@ -26,10 +27,11 @@ pub(super) struct ServerSettings {
 }
 
 /// The groups of pages, each with its heading (none for the first).
-const GROUPS: [(&str, &[(ServerPage, &str)]); 4] = [
+const GROUPS: [(&str, &[(ServerPage, &str)]); 5] = [
     ("", &[(ServerPage::Profile, "Server Profile")]),
     ("Expression", &[(ServerPage::Emoji, "Emoji"), (ServerPage::Soundboard, "Soundboard")]),
     ("People", &[(ServerPage::Roles, "Roles"), (ServerPage::Invites, "Invites"), (ServerPage::Access, "Access"), (ServerPage::Bans, "Bans")]),
+    ("Keeping it safe", &[(ServerPage::Standby, "Standby servers")]),
     ("Apps", &[(ServerPage::Integrations, "Integrations")]),
 ];
 
@@ -43,6 +45,7 @@ impl ServerPage {
             Self::Invites => g.can(perm::CREATE_INVITE),
             Self::Access => g.can(perm::ADMIT_MEMBERS) || g.can(perm::MANAGE_GUILD),
             Self::Bans => g.can(perm::BAN),
+            Self::Standby => g.can(perm::ADMINISTRATOR),
             Self::Integrations => g.can(perm::MANAGE_WEBHOOKS),
         }
     }
@@ -56,6 +59,7 @@ impl ServerPage {
             Self::Invites => "Invites",
             Self::Access => "Access",
             Self::Bans => "Server Ban List",
+            Self::Standby => "Standby servers",
             Self::Integrations => "Integrations",
         }
     }
@@ -69,6 +73,7 @@ impl ServerPage {
             Self::Invites => "Create an invite link anyone can use to join.",
             Self::Access => "Choose how people join, and what you ask people who apply.",
             Self::Bans => "People banned from this server. Letting someone back in is one click.",
+            Self::Standby => "Where this community is put back up if its server goes away, so that nobody who was away for months loses it.",
             Self::Integrations => "Customize your server with webhooks.",
         }
     }
@@ -176,6 +181,7 @@ impl ClientView {
             ServerPage::Invites => self.invite_body(ui, t, g),
             ServerPage::Access => self.applications_body(ui, t, g),
             ServerPage::Bans => self.bans_body(ui, t, g),
+            ServerPage::Standby => self.standby_body(ui, t, g),
             ServerPage::Integrations => self.webhooks_body(ui, t, g),
         }
     }
@@ -316,5 +322,28 @@ mod tests {
         assert!(GROUPS.iter().flat_map(|(_, i)| i.iter()).all(|(p, _)| !p.allowed(&nobody)));
         let admitter = GuildSnap { my_permissions: perm::ADMIT_MEMBERS, ..Default::default() };
         assert!(ServerPage::Access.allowed(&admitter) && !ServerPage::Roles.allowed(&admitter));
+    }
+}
+
+impl ClientView {
+    /// The standby servers: up to four links, in the order to try. An administrator's computer that finds the server gone for a week puts the community up on the first that
+    /// answers, and members who come back later are taken there.
+    pub(super) fn standby_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
+        ui.text("Give the links of servers that could host this community (a server link is what you copy when you add a server). If this community's server stops answering for a week, an administrator's computer puts it up on the first one that answers, from its own copy of the community's history, and tells the members; people who were away are taken there when they come back, without anyone having to find them. The new server must accept your members' identity servers. What is only on the old server (the messages it kept) is not carried over: everyone keeps what they had read.", &text(t, 13, true));
+        for i in 0..cryptiom_client_model::app::MAX_FALLBACKS {
+            let id = format!("standby.{i}.{}", g.id);
+            if !self.fields.contains_key(&id) {
+                self.set_field(&id, g.fallbacks.get(i).map_or("", String::as_str));
+            }
+            self.field(ui, t, &id, &format!("Standby server {} (a server link)", i + 1), false);
+        }
+        if button(ui, t, &format!("standby.save.{}", g.id), "Save the list", true) {
+            let links: Vec<String> = (0..cryptiom_client_model::app::MAX_FALLBACKS).map(|i| self.value(&format!("standby.{i}.{}", g.id)).trim().to_owned()).filter(|l| !l.is_empty()).collect();
+            self.cmd(Command::SetFallbacks { guild: g.id.clone(), links });
+            self.notify(cryptiom_notify::Severity::Info, "Standby servers saved.");
+        }
+        if g.fallbacks.is_empty() {
+            ui.text("None listed: if this server goes away, the community can only be found again by someone who knows where it went.", &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
+        }
     }
 }

@@ -9,7 +9,7 @@ use cryptiom_core::MutexExt;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError, UtcMicros};
+use cryptiom_core::{AccountRef, GuildId, ProtocolError, UtcMicros};
 
 use crate::service::{GuildService, Session};
 use cryptiom_storage::GuildBackend;
@@ -42,9 +42,6 @@ impl Status {
     }
 }
 
-fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
-    ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
-}
 
 /// Each online member's declared status and when it was last refreshed.
 type Declared = BTreeMap<AccountRef, (Status, UtcMicros)>;

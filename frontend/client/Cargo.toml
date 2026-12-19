@@ -13,6 +13,7 @@ workspace = true
 low-latency-isolation = ["cryptiom-isolation/low-latency"]
 
 [dependencies]
+tungstenite = { workspace = true }
 cryptiom-isolation = { workspace = true }
 cryptiom-constants = { workspace = true }
 flacenc = { workspace = true }
@@ -21,6 +22,8 @@ cryptiom-account-keys = { workspace = true }
 cryptiom-account-vault = { workspace = true }
 cryptiom-attachments = { workspace = true }
 cryptiom-client-model = { workspace = true }
+cryptiom-webcam = { workspace = true }
+zeroize = { workspace = true }
 cryptiom-auth-native = { workspace = true }
 cryptiom-auth-recovery = { workspace = true }
 cryptiom-core = { workspace = true }
@@ -31,6 +34,7 @@ cryptiom-group-keys = { workspace = true }
 cryptiom-invites = { workspace = true }
 cryptiom-guild-state = { workspace = true }
 cryptiom-messaging = { workspace = true }
+tempfile = { workspace = true }
 cryptiom-moderation = { workspace = true }
 cryptiom-pings = { workspace = true }
 cryptiom-pinned-tls = { workspace = true }
@@ -47,3 +51,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }

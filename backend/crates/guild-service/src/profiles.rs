@@ -54,6 +54,12 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         Ok(())
     }
 
+    /// For tests: the card and avatar blobs the server holds for a guild, as it holds them.
+    #[doc(hidden)]
+    pub fn profile_blobs_for_test(&self, guild: &GuildId) -> Vec<Vec<u8>> {
+        self.profile_board().cards.lock_or_recover().get(guild).map(|m| m.values().flat_map(|(c, a)| std::iter::once(c.clone()).chain(a.clone())).collect()).unwrap_or_default()
+    }
+
     /// Every current member's published card. Members only.
     pub fn profiles(&self, session: &Session, guild: &GuildId) -> Result<Vec<(AccountRef, Vec<u8>)>, ProtocolError> {
         let state = self.member_only(session, guild)?;

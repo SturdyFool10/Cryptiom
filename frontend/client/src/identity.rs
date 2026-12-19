@@ -180,6 +180,11 @@ fn field_bytes<const N: usize>(v: &Value, k: u64) -> Result<[u8; N]> {
     v.get(k).and_then(Value::as_bytes).and_then(|b| <[u8; N]>::try_from(b).ok()).ok_or_else(|| ClientError::BadReply(format!("field {k} is not {N} bytes")))
 }
 
+/// Text for the query part of an address: everything but letters, digits and `-._~` is written as `%XX`, so what is typed can only ever be a value.
+fn percent(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 fn field_u64(v: &Value, k: u64) -> Result<u64> {
     v.get(k).and_then(Value::as_u64).ok_or_else(|| ClientError::BadReply(format!("field {k} is not a number")))
 }
@@ -209,6 +214,21 @@ impl<T: Transport> IdentityServer<T> {
         let epoch = t.connect()?;
         let r = check(t.call("GET", "/v1/hello", None, &[])?, &[200])?;
         let v = decode(&r.body)?;
+        Self::finish_open(t, epoch, &v, pinned)
+    }
+
+    /// Connects to a realm known only by what it says about itself (an invite names a newcomer's home realm by address and installation id, not by key). The
+    /// proof is checked against the key the realm offers; **the caller must compare [`IdentityServer::installation`] with what the invite says** before using it.
+    pub fn open_offered(mut t: T) -> Result<Self> {
+        let epoch = t.connect()?;
+        let r = check(t.call("GET", "/v1/hello", None, &[])?, &[200])?;
+        let v = decode(&r.body)?;
+        let key = VerifyingKey::from_bytes(&field_bytes(&v, 7).map_err(|_| ClientError::BadReply("this realm did not offer its key".into()))?).map_err(|_| ClientError::BadReply("the key this realm offered is not valid".into()))?;
+        Self::finish_open(t, epoch, &v, key)
+    }
+
+    fn finish_open(t: T, epoch: u64, v: &Value, pinned: VerifyingKey) -> Result<Self> {
+        let v = v.clone();
         Self::verify_binding(&t, &pinned, &v)?;
         let installation = InstallationId::from_bytes(field_bytes(&v, 0)?);
         if installation != cryptiom_server_trust::installation_id(&pinned) {
@@ -234,6 +254,11 @@ impl<T: Transport> IdentityServer<T> {
         let exporter = t.exporter().ok_or_else(|| ClientError::Network("no TLS exporter".into()))?;
         let proof = Signature::from_bytes(field_bytes(hello, 1)?);
         verify_proof(pinned, &exporter, &proof).map_err(|_| ClientError::WrongServer("the binding proof does not verify"))
+    }
+
+    /// The key this connection was bound to.
+    pub fn key(&self) -> VerifyingKey {
+        self.pinned
     }
 
     /// Every call re-checks the binding if the connection was re-made.
@@ -440,6 +465,55 @@ impl<T: Transport> IdentityServer<T> {
     pub fn team_assign(&mut self, access: &str, account: AccountRef, role: &[u8; 16], on: bool) -> Result<()> {
         let body = Obj::new().put(0, account.issuer.as_bytes()).put(1, account.subject.as_bytes()).put(2, role).put(3, on).build();
         check(self.call("POST", "/v1/team/assign", Some(access), &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200]).map(|_| ())
+    }
+
+    /// A page of the accounts on the server, newest first: those whose name contains `query` and, if given, in one state (`active`, `suspended`, `deleted`, `pending`).
+    /// Returns how many match in all, and the page as `(account, username, state, created in Unix microseconds, is the owner)`.
+    #[allow(clippy::type_complexity)]
+    pub fn team_users(&mut self, access: &str, query: &str, status: &str, offset: u64, limit: u64) -> Result<(u64, Vec<(AccountRef, String, String, i64, bool)>)> {
+        let path = format!("/v1/team/users?q={}&status={status}&offset={offset}&limit={limit}", percent(query));
+        let Value::Array(parts) = decode(&check(self.call("GET", &path, Some(access), &[])?, &[200])?.body)? else { return Err(ClientError::BadReply("users".into())) };
+        let total = parts.first().and_then(Value::as_u64).unwrap_or(0);
+        let rows = match parts.get(1) {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(|u| {
+                    let who = AccountRef::new(IssuerId::from_bytes(field_bytes(u, 0).ok()?), SubjectId::from_bytes(field_bytes(u, 1).ok()?));
+                    Some((who, u.get(2)?.as_text()?.to_owned(), u.get(3)?.as_text()?.to_owned(), u.get(4).and_then(Value::as_i64).unwrap_or(0), matches!(u.get(5), Some(Value::Bool(true)))))
+                })
+                .collect(),
+            _ => vec![],
+        };
+        Ok((total, rows))
+    }
+
+    /// Hands the server to another account. Only the owner can.
+    pub fn team_transfer_owner(&mut self, access: &str, account: AccountRef) -> Result<()> {
+        let body = Obj::new().put(0, account.issuer.as_bytes()).put(1, account.subject.as_bytes()).build();
+        check(self.call("POST", "/v1/team/owner", Some(access), &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200]).map(|_| ())
+    }
+
+    /// Leaves a note at an account's identity server (this one): the guild can be found at `link`. For those on this server only.
+    pub fn note_guild(&mut self, access: &str, account: AccountRef, guild: &[u8; 16], link: &str) -> Result<()> {
+        let body = Obj::new().put(0, account.issuer.as_bytes()).put(1, account.subject.as_bytes()).put(2, guild).put(3, link).build();
+        check(self.call("POST", "/v1/notes", Some(access), &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200]).map(|_| ())
+    }
+
+    /// What was left at this server for the signed-in account: `(guild, link, when)`, newest first.
+    pub fn guild_notes(&mut self, access: &str) -> Result<Vec<([u8; 16], String, i64)>> {
+        let Value::Array(items) = decode(&check(self.call("GET", "/v1/notes", Some(access), &[])?, &[200])?.body)? else { return Err(ClientError::BadReply("notes".into())) };
+        Ok(items.iter().filter_map(|n| Some((field_bytes(n, 0).ok()?, n.get(1)?.as_text()?.to_owned(), n.get(2).and_then(Value::as_i64).unwrap_or(0)))).collect())
+    }
+
+    /// Takes the notes about one guild away: this account has found it.
+    pub fn forget_guild_notes(&mut self, access: &str, guild: &[u8; 16]) -> Result<()> {
+        check(self.call("DELETE", &format!("/v1/notes/{}", hex(guild)), Some(access), &[])?, &[200]).map(|_| ())
+    }
+
+    /// Ends the signed-in account for good. The password is asked for again.
+    pub fn delete_account(&mut self, access: &str, current: &[u8; 32]) -> Result<()> {
+        let body = Obj::new().put(0, *current).build();
+        check(self.call("POST", "/v1/account/delete", Some(access), &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200]).map(|_| ())
     }
 
     /// `suspend`, `unsuspend`, `delete`, `approve` or `reject`, on one account.

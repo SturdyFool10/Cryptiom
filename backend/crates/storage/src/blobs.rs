@@ -42,6 +42,8 @@ pub trait BlobStore: Send + Sync {
     fn delete_blobs_for_message(&self, scope: &GuildScope, message: &MessageId) -> Result<usize>;
     /// Deletes unbound blobs created before `before` (unbound uploads live 24 hours).
     fn sweep_unbound(&self, before: UtcMicros) -> Result<usize>;
+    /// The guild's blobs in order of id, those after `after` (or from the start), for moving a guild.
+    fn list_blobs(&self, scope: &GuildScope, after: Option<[u8; 32]>, limit: usize) -> Result<Vec<BlobMeta>>;
     /// Total bytes this account uploaded since `since`, for the hourly quota.
     fn uploaded_bytes_since(&self, uploader: &AccountRef, since: UtcMicros) -> Result<u64>;
 }

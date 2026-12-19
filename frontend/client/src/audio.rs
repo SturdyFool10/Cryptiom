@@ -467,6 +467,24 @@ pub struct EngineAudio {
     notice: Option<String>,
 }
 
+impl Drop for EngineAudio {
+    /// The devices are closed on a thread of their own. Closing the microphone through the sound system (PulseAudio, here) can wait for ever for the sound server to answer, and
+    /// the call, and everything that waits for it to end, must not be where that happens: the call is over for the person at once, and what is stuck is left behind (and
+    /// let go of if it ever answers).
+    fn drop(&mut self) {
+        let (isolator, soundboard, input, voices) = (self.isolator.take(), self.soundboard_input.take(), self.input.take(), std::mem::take(&mut self.voices));
+        let closing = std::thread::Builder::new().name("close-audio".into()).spawn(move || {
+            drop(isolator);
+            drop(soundboard);
+            drop(input);
+            drop(voices);
+        });
+        if let Err(e) = closing {
+            tracing::warn!(error = %e, "the sound devices could not be closed on a thread of their own");
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 struct Route {
     gain: Option<f32>,
@@ -899,5 +917,24 @@ mod device_tests {
         std::thread::sleep(std::time::Duration::from_millis(200));
         // The microphone has delivered something by now (silence is still samples).
         assert!(a.capture_frame(FRAME_SAMPLES).is_some(), "the microphone delivers frames");
+    }
+
+    /// Closing a microphone straight on the thread that does it takes no time, though it has been read from and was opened on another thread. (The sound system used to
+    /// wait for ever here, and the engine now stops the device first.) Needs a microphone; run with `--ignored`.
+    #[test]
+    #[ignore = "needs a microphone"]
+    fn a_microphone_closes_at_once_on_the_thread_that_drops_it() {
+        let opened = std::thread::spawn(|| engine::Capture::start(None, SAMPLE_RATE, 2).map_err(|e| e.to_string())).join().unwrap();
+        let Ok(mut capture) = opened else { return };
+        let mut scratch = vec![0.0f32; 2 * SAMPLE_RATE as usize / 10];
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            capture.read(&mut scratch);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let at = Instant::now();
+        drop(capture);
+        eprintln!("microphone closed in {:?}", at.elapsed());
+        assert!(at.elapsed() < Duration::from_millis(1500), "closing the microphone took {:?}", at.elapsed());
     }
 }

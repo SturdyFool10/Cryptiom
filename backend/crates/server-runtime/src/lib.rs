@@ -208,6 +208,10 @@ pub async fn main_entry(role: Role) -> anyhow::Result<()> {
 pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
     std::fs::create_dir_all(&cfg.data_dir).context("creating data_dir")?;
     cryptiom_observability::init_logging(&cfg.logging.level);
+    // Database files encrypted under the operator's key, when there is one: and never carried on without it in a build that cannot (see `adapter-sqlite::encryption`).
+    if let Some(key) = secrets::database_key_from_env().context("reading the database key")? {
+        cryptiom_adapter_sqlite::set_database_key(&key).map_err(|e| anyhow::anyhow!("{e}"))?;
+    }
     if matches!(role, Role::Relay) {
         return relay::run(cfg).await;
     }

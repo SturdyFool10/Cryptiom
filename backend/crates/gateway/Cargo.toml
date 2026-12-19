@@ -42,10 +42,13 @@ tokio = { workspace = true }
 tokio-rustls = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }
 tower = { workspace = true }
+cryptiom-invites = { workspace = true }
 
 [dev-dependencies]
+cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
 cryptiom-voice = { workspace = true }
-cryptiom-invites = { workspace = true }
+cryptiom-webcam = { workspace = true }
+cryptiom-client-model = { workspace = true }
 cryptiom-client = { workspace = true }
 cryptiom-client-passkey = { workspace = true }
 # A software passkey that stands in for a security key or a phone.

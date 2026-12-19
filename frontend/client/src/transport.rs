@@ -57,10 +57,27 @@ impl PinnedTls {
         Self::with_config(addr, name, base, timeout)
     }
 
+    /// Connects to a server known only by its installation key, with no certificate to check (a short invite link). The caller must verify the
+    /// installation binding before it sends or trusts anything: see [`cryptiom_pinned_tls::unrooted_client_config`].
+    pub fn new_unrooted(addr: SocketAddr, name: ServerName<'static>, timeout: Duration) -> Result<Self> {
+        let base = cryptiom_pinned_tls::unrooted_client_config().map_err(net)?;
+        Self::with_config(addr, name, base, timeout)
+    }
+
     fn with_config(addr: SocketAddr, name: ServerName<'static>, base: Arc<ClientConfig>, timeout: Duration) -> Result<Self> {
         let mut cfg = (*base).clone();
         cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Self { addr, name, cfg: Arc::new(cfg), timeout, conn: None, epoch: 0 })
+    }
+
+    /// Opens a connection and hands over the raw stream (for the gateway's WebSocket, which is not request and answer), with this connection's binding value. The caller
+    /// checks the installation proof against it before sending or believing anything.
+    pub fn into_stream(mut self, read_timeout: Duration) -> Result<(StreamOwned<ClientConnection, TcpStream>, [u8; 32])> {
+        self.open()?;
+        let stream = self.conn.take().ok_or_else(|| net("not connected"))?;
+        let exporter = installation_exporter(&stream.conn).map_err(net)?;
+        stream.sock.set_read_timeout(Some(read_timeout)).map_err(net)?;
+        Ok((stream, exporter))
     }
 
     fn open(&mut self) -> Result<()> {

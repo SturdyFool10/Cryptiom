@@ -205,6 +205,12 @@ pub struct GuildEntry {
     /// after a restore can be noticed and, for events this device signed, repaired.
     #[serde(default)]
     pub log: Vec<String>,
+    /// The keys this guild's names are sealed under, by epoch (hex). The profile is encrypted, so these are kept like any other secret in it.
+    #[serde(default)]
+    pub name_keys: Vec<(u32, String)>,
+    /// When this guild's server last answered this device, in Unix microseconds (0: never recorded). Kept so that a device that was away for months can say how long.
+    #[serde(default)]
+    pub last_ok_micros: i64,
 }
 
 /// One direct-message conversation.
@@ -220,6 +226,13 @@ pub struct DmEntry {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Profile {
+    /// The newest point of each other person's account key log this device has seen (account hex, position, hash hex): a log that later does not continue from it is refused,
+    /// so a realm cannot show this device one history now and another later.
+    #[serde(default)]
+    pub peer_pins: Vec<(String, u64, String)>,
+    /// People who moved to another identity server, by the account they had and the one they have now (hex): a conversation with the old one goes on with the new one.
+    #[serde(default)]
+    pub moved_peers: Vec<(String, String)>,
     /// Enrollment link of the home Identity Server.
     pub home: Option<String>,
     #[serde(with = "b64")]
@@ -358,12 +371,14 @@ mod tests {
 
     fn sample() -> Profile {
         Profile {
+            peer_pins: vec![("aa".into(), 3, "bb".into())],
+            moved_peers: vec![("cc".into(), "dd".into())],
             home: Some("cryptiom://server/abc".into()),
             identity: vec![1, 2, 3],
             mls_state: vec![9; 1000],
             dms: vec![DmEntry { peer: "dd".into(), name: "dan".into(), accepted: true, history: vec![] }],
             dm_cursor: 7, verified: vec![("aa".into(), "1".into())], card: Default::default(), sent_reports: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), password_verifier: None,
-            guilds: vec![GuildEntry { server: "s".into(), guild: "aa".into(), name: "Rust".into(), invite_links: vec![("01".into(), "cryptiom://share/x".into())], webhook_urls: vec![], log: vec![], channels: vec![ChannelEntry { id: "bb".into(), name: "general".into(), snapshot: vec![5; 10], history: vec![StoredMessage { seq: 1, id: String::new(), sender: "cc".into(), name: "carol".into(), text: "hello".into(), at: 5, readable: true, ..Default::default() }], voice: false }] }],
+            guilds: vec![GuildEntry { last_ok_micros: 5, server: "s".into(), guild: "aa".into(), name: "Rust".into(), invite_links: vec![("01".into(), "cryptiom://share/x".into())], webhook_urls: vec![], log: vec![], name_keys: vec![], channels: vec![ChannelEntry { id: "bb".into(), name: "general".into(), snapshot: vec![5; 10], history: vec![StoredMessage { seq: 1, id: String::new(), sender: "cc".into(), name: "carol".into(), text: "hello".into(), at: 5, readable: true, ..Default::default() }], voice: false }] }],
         }
     }
 

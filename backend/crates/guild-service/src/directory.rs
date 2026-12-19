@@ -238,4 +238,8 @@ impl DeviceKeys for View<'_> {
     fn device_key(&self, account: &AccountRef, device: &DeviceId) -> Option<VerifyingKey> {
         if self.historical { self.dir.historical_key(account, device) } else { self.dir.active_key(account, device) }
     }
+
+    fn trusts_unknown(&self) -> bool {
+        self.historical
+    }
 }

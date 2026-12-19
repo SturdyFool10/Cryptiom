@@ -40,8 +40,7 @@ enum Verdict {
 impl Client {
     /// For an invite that needs approval: the server's name and questions. `None` when the invite lets people straight in.
     pub fn application_form(&mut self, link: &str) -> Result<Option<ApplicationForm>> {
-        let (invite, server, _home) = parse_share_link(link).map_err(local)?;
-        let parsed = parse_link(&invite).map_err(|_| local("the invite is damaged"))?;
+        let invite_links::Resolved { parsed, server, name, .. } = resolve_invite(link, false)?;
         if self.guilds.iter().any(|g| g.id == parsed.guild) {
             return Err(local("you are already in that guild"));
         }
@@ -51,19 +50,21 @@ impl Client {
             return Ok(None);
         }
         let about = meta_profile(state.meta());
-        Ok(Some(ApplicationForm { guild_name: meta_name(state.meta()), description: about.description, traits: about.traits, questions: state.application_questions().to_vec() }))
+        Ok(Some(ApplicationForm { guild_name: name.unwrap_or_else(|| meta_name(state.meta())), description: about.description, traits: about.traits, questions: state.application_questions().to_vec() }))
     }
 
     /// Sends an application with the answers, one per question, and keeps it until it is answered.
     pub fn apply(&mut self, link: &str, answers: Vec<String>) -> Result<()> {
-        let (invite, server, _home) = parse_share_link(link).map_err(local)?;
-        let parsed = parse_link(&invite).map_err(|_| local("the invite is damaged"))?;
+        let resolved = resolve_invite(link, false)?;
+        let (parsed, server) = (resolved.parsed.clone(), resolved.server.clone());
         let (mut conn, session) = self.connect_guild(&server)?;
         let state = conn.state(&session, &parsed.guild, &mut self.ident, &mut self.peers)?;
-        conn.request_join(&session, &self.me, &parsed, &state, answers)?;
+        // The answers are sealed to the people who review applications; the guild's server stores them without being able to read them.
+        let (answers, wraps) = self.seal_answers(&state, answers)?;
+        conn.request_join(&session, &self.me, &parsed, &state, answers, wraps)?;
         let guild = hex(parsed.guild.as_bytes());
         self.profile.applications.retain(|a| a.guild != guild);
-        self.profile.applications.push(StoredApplication { link: link.to_owned(), guild, name: meta_name(state.meta()) });
+        self.profile.applications.push(StoredApplication { link: resolved.stable_link(), guild, name: resolved.name.clone().unwrap_or_else(|| meta_name(state.meta())) });
         self.save()
     }
 
@@ -94,7 +95,7 @@ impl Client {
                     let (invite, server, _) = parse_share_link(&app.link).map_err(local)?;
                     let parsed = parse_link(&invite).map_err(|_| local("the invite is damaged"))?;
                     let (conn, session) = self.connect_guild(&server)?;
-                    let guild = self.enter_guild(conn, session, parsed.guild, server, seq)?;
+                    let guild = self.enter_guild(conn, session, parsed.guild, server, seq, NameRing::new(parsed.guild))?;
                     self.notices.push(format!("You are in: {} accepted your application.", app.name));
                     joined.push(guild);
                 }

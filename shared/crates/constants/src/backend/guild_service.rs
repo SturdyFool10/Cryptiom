@@ -10,9 +10,9 @@ pub mod presence {
 }
 pub mod profiles {
     /// Most bytes of a signed card.
-    pub const MAX_CARD_BYTES: usize = 4 * 1024;
+    pub const MAX_CARD_BYTES: usize = 4 * 1024 + 64;
     /// Most bytes of an avatar picture.
-    pub const MAX_AVATAR_BYTES: usize = 192 * 1024;
+    pub const MAX_AVATAR_BYTES: usize = 192 * 1024 + 64;
 }
 pub mod service {
     /// Messages for the previous epoch are still accepted this long after a change, unless a removal closed it.
@@ -40,11 +40,11 @@ pub mod voice {
     /// How long one relay session lasts before the client renews its ticket (which re-checks it still belongs in the call).
     pub const MEDIA_SESSION_SECS: i64 = 60;
     /// A device in a call tells the server it is still there this often (see `voice_heartbeat`).
-    pub const HEARTBEAT_SECS: u64 = 10;
-    /// A participant with no sign of life for this long (three heartbeats) is dropped, so a closed or crashed client leaves the call's list within a few seconds of that.
+    pub const HEARTBEAT_SECS: u64 = 3;
+    /// A participant with no sign of life for this long (three heartbeats) is dropped, so a closed or crashed client leaves the call's list within about ten seconds.
     pub const IDLE_TTL_MICROS: i64 = 3 * HEARTBEAT_SECS as i64 * 1_000_000;
     /// How often the server looks for participants past that.
-    pub const SWEEP_SECS: u64 = 5;
+    pub const SWEEP_SECS: u64 = 2;
     /// Most sealed keys held for one device; older ones are dropped (a newer key from the same sender replaces them anyway).
     pub const MAX_MAIL: usize = 64;
     /// Most recipients in one post, and the largest sealed key.
@@ -54,4 +54,14 @@ pub mod voice {
 pub mod webhooks {
     /// The longest post, in characters.
     pub const MAX_WEBHOOK_TEXT: usize = 2000;
+}
+pub mod invites {
+    /// How many searches of every guild for an invite no index entry names a server does in one second, for everyone together.
+    pub const SCANS_PER_SECOND: u32 = 20;
+}
+pub mod transfer {
+    /// Most messages, handshake messages, epoch records or files in one page of a guild being moved.
+    pub const PAGE_ITEMS: usize = 100;
+    /// A page is cut once its payload is past this (at least one item is always sent).
+    pub const PAGE_BYTES: usize = 2 * 1024 * 1024;
 }

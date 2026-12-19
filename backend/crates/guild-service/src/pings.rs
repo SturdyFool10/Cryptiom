@@ -17,7 +17,7 @@ use cryptiom_core::MutexExt;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError, UtcMicros};
+use cryptiom_core::{AccountRef, GuildId, ProtocolError, UtcMicros};
 use cryptiom_guild_state::{GuildState, Permissions};
 use cryptiom_messaging::Header;
 use cryptiom_storage::GuildBackend;
@@ -114,9 +114,6 @@ pub fn plan(state: &GuildState, header: &Header, channel_seq: u64, subs: &[(Acco
     out
 }
 
-fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
-    ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
-}
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     /// Sets where pings go. Called once when the server starts; until then nobody is pinged.

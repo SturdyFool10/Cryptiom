@@ -22,7 +22,7 @@ use cryptiom_constants::frontend::client::media::MAX_PACKET;
 
 /// An Opus encoder for one channel (a voice) or two (a stereo microphone; a mono receiver still decodes it, as both sides mixed), tuned as `format` says and
 /// held to `kbps` kilobits per second for the whole stream. Every format is Opus, which describes itself in each packet, so receivers need to be told nothing.
-fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder> {
+fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32, constant: bool) -> Result<Encoder> {
     let layout = if channels >= 2 { Channels::Stereo } else { Channels::Mono };
     let application = match format {
         VoiceFormat::OpusVoice => Application::Voip,
@@ -39,8 +39,9 @@ fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder>
         encoder.set_force_channels(Some(Channels::Stereo)).map_err(media)?;
     }
     encoder.set_bitrate(opus::Bitrate::Bits(i32::try_from(total * 1000).unwrap_or(96_000))).map_err(media)?;
-    // Variable bitrate keeps silence cheap. For speech, in-band FEC lets the decoder cover a single lost packet.
-    encoder.set_vbr(true).map_err(media)?;
+    // Variable bitrate keeps silence cheap, but then the size of a packet says whether anyone is speaking; `constant` makes every packet the same size. For speech, in-band FEC
+    // lets the decoder cover a single lost packet.
+    encoder.set_vbr(!constant).map_err(media)?;
     if format == VoiceFormat::OpusVoice {
         encoder.set_inband_fec(true).map_err(media)?;
         encoder.set_packet_loss_perc(10).map_err(media)?;
@@ -50,6 +51,10 @@ fn make_encoder(channels: u8, format: VoiceFormat, kbps: u32) -> Result<Encoder>
 
 use cryptiom_constants::frontend::client::media::TAG_OPUS;
 use cryptiom_constants::frontend::client::media::TAG_FLAC;
+use cryptiom_constants::frontend::client::media::TAG_VIDEO;
+
+mod video;
+pub use video::VideoPacket;
 use cryptiom_constants::frontend::client::media::FLAC_CHUNK;
 use cryptiom_constants::frontend::client::media::MAX_FLAC_BYTES;
 
@@ -159,6 +164,8 @@ pub struct MediaPipe {
     encoder: Encoder,
     /// How many channels the encoder was made for (1 or 2), and the format and bitrate (kilobits per second) it was made for.
     encoder_channels: u8,
+    /// Constant bitrate (see [`AudioPipe::set_constant`]).
+    constant: bool,
     codec: (VoiceFormat, u32),
     decoders: HashMap<u32, Decoder>,
     sender: SframeSender,
@@ -167,6 +174,10 @@ pub struct MediaPipe {
     slot: u32,
     /// Media that arrived but could not be decrypted (no key from that sender yet, or the wrong one), by the sender's slot, since it was last taken.
     undecrypted: HashMap<u32, u32>,
+    /// Video: the number of the next picture sent, the pieces of pictures that are arriving, and the pictures that have arrived whole.
+    video_sent: u32,
+    video_in: video::Assembler,
+    video_ready: Vec<VideoPacket>,
 }
 
 impl MediaPipe {
@@ -193,8 +204,8 @@ impl MediaPipe {
         }
         socket.set_nonblocking(true).map_err(media)?;
         let codec = (VoiceFormat::default(), VoiceFormat::default().spec().default);
-        let encoder = make_encoder(1, codec.0, codec.1)?;
-        Ok(Self { link: LinkQuality::default(), reported_at: None, down_window: (0, 0, Instant::now()), socket, relay, hop, encoder, encoder_channels: 1, codec, decoders: HashMap::new(), sender: SframeSender::new(base_key, epoch, leaf).map_err(media)?, receiver: SframeReceiver::default(), last_keepalive: Instant::now(), slot, undecrypted: HashMap::new() })
+        let encoder = make_encoder(1, codec.0, codec.1, true)?;
+        Ok(Self { link: LinkQuality::default(), reported_at: None, down_window: (0, 0, Instant::now()), socket, relay, hop, encoder, encoder_channels: 1, constant: true, codec, decoders: HashMap::new(), sender: SframeSender::new(base_key, epoch, leaf).map_err(media)?, receiver: SframeReceiver::default(), last_keepalive: Instant::now(), slot, undecrypted: HashMap::new(), video_sent: 0, video_in: video::Assembler::default(), video_ready: Vec::new() })
     }
 
     pub fn slot(&self) -> u32 {
@@ -228,11 +239,22 @@ impl MediaPipe {
     }
 
     /// Changes how the voice is encoded: the format and the bitrate in kilobits per second. Takes effect with the next frame; nobody else needs to be told.
+    /// Whether every packet is the same size (constant bitrate), so the size says nothing about whether anyone is speaking.
+    pub fn set_constant(&mut self, constant: bool) -> Result<()> {
+        if self.constant != constant {
+            self.constant = constant;
+            if !self.codec.0.is_lossless() {
+                self.encoder = make_encoder(self.encoder_channels, self.codec.0, self.codec.1, constant)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_codec(&mut self, format: VoiceFormat, kbps: u32) -> Result<()> {
         if self.codec != (format, kbps) {
             // Lossless has no Opus encoder to make; the next Opus frame makes one.
             if !format.is_lossless() {
-                self.encoder = make_encoder(self.encoder_channels, format, kbps)?;
+                self.encoder = make_encoder(self.encoder_channels, format, kbps, self.constant)?;
             }
             self.codec = (format, kbps);
         }
@@ -259,7 +281,7 @@ impl MediaPipe {
             return Ok(());
         }
         if channels != self.encoder_channels {
-            self.encoder = make_encoder(channels, self.codec.0, self.codec.1)?;
+            self.encoder = make_encoder(channels, self.codec.0, self.codec.1, self.constant)?;
             self.encoder_channels = channels;
         }
         // 384 kbit/s for 20 ms is under a thousand bytes; the rest of the buffer is room for a peak.
@@ -356,6 +378,11 @@ impl MediaPipe {
                             _ => 2,
                         };
                         out.push(Incoming { slot: from, pcm, codec: "opus", sent_channels });
+                    }
+                }
+                TAG_VIDEO => {
+                    if let Some(picture) = self.video_in.push(from, body) {
+                        self.video_ready.push(picture);
                     }
                 }
                 // Something this version does not know: skipped, not an error.
@@ -502,7 +529,7 @@ mod tests {
     fn a_stereo_microphone_stays_stereo_even_at_a_low_chosen_bitrate() {
         // The right side silent, the left loud, at low rates (per channel): coded as one channel it would come back the same on both sides.
         for kbps in [16, 24, 32] {
-            let mut encoder = make_encoder(2, VoiceFormat::OpusVoice, kbps).unwrap();
+            let mut encoder = make_encoder(2, VoiceFormat::OpusVoice, kbps, false).unwrap();
             let mut decoder = Decoder::new(SAMPLE_RATE, Channels::Stereo).unwrap();
             let mut heard: Vec<i16> = Vec::new();
             for f in 0..30 {
@@ -579,5 +606,26 @@ mod tests {
         assert_eq!(level(&vec![0; 960]), 0.0);
         assert!(level(&vec![16000; 960]) > 0.4);
         assert_eq!(key_id_parts(key_id(9, 3)), (9, 3));
+    }
+
+    #[test]
+    fn constant_rate_packets_are_one_size_whether_or_not_anyone_speaks() {
+        let tone: Vec<i16> = (0..960).map(|i| ((i as f32 * 0.19).sin() * 9000.0) as i16).collect();
+        let noise: Vec<i16> = (0..960u32).map(|i| (i.wrapping_mul(2654435761) >> 17) as i16 % 6000).collect();
+        let quiet = vec![0i16; 960];
+        let sizes = |constant: bool| -> Vec<usize> {
+            let mut enc = make_encoder(1, VoiceFormat::OpusVoice, 32, constant).unwrap();
+            let mut out = Vec::new();
+            for frame in [&quiet, &tone, &noise, &quiet, &quiet, &tone] {
+                let mut p = [0u8; 1200];
+                out.push(enc.encode(frame, &mut p).unwrap());
+            }
+            // The first packet of an encoder can differ while it settles.
+            out.split_off(1)
+        };
+        let constant = sizes(true);
+        assert!(constant.windows(2).all(|w| w[0] == w[1]), "constant rate: {constant:?}");
+        let variable = sizes(false);
+        assert!(variable.iter().any(|n| Some(n) != variable.first()), "variable rate gives it away: {variable:?}");
     }
 }

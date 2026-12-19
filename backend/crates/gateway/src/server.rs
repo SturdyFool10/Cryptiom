@@ -41,6 +41,7 @@ pub async fn serve_router(
             accepted = listener.accept() => {
                 let (tcp, peer) = accepted?;
                 let (acceptor, app, installation, on_close) = (acceptor.clone(), app.clone(), installation.clone(), on_close.clone());
+                let mut closing = shutdown.clone();
                 tokio::spawn(async move {
                     let Ok(tls) = acceptor.accept(tcp).await else { return };
                     // The installation binding: sign this session's exporter with the Installation Key.
@@ -59,7 +60,13 @@ pub async fn serve_router(
                             app.oneshot(req.map(axum::body::Body::new)).await
                         }
                     });
-                    let _ = Builder::new(TokioExecutor::new()).serve_connection_with_upgrades(TokioIo::new(tls), svc).await;
+                    // A server that is shut down ends the connections it has open too, not only the accepting of new ones.
+                    let builder = Builder::new(TokioExecutor::new());
+                    let connection = builder.serve_connection_with_upgrades(TokioIo::new(tls), svc);
+                    tokio::select! {
+                        _ = connection => {}
+                        _ = closing.changed() => {}
+                    }
                     on_close(id);
                 });
             }

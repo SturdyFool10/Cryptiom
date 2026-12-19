@@ -49,6 +49,7 @@ labels! {
     CallKey => "call-key",
     ProfileCard => "profile-card",
     MediaTicket => "media-ticket",
+    MediaRevoke => "media-revoke",
     NativeLogin => "native-login",
     SessionRefresh => "session-refresh",
     AccessAssertion => "access-assertion",
@@ -88,12 +89,12 @@ mod tests {
 
     #[test]
     fn every_label_is_unique_ascii() {
-        assert_eq!(Label::ALL.len(), 27);
+        assert_eq!(Label::ALL.len(), 28);
         let mut names: Vec<_> = Label::ALL.iter().map(|l| l.as_str()).collect();
         assert!(names.iter().all(|n| n.is_ascii() && !n.contains('\0')));
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 27);
+        assert_eq!(names.len(), 28);
     }
 
     #[test]

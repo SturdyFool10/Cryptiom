@@ -66,6 +66,14 @@ impl Receipt {
         r
     }
 
+    /// A receipt for the same message at the same place, signed by another installation (a guild that moved): the envelope hash comes from the old receipt, so this
+    /// works for a deleted message too, whose envelope is gone.
+    pub fn reissue(installation_key: &SigningKey, old: &Receipt, prev_chain_hash: &[u8; 32]) -> Self {
+        let mut r = Self { chain_hash: chain_hash(prev_chain_hash, old.channel_seq, &old.envelope_hash), sig: [0; 64], ..old.clone() };
+        r.sig = installation_key.sign(V, Label::Receipt, &r.signing_body()).to_bytes();
+        r
+    }
+
     fn unsigned(&self) -> Obj {
         Obj::new()
             .put(0, self.message_id.as_bytes())

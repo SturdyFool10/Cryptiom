@@ -72,6 +72,7 @@ cryptiom-sessions = { path = "shared/crates/sessions" }
 cryptiom-pings = { path = "shared/crates/pings" }
 cryptiom-pinned-tls = { path = "shared/crates/pinned-tls" }
 cryptiom-storage = { path = "backend/crates/storage" }
+cryptiom-sql = { path = "backend/crates/sql" }
 cryptiom-shared = { path = "shared/crates/shared" }
 cryptiom-ui = { path = "frontend/ui" }
 cryptiom-voice = { path = "shared/crates/voice" }
@@ -85,7 +86,7 @@ cryptiom-worker = { path = "backend/applications/worker" }
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "d7c2fe7c866e38c7f3d23b839a177a0f54f3f790" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "4a7e4e5c1271b5517166481a54e26e411557bd16" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -145,6 +146,7 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["build", 
 # loader the engine already needs.
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["build-vulkan", "build-lib-dav1d"] }
 cryptiom-video = { path = "frontend/video" }
+cryptiom-webcam = { path = "frontend/webcam" }
 cryptiom-audio = { path = "frontend/audio" }
 # Mozilla's CTAP/WebAuthn client library (what Firefox uses for security keys). Pure-Rust crypto so it needs neither NSS nor OpenSSL.
 authenticator = { version = "0.5", default-features = false, features = ["crypto_rust"] }
@@ -174,6 +176,7 @@ tiny-skia = "0.11"
 png = "0.17"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = "0.29"
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 tokio-util = "0.7"
 tower = { version = "0.5", features = ["util"] }
 

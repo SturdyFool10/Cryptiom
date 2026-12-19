@@ -26,8 +26,8 @@ cryptiom-storage = { workspace = true }
 cryptiom-voice = { workspace = true }
 cryptiom-wire = { workspace = true }
 thiserror = { workspace = true }
+cryptiom-invites = { workspace = true }
 
 [dev-dependencies]
 cryptiom-adapter-sqlite = { workspace = true }
 cryptiom-adapter-local-eventing = { workspace = true }
-cryptiom-invites = { workspace = true }

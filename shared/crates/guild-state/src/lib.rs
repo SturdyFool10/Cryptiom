@@ -12,10 +12,10 @@ mod perms;
 mod state;
 
 pub use error::GuildError;
-pub use event::{ChannelMove, EventBody, GuildEvent, MAX_ANSWER_BYTES, MAX_CHANNEL_MOVES, MAX_NICKNAME_CHARS, MAX_QUESTIONS, MAX_QUESTION_BYTES};
+pub use event::{ChannelMove, EventBody, GuildEvent, NameWrap, MAX_ANSWER_BYTES, MAX_CHANNEL_MOVES, MAX_NICKNAME_CHARS, MAX_QUESTIONS, MAX_QUESTION_BYTES};
 pub use model::{Channel, ChannelKind, companion_id, HistoryPolicy, EventId, Expression, ExpressionId, ExpressionKind, MAX_EXPRESSION_NAME, Overwrite, OverwriteTarget, Role, RoleId, ScheduledEvent, TimedGrant, Webhook, WebhookId, MAX_WEBHOOK_NAME};
 pub use perms::Permissions;
-pub use state::{AdmissionRecord, DeviceKeys, GuildState, InviteRecord, MapKeys, ShardRecord, WebhookRecord};
+pub use state::{AdmissionRecord, DeviceKeys, GuildState, InviteRecord, MapKeys, MovedTo, ShardRecord, WebhookRecord};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]

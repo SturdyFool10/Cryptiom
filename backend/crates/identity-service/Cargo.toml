@@ -26,6 +26,7 @@ cryptiom-sessions = { workspace = true }
 cryptiom-storage = { workspace = true }
 
 [dev-dependencies]
+cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
 p256 = { workspace = true }
 cryptiom-adapter-sqlite = { workspace = true }
 cryptiom-wire = { workspace = true }

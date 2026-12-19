@@ -130,6 +130,17 @@ pub struct OutboundDm {
     pub attempts: u32,
 }
 
+/// A pointer left at an account's identity server: a guild it is in has moved (or been put somewhere new), and where to look. Only a hint: the account's computer checks it
+/// against the guild's own signed log before it goes anywhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildNote {
+    pub guild: [u8; 16],
+    /// The enrollment link of the server the guild is now on.
+    pub link: String,
+    /// When the note was left (Unix microseconds).
+    pub at: UtcMicros,
+}
+
 /// Everything the Identity Server persists. It stores and serves Account Key Logs but cannot write
 /// to them: appended events are verified against the ARK by the caller before they get here.
 pub trait IdentityStore: Send + Sync {
@@ -148,6 +159,13 @@ pub trait IdentityStore: Send + Sync {
     /// How many accounts the server has, in any state.
     fn account_count(&self) -> Result<u64>;
     fn account_binding(&self, account: &AccountRef) -> Result<Option<Vec<u8>>>;
+    /// A page of the server's accounts, the newest first, for the team's list of users: those whose handle contains `query` (any case; what is typed is text, never a pattern:
+    /// `%` and `_` mean themselves) and, when `status` is given, only those in that state. Returns the page and how many accounts match in all.
+    fn accounts_page(&self, issuer: &IssuerId, query: &str, status: Option<AccountStatus>, offset: u64, limit: u64) -> Result<(Vec<AccountRecord>, u64)>;
+    /// Takes away everything an account holds that is not public, for good: its credentials, recovery kit and codes, vault, picture, direct-message inbox, relations and
+    /// policy, and its places on the team. Its handle is freed (the account is renamed). The account's row, its key log and its binding stay: what it signed in guilds is
+    /// checked against them for as long as anyone holds it.
+    fn purge_account(&self, account: &AccountRef) -> Result<()>;
 
     /// Compare-and-swap on the log length: `Conflict` unless exactly `expected_seq` events exist.
     fn append_account_log(&self, account: &AccountRef, event: &[u8], expected_seq: u64) -> Result<()>;
@@ -199,6 +217,8 @@ pub trait IdentityStore: Send + Sync {
     /// Makes `account` the owner if the server has none yet (the first person to register). True if it was claimed now.
     fn team_claim_owner(&self, account: &AccountRef) -> Result<bool>;
     fn team_owner(&self, issuer: &IssuerId) -> Result<Option<AccountRef>>;
+    /// Makes `to` the owner in place of `from`, if `from` is the owner now (one step, so there is never none and never two). False if `from` is not the owner.
+    fn team_transfer_owner(&self, issuer: &IssuerId, from: &AccountRef, to: &AccountRef) -> Result<bool>;
     /// Adds a role, or changes the one with the same id.
     fn team_role_put(&self, role: &TeamRole) -> Result<()>;
     /// Removes a role and takes it from everyone who had it.
@@ -207,6 +227,16 @@ pub trait IdentityStore: Send + Sync {
     fn team_assign(&self, account: &AccountRef, role: &[u8; 16], on: bool) -> Result<()>;
     /// Everyone who holds at least one role, with the roles they hold.
     fn team_members(&self, issuer: &IssuerId) -> Result<Vec<(AccountRef, Vec<[u8; 16]>)>>;
+
+    // ---- notes about guilds that moved ----
+
+    /// Leaves a note for an account: guild `guild` can be found at `link`. At most `per_guild` different links are kept for one guild (the oldest go) and `per_account`
+    /// guilds for one account (the oldest guild goes); a note left again with the same link is only refreshed. Notes older than `keep_after` are swept as this runs.
+    fn put_guild_note(&self, account: &AccountRef, guild: &[u8; 16], link: &str, at: UtcMicros, per_guild: usize, per_account: usize, keep_after: UtcMicros) -> Result<()>;
+    /// What was left for an account, newest first.
+    fn guild_notes(&self, account: &AccountRef) -> Result<Vec<GuildNote>>;
+    /// Takes away every note about one guild (the account has found it).
+    fn delete_guild_notes(&self, account: &AccountRef, guild: &[u8; 16]) -> Result<usize>;
 
     // ---- direct messages (amendment 21) ----
 

@@ -19,6 +19,8 @@ use cryptiom_storage::GuildBackend;
 use cryptiom_wire::{Limits, Obj, Reader, Value, cbor, error::encode_error};
 use serde::Deserialize;
 
+mod transfer;
+
 pub use cryptiom_constants::backend::gateway::api::MAX_BODY;
 
 /// What the accept loop learns about one TLS connection and hands to every request on it.
@@ -274,6 +276,8 @@ async fn hello<S: GuildBackend + 'static>(State(st): St<S>, Extension(conn): Ext
         .put_int(2, st.guild.directory().now().as_unix_micros())
         .put(3, nonce)
         .put(4, Value::Array(vec![Value::Uint(1)]))
+        // The installation's public key itself (the id above is a hash of it), for a client that holds only an invite code: it checks the key against the invite, then the proof against the key.
+        .put(5, st.installation.public().to_bytes())
         .build();
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&body)))
 }
@@ -474,7 +478,7 @@ async fn delete_report<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, r
 }
 
 fn participants_body(ps: Vec<cryptiom_guild_service::Participant>) -> Response {
-    let items = ps.into_iter().map(|p| Obj::new().put(0, p.account.issuer.as_bytes()).put(1, p.account.subject.as_bytes()).put_int(2, p.joined_at.as_unix_micros()).put(3, p.muted).put(4, p.deafened).put(5, p.speaker).put(6, p.hand_raised).put(7, p.slot).put(8, p.device.as_bytes()).put(9, p.server_muted).put(10, p.server_deafened).put(11, p.priority).put(12, p.live).put_int(13, p.call_started_micros).put_int(14, p.server_now_micros).build()).collect();
+    let items = ps.into_iter().map(|p| Obj::new().put(0, p.account.issuer.as_bytes()).put(1, p.account.subject.as_bytes()).put_int(2, p.joined_at.as_unix_micros()).put(3, p.muted).put(4, p.deafened).put(5, p.speaker).put(6, p.hand_raised).put(7, p.slot).put(8, p.device.as_bytes()).put(9, p.server_muted).put(10, p.server_deafened).put(11, p.priority).put(12, p.live).put_int(13, p.call_started_micros).put_int(14, p.server_now_micros).put(15, p.camera).build()).collect();
     cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Array(items)))
 }
 
@@ -656,6 +660,15 @@ async fn introduce_realm<S: GuildBackend + 'static>(State(st): St<S>, body: Byte
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Obj::new().put(0, issuer.as_bytes()).build())))
 }
 
+/// The signed invite for a code's id. No session: the person is not in the guild, and does not trust this server yet either; they check the invite against the code
+/// (which is not sent) before they sign in. Nothing here is secret that the id did not already have to be known for.
+async fn find_invite<S: GuildBackend + 'static>(State(st): St<S>, Path(id): Path<String>) -> Api<Response> {
+    let id = cryptiom_invites::InviteId(id16(&id)?);
+    let guild = st.guild.clone();
+    let invite = blocking(move || guild.find_invite(&id)).await?;
+    Ok(cbor_response(StatusCode::OK, invite.encode()))
+}
+
 /// The realms this Guild Server trusts: what a client needs to check members from other realms.
 async fn realms<S: GuildBackend + 'static>(State(st): St<S>, headers: HeaderMap) -> Api<Response> {
     st.session(&headers).await?;
@@ -701,13 +714,14 @@ async fn voice_heartbeat<S: GuildBackend + 'static>(State(st): St<S>, Path(gid):
 async fn voice_state<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
-    let r = Reader::new(&v, &[0, 1, 2, 3]).map_err(badreq)?;
+    let r = Reader::new(&v, &[0, 1, 2, 3, 4]).map_err(badreq)?;
     let (muted, deafened) = (r.bool(0).map_err(badreq)?, r.bool(1).map_err(badreq)?);
     // Optional, so a client that does not know about it still works.
     let live = matches!(r.get(2), Some(Value::Bool(true)));
     let priority = matches!(r.get(3), Some(Value::Bool(true)));
+    let camera = matches!(r.get(4), Some(Value::Bool(true)));
     let guild = st.guild.clone();
-    blocking(move || guild.voice_update(&session, &gid, muted, deafened, live, priority)).await?;
+    blocking(move || guild.voice_update(&session, &gid, muted, deafened, live, priority, camera)).await?;
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Map(vec![]))))
 }
 
@@ -840,7 +854,7 @@ pub(crate) async fn eula() -> Response {
 }
 
 pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router {
-    Router::new()
+    transfer::routes(Router::new())
         .route("/v1/hello", get(hello::<S>))
         .route("/v1/policy", get(policy::<S>))
         .route("/v1/eula", get(eula))
@@ -848,6 +862,7 @@ pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router 
         .route("/v1/login", post(login::<S>))
         .route("/v1/realms", get(realms::<S>))
         .route("/v1/realms/introduce", post(introduce_realm::<S>).layer(DefaultBodyLimit::max(8 * 1024)))
+        .route("/v1/invites/{id}", get(find_invite::<S>))
         .route("/v1/accounts/{issuer}/{subject}/log", get(account_log::<S>))
         .route("/v1/account/refresh", post(refresh_account::<S>))
         .route("/v1/guilds", post(create_guild::<S>))

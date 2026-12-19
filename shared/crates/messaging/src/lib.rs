@@ -12,6 +12,7 @@ mod header;
 mod mention;
 mod receipt;
 mod signonly;
+mod transfer;
 
 pub use accept::{Accepted, EpochView, SubmissionCtx, peek_header, validate_submission};
 pub use encrypted::{EncryptedEnvelope, Inner, InnerKind};
@@ -20,6 +21,8 @@ pub use header::{Header, KeyRef, SecurityMode, VisibleKind};
 pub use mention::{MAX_MENTIONED_ACCOUNTS, MAX_MENTIONED_ROLES, Mentions};
 pub use receipt::{Equivocation, Receipt, SenderSeqTracker, SeqObservation, chain_hash, verify_chain};
 pub use signonly::SignOnlyEnvelope;
+pub use cryptiom_constants::shared::messaging::transfer::MAX_PAGE_BYTES as MAX_TRANSFER_PAGE_BYTES;
+pub use transfer::{MovedBlob, MovedMessage, TransferItem, TransferPage};
 
 pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_PLAINTEXT;
 pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_ENVELOPE;

@@ -18,3 +18,7 @@ pub mod mention {
 pub mod receipt {
     pub const MAX_RECEIPT_LEN: usize = 512;
 }
+pub mod transfer {
+    /// The most one page of a guild being moved may hold. A page is cut well under this; it is what a reader will take.
+    pub const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
+}

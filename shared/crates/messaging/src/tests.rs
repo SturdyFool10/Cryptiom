@@ -545,3 +545,49 @@ fn pipeline_rejects_oversize_malformed_and_wrong_guild() {
     let foreign = Pipe::new(&other, &om).encrypted(5, 0);
     assert_eq!(code(Pipe::new(&g, &m).run(&foreign)), ErrorCode::Forbidden, "sender does not match this session");
 }
+
+mod transfer_tests {
+    use cryptiom_core::{AccountRef, ChannelId, IssuerId, MessageId, SubjectId, UtcMicros};
+    use cryptiom_crypto_suite::sign::SigningKey;
+
+    use crate::{MovedBlob, MovedMessage, Receipt, TransferItem, TransferPage};
+
+    fn message(seq: u64) -> (MovedMessage, SigningKey) {
+        let key = SigningKey::generate().unwrap();
+        let (id, channel) = (MessageId::new_v7(), ChannelId::new_v7());
+        let receipt = Receipt::issue(&key, id, channel, seq, b"envelope", UtcMicros::from_unix_micros(1), UtcMicros::from_unix_micros(2), 3, &[7; 32]);
+        (MovedMessage { channel, channel_seq: seq, message_id: id, sender: AccountRef::new(IssuerId::random(), SubjectId::random()), envelope: Some(b"envelope".to_vec()), envelope_hash: receipt.envelope_hash, receipt, pinned: true }, key)
+    }
+
+    #[test]
+    fn a_page_survives_the_wire_with_every_kind_of_item_and_where_the_next_one_starts() {
+        let channel = ChannelId::new_v7();
+        let (m, _) = message(4);
+        let deleted = MovedMessage { envelope: None, pinned: false, ..m.clone() };
+        let page = TransferPage {
+            items: vec![
+                TransferItem::Message(m),
+                TransferItem::Message(deleted),
+                TransferItem::Blob(MovedBlob { id: [9; 32], channel, uploader: AccountRef::new(IssuerId::random(), SubjectId::random()), len: 12, message: Some(MessageId::new_v7()), created_at: UtcMicros::from_unix_micros(5) }),
+                TransferItem::GroupInfo { channel, epoch: 3, bytes: vec![1, 2, 3] },
+                TransferItem::Handshake { channel, seq: 8, bytes: vec![4, 5] },
+                TransferItem::Epoch { channel, epoch: 2, bytes: vec![6] },
+            ],
+            next: Some(vec![1, 2, 3]),
+        };
+        assert_eq!(TransferPage::decode(&page.encode()).unwrap(), page);
+        assert!(TransferPage::decode(&[0xff, 0x00]).is_err());
+    }
+
+    #[test]
+    fn another_server_can_sign_the_same_receipt_at_the_same_place_even_when_the_words_are_gone() {
+        let (m, old_key) = message(5);
+        let new_key = SigningKey::generate().unwrap();
+        // The deleted message has only its hash left: the receipt is made from that.
+        let again = Receipt::reissue(&new_key, &m.receipt, &[1; 32]);
+        assert_eq!((again.message_id, again.channel_seq, again.envelope_hash), (m.receipt.message_id, 5, m.receipt.envelope_hash));
+        assert!(again.verify_signature(&new_key.verifying_key()).is_ok());
+        assert!(again.verify_signature(&old_key.verifying_key()).is_err(), "it is the new server's word, not the old one's");
+        assert_eq!(again.chain_hash, crate::chain_hash(&[1; 32], 5, &m.receipt.envelope_hash), "it chains from what this server holds before it");
+    }
+}

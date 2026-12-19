@@ -24,7 +24,7 @@ const fn entry(page: SettingsPage, group: &'static str, section: &'static str, l
     Entry { page, group, section, label, words }
 }
 
-use SettingsPage::{Advanced, Appearance, DateTime, Devices, Graphics, MyAccount, Privacy, Profile, Security, Text, Voice};
+use SettingsPage::{Advanced, Appearance, DateTime, Devices, Graphics, MyAccount, Privacy, Profile, Security, Text, Video, Voice};
 
 const INDEX: &[Entry] = &[
     entry(MyAccount, "account.status", "Status", "Status", "online away busy do not disturb invisible presence"),
@@ -61,6 +61,10 @@ const INDEX: &[Entry] = &[
     entry(Voice, "sound.isolation", "Voice isolation", "Voice isolation", "noise suppression cancellation rnnoise deepfilternet denoise background keyboard fan filter isolate"),
     entry(Voice, "sound.isolation", "Voice isolation", "DeepFilterNet", "post filter attenuation limit threshold mask erb deep filtering model"),
     entry(Voice, "sound.isolation", "Voice isolation", "RNNoise", "strength speech gate make-up gain xiph"),
+    entry(Video, "video.camera", "Camera", "Camera", "webcam picture device mirror preview"),
+    entry(Video, "video.encoding", "Encoding", "Hardware or software encoding", "gpu graphics card processor cpu vulkan encoder prefer"),
+    entry(Video, "video.encoding", "Encoding", "Video formats", "h264 h.265 hevc av1 motion jpeg mjpeg codec order prefer"),
+    entry(Video, "video.quality", "Picture quality", "Size, frame rate and bitrate", "resolution 720p 1080p 480p fps kbps kilobits smooth sharp"),
     entry(Voice, "sound.people", "People in calls", "Volume of people in calls", "gain loud quiet mute silence bleep output cable right click"),
     entry(Graphics, "graphics.device", "Graphics card and API", "Graphics API", "vulkan directx dx12 webgpu metal backend"),
     entry(Graphics, "graphics.device", "Graphics card and API", "Graphics card", "gpu adapter discrete integrated profile high performance low power"),
@@ -105,6 +109,7 @@ fn page_name(page: SettingsPage) -> &'static str {
         SettingsPage::DateTime => "Date and time",
         SettingsPage::Graphics => "Graphics",
         SettingsPage::Voice => "Sound",
+        SettingsPage::Video => "Camera and video",
         SettingsPage::Advanced => "Advanced",
         SettingsPage::Appearance => "Appearance",
         SettingsPage::Privacy => "Privacy",
