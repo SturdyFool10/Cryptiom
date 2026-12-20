@@ -8,8 +8,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[build-dependencies]
+cryptiom-engine-cache = { workspace = true }
+
 [dependencies]
 cryptiom-constants = { workspace = true }
+cryptiom-console = { workspace = true }
 chrono = { workspace = true }
 cryptiom-eula = { workspace = true }
 cryptiom-client-model = { workspace = true }
@@ -20,6 +24,7 @@ cryptiom-isolation = { workspace = true }
 cryptiom-notify = { workspace = true }
 cryptiom-video = { workspace = true }
 cryptiom-client-qr = { workspace = true }
+image = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

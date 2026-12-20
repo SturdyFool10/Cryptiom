@@ -22,6 +22,10 @@ pub(super) enum Act {
     Block(String, bool),
     OpenChannel { guild: String, channel: String },
     JoinVoice { guild: String, channel: String },
+    /// Opens the form that sets how long a channel's messages live.
+    ChannelExpiry { guild: String, channel: String },
+    /// Opens the voice screen of a call: everyone in it as tiles.
+    OpenVoiceScreen { guild: String, channel: String },
     /// Opens the volume and output card of a person in the call.
     VoiceAudio(String),
     /// Opens the card that sets a voice channel's bitrate.
@@ -43,6 +47,8 @@ pub(super) enum Act {
     /// Whether replies on this server ping the person they answer unless that is turned off for the reply.
     ToggleReplyPing(String),
     Confirm { message: String, command: Command },
+    /// Gives a member a role, or takes it away.
+    SetRole { guild: String, member: String, role: String, assign: bool },
     Switch(String),
     OpenLink(String),
     Report { guild: String, channel: String, id: String, who: String, preview: String },
@@ -56,11 +62,11 @@ pub(super) enum Act {
 
 #[derive(Clone)]
 pub(super) struct Entry {
-    label: String,
+    pub(super) label: String,
     icon: Option<Icon>,
     danger: bool,
     separator_before: bool,
-    act: Act,
+    pub(super) act: Act,
 }
 
 /// A yes/no for `command`, asked with `message`.
@@ -279,6 +285,13 @@ impl ClientView {
                 let at = self.menu_origin;
                 self.channel_card = Some(super::soundpanel::ChannelCard { guild, channel, at, draft: kbps, lossless });
             }
+            Act::ChannelExpiry { guild, channel } => {
+                let now = self.snapshot.guild(&guild).and_then(|g| g.layout.iter().find(|l| l.id == channel)).map_or(0, |l| l.expire_secs);
+                let text = if now == 0 { String::new() } else { cryptiom_client_model::humantime::format_duration(std::time::Duration::from_secs(u64::from(now))) };
+                self.fields.entry("form.expiry".to_owned()).or_default().set_text(&text);
+                self.form = Some(Form::Expiry { guild, channel });
+            }
+            Act::OpenVoiceScreen { guild, channel } => self.open_voice_screen(guild, channel),
             Act::JoinVoice { guild, channel } => {
                 self.busy = Some("Connecting to voice...".into());
                 self.cmd(Command::JoinCall { guild, channel });
@@ -341,6 +354,7 @@ impl ClientView {
             Act::OpenLink(url) => self.link_pending = Some(url),
             Act::Report { guild, channel, id, who, preview } => self.report_draft = Some(manage::ReportDraft { guild, channel, message: id, who, preview, reason: 0 }),
             Act::Confirm { message, command } => self.confirm = Some(Confirm { message, command }),
+            Act::SetRole { guild, member, role, assign } => self.cmd(Command::SetRole { guild, member, role, assign }),
             Act::VoiceModerate { guild, channel, member, what, to } => self.cmd(Command::VoiceModerate { guild, channel, member, what: what.to_owned(), to }),
             Act::OpenThread { guild, channel, id } => self.open_thread(&guild, &channel, &id),
             Act::Reply { id, who } => {
@@ -431,7 +445,7 @@ impl ClientView {
         }
         let size = Vec2::new(width, ui.element_bounds("personcard").map_or(380.0, |(_, size)| size.y));
         let floating = ui.place_popover("personcard.anchor", size, PopoverOptions { side: PopoverSide::Right, gap: 14.0, ..PopoverOptions::default() }).floating(UiLayer::Popover.z(100));
-        let _card = ui.element(&ElementDesc::new().id("personcard".into()).width(Sizing::Fixed(width)).height(Sizing::Fit).direction(Direction::TopToBottom).background(c(t.raised)).corner_radius(CornerRadius::all(10.0)).border(Border::all(c(t.divider), 1)).floating(Some(floating)));
+        let _card = ui.element(&ElementDesc::new().id("personcard".into()).width(Sizing::Fixed(width)).height(Sizing::Fit).direction(Direction::TopToBottom).background(c(t.raised)).corner_radius(CornerRadius::all(10.0)).border(Border::all(c(t.divider), 1)).clip(Clip::horizontal()).floating(Some(floating)));
         let is_me = member.as_ref().is_some_and(|m| m.is_me);
         let profile_guild = guild.as_ref().map(|g| g.id.clone());
         let can_moderate = member.as_ref().is_some_and(|m| m.can_moderate);
@@ -493,6 +507,7 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
             if !in_call {
                 out.push(Entry::new("Join voice", Some(Icon::Volume), Act::JoinVoice { guild: g.id.clone(), channel: l.id.clone() }));
             }
+            out.push(Entry::new("Open voice screen", Some(Icon::Volume), Act::OpenVoiceScreen { guild: g.id.clone(), channel: l.id.clone() }));
             if l.can_manage {
                 out.push(Entry::new("Voice quality", Some(Icon::Volume), Act::VoiceQuality { guild: g.id.clone(), channel: l.id.clone(), kbps: l.bitrate_kbps, lossless: l.lossless }));
             }
@@ -504,6 +519,9 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
                 out.push(Entry::new("Create voice channel", Some(Icon::Volume), Act::NewEntry { guild: g.id.clone(), kind: LayoutKind::Voice, parent: Some(l.id.clone()) }));
             }
         }
+    }
+    if l.can_manage && l.kind != LayoutKind::Category {
+        out.push(Entry::new("Message expiry", Some(Icon::Refresh), Act::ChannelExpiry { guild: g.id.clone(), channel: l.id.clone() }).after_line());
     }
     if l.can_manage {
         out.push(Entry::new("Permissions", Some(Icon::LockKey), Act::ChannelPermissions { guild: g.id.clone(), channel: l.id.clone() }).after_line());

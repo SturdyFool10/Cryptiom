@@ -51,9 +51,9 @@ pub enum Command {
     /// messages are sealed so they cannot read them.
     Block { account: String, on: bool },
     /// Change what you show others. `avatar_path` is a picture file to use (empty: keep the current one); `clear_avatar` removes it.
-    SaveCard { display_name: String, status_text: String, about: String, accent: u32, avatar_path: String, clear_avatar: bool },
+    SaveCard { display_name: String, status_text: String, about: String, accent: u32, clan_tag: String, avatar_path: String, clear_avatar: bool },
     /// Publish the current profile fields as this one guild's public persona.
-    SaveGuildPersona { guild: String, display_name: String, status_text: String, about: String, accent: u32 },
+    SaveGuildPersona { guild: String, display_name: String, status_text: String, about: String, accent: u32, clan_tag: String },
     ClearGuildPersona { guild: String },
     Join { link: String },
     /// Send a message. `reply_ping` says whether, as a reply, it tells the author of the message it answers (it does not matter otherwise).
@@ -103,6 +103,11 @@ pub enum Command {
     Kick { guild: String, member: String },
     Ban { guild: String, member: String },
     Unban { guild: String, member: String },
+    /// Sets how long a channel's messages live before the server deletes them, in seconds (0 for ever; otherwise a minute up to less than six months). Needs permission to
+    /// manage the channel.
+    SetExpiry { guild: String, channel: String, secs: u32 },
+    /// Loads the next chunk of older messages of a channel (the person scrolled back to the top of what is shown). Does nothing when there are none.
+    LoadOlder { guild: String, channel: String },
     /// Leaves a guild (not the call in it: see `LeaveCall`). Refused for the owner.
     LeaveGuild { guild: String },
     /// Goes to the guild at a server address the person knows (it moved or closed and nothing told this computer). Checked against the guild's own history first.
@@ -121,7 +126,7 @@ pub enum Command {
     /// Answers with new recovery codes, to be shown once.
     MoveAccount { to_link: String, password: String, invite: String },
     /// Makes a role (`role` is `None`) or changes one.
-    SaveRole { guild: String, role: Option<String>, name: String, color: u32, permissions: u64, default: bool },
+    SaveRole { guild: String, role: Option<String>, name: String, color: u32, gradient: NameGradient, bloom: u8, hoist: bool, icon: String, permissions: u64, default: bool },
     /// Takes sending, reacting and speaking away from a member for this many seconds.
     Timeout { guild: String, member: String, secs: u64 },
     EndTimeout { guild: String, member: String },

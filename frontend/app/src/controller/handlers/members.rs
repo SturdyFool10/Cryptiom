@@ -6,8 +6,8 @@ use super::*;
 pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
     let send = env.send;
     match cmd {
-        Command::SaveGuildPersona { guild, display_name, status_text, about, accent } => {
-            let card = cryptiom_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent };
+        Command::SaveGuildPersona { guild, display_name, status_text, about, accent, clan_tag } => {
+            let card = cryptiom_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent, clan_tag: clan_tag.trim().to_owned() };
             c.set_guild_persona(&gid16(&guild)?, card)?;
             send(Event::Notice("Server persona saved for this server.".into()));
             send(Event::Snapshot(snapshot(c)));
@@ -20,8 +20,8 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
         Command::Kick { guild, member } => c.kick(&gid16(&guild)?, &member)?,
         Command::Ban { guild, member } => c.ban(&gid16(&guild)?, &member)?,
         Command::Unban { guild, member } => c.unban(&gid16(&guild)?, &member)?,
-        Command::SaveRole { guild, role, name, color, permissions, default } => {
-            let spec = cryptiom_client::RoleSpec { name, color, permissions, default };
+        Command::SaveRole { guild, role, name, color, gradient, bloom, hoist, icon, permissions, default } => {
+            let spec = cryptiom_client::RoleSpec { name, color, gradient, bloom, hoist, icon, permissions, default };
             match role {
                 Some(role) => c.edit_role(&gid16(&guild)?, &role, &spec)?,
                 None => c.create_role_with(&gid16(&guild)?, &spec)?,

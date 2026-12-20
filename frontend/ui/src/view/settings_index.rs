@@ -24,7 +24,7 @@ const fn entry(page: SettingsPage, group: &'static str, section: &'static str, l
     Entry { page, group, section, label, words }
 }
 
-use SettingsPage::{Advanced, Appearance, DateTime, Devices, Graphics, MyAccount, Privacy, Profile, Security, Text, Video, Voice};
+use SettingsPage::{Advanced, Appearance, Console, DateTime, Devices, Graphics, MyAccount, Privacy, Profile, Security, Text, Video, Voice};
 
 const INDEX: &[Entry] = &[
     entry(MyAccount, "account.status", "Status", "Status", "online away busy do not disturb invisible presence"),
@@ -41,6 +41,7 @@ const INDEX: &[Entry] = &[
     entry(Appearance, "appearance.theme", "Theme", "Custom theme", "customize make your own colors tones"),
     entry(Appearance, "appearance.theme", "Theme", "Gradient themes", "discord nitro gradient angle strength cosmic"),
     entry(Appearance, "appearance.theme", "Theme", "Themes folder", "import export json folder load reload save"),
+    entry(Appearance, "appearance.members", "Member list", "Crown direction", "crown owner admin facing up down left right turn rotate orientation members list"),
     entry(Appearance, "appearance.window", "Window", "Window transparency", "opaque transparent blurred blur see-through translucent acrylic mica"),
     entry(Appearance, "appearance.window", "Window", "Interface opacity", "ui opacity panels translucent alpha"),
     entry(Appearance, "appearance.blur", "Platform blur", "Blur protocol", "linux kde kwin wayland ext_background_effect better blur dx compositor"),
@@ -83,6 +84,7 @@ const INDEX: &[Entry] = &[
     entry(DateTime, "datetime.format", "Date and time format", "Show seconds", "seconds pad hour zero"),
     entry(Advanced, "advanced.debug", "Debug overlays", "FPS counter", "frames per second performance"),
     entry(Advanced, "advanced.debug", "Debug overlays", "Frame graph", "passes gpu cpu timings profile"),
+    entry(Console, "console.page", "Console", "Console", "log logs output errors warnings messages debug trace"),
     entry(Advanced, "advanced.debug", "Debug overlays", "Layout inspector shortcut", "ctrl shift d elements debug"),
 ];
 
@@ -111,6 +113,7 @@ fn page_name(page: SettingsPage) -> &'static str {
         SettingsPage::Voice => "Sound",
         SettingsPage::Video => "Camera and video",
         SettingsPage::Advanced => "Advanced",
+        SettingsPage::Console => "Console",
         SettingsPage::Appearance => "Appearance",
         SettingsPage::Privacy => "Privacy",
         SettingsPage::Security => "Security",

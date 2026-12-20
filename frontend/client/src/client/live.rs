@@ -10,6 +10,8 @@ pub(super) struct LiveChannel {
     pub(super) roster: Vec<Participant>,
     pub(super) session: ChannelSession,
     pub(super) history: Vec<StoredMessage>,
+    /// Changes to messages that have not been loaded yet (see [`StoredMod`]), oldest first.
+    pub(super) deferred: Vec<StoredMod>,
     /// Who holds this channel's keys, as last checked (not saved: it is recomputed on every poll).
     pub(super) keyed: Option<KeyedView>,
 }

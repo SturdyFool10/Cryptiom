@@ -19,10 +19,21 @@ pub mod call {
     /// A tick of the call loop this much behind is late: the computer is not keeping up with the work.
     pub const LATE: Duration = Duration::from_millis(40);
 }
+pub mod roles {
+    /// A role's name color can be a gradient of this many colors at the most (and of 2 at the least), which moves.
+    pub const MAX_GRADIENT_COLORS: usize = 5;
+}
+pub mod history {
+    /// How many messages of a channel's history are asked for at a time: the newest this many when it is first opened, and this many more each time the person scrolls
+    /// back to the top of what is loaded.
+    pub const CHUNK: usize = 30;
+}
 pub mod card {
     pub const MAX_NAME: usize = 32;
     pub const MAX_STATUS: usize = 128;
     pub const MAX_ABOUT: usize = 600;
+    /// A clan tag: a short calling card shown beside the name.
+    pub const MAX_CLAN_TAG: usize = 6;
     /// Largest avatar picture, in bytes (the server's limit).
     pub const MAX_AVATAR: usize = 192 * 1024;
 }

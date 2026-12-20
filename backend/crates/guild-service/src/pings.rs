@@ -191,7 +191,7 @@ mod tests {
         let genesis = GuildEvent::new(&ok, owner, None, now(), EventBody::GuildCreate { guild_id: GuildId::new_v7(), meta: vec![], min_suite: SuiteId::V1, everyone_permissions: Permissions::DEFAULT_EVERYONE.bits() });
         let mut state = GuildState::genesis(&genesis, &keys).unwrap();
         let channel = ChannelId::new_v7();
-        let ev = GuildEvent::new(&ok, owner, Some(state.head()), now(), EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } });
+        let ev = GuildEvent::new(&ok, owner, Some(state.head()), now(), EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } });
         state.apply(&ev, &keys).unwrap();
         let mods = [7u8; 16];
         let ev = GuildEvent::new(&ok, owner, Some(state.head()), now(), EventBody::RoleUpsert { role: cryptiom_guild_state::Role { id: mods, meta: vec![], permissions: Permissions::DEFAULT_EVERYONE, position: 1, flags: 0 } });

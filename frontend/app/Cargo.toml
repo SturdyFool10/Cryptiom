@@ -8,8 +8,13 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# On Windows the app starts without a console window; this keeps one (for reading the log live). The log is also on the Console page of the settings.
+console = []
+
 [dependencies]
 cryptiom-constants = { workspace = true }
+cryptiom-console = { workspace = true }
 anyhow = { workspace = true }
 cryptiom-client = { workspace = true }
 cryptiom-client-model = { workspace = true }

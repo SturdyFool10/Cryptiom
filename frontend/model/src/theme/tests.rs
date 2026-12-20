@@ -75,7 +75,7 @@ fn a_palette_slot_reads_and_writes_the_color_it_names() {
             assert_eq!(slot.get(&p), color, "{slot:?}");
         }
     }
-    assert_eq!(PaletteSlot::ALL.len(), 23);
+    assert_eq!(PaletteSlot::ALL.len(), 26, "the twenty-three colors of the interface and the three metals");
 }
 
 #[test]
@@ -192,4 +192,26 @@ fn switching_the_theme_is_atomic_across_threads() {
     store.update(|t| Theme::from_palette(t.name.clone(), Palette { primary: Color::rgb(0x123456), ..t.palette }));
     assert_eq!((store.get().palette.primary, store.generation()), (Color::rgb(0x123456), before + 1));
     assert!(!store.set_named("No such theme") && store.set_named("Midnight"));
+}
+
+#[test]
+fn the_metals_are_the_same_in_every_theme_and_an_older_theme_file_without_them_gets_them() {
+    use super::palette::{COPPER, GOLD, SILVER};
+    for t in builtin() {
+        assert_eq!((t.palette.gold, t.palette.silver, t.palette.copper), (GOLD, SILVER, COPPER), "{}", t.name);
+        assert_eq!((t.gold, t.silver, t.copper), (GOLD.to_rgba(), SILVER.to_rgba(), COPPER.to_rgba()));
+    }
+    // A theme made from colors has them too, and a theme file written before they existed reads with them.
+    assert_eq!(palette_from_colors(&[Color::rgb(0x336699)], false).gold, GOLD);
+    let mut json = serde_json::to_value(Theme::dark().spec()).unwrap();
+    for key in ["gold", "silver", "copper"] {
+        json["palette"].as_object_mut().unwrap().remove(key);
+    }
+    let old = Theme::from_json(&json.to_string()).unwrap();
+    assert_eq!((old.palette.gold, old.palette.silver, old.palette.copper), (GOLD, SILVER, COPPER));
+    // They can be changed one at a time, like every other color.
+    let mut p = Theme::dark().palette;
+    PaletteSlot::Gold.set(&mut p, Color::rgb(0xffd700));
+    assert_eq!(p.gold, Color::rgb(0xffd700));
+    assert!(PaletteSlot::ALL.contains(&PaletteSlot::Copper));
 }

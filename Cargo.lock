@@ -1416,6 +1416,7 @@ dependencies = [
  "cryptiom-client",
  "cryptiom-client-model",
  "cryptiom-client-passkey",
+ "cryptiom-console",
  "cryptiom-constants",
  "cryptiom-core",
  "cryptiom-crypto-suite",
@@ -1608,6 +1609,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cryptiom-console"
+version = "0.1.0"
+
+[[package]]
 name = "cryptiom-constants"
 version = "0.1.0"
 
@@ -1675,6 +1680,13 @@ dependencies = [
  "cryptiom-crypto-suite",
  "cryptiom-wire",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "cryptiom-engine-cache"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -2126,13 +2138,16 @@ dependencies = [
  "cryptiom-audio",
  "cryptiom-client-model",
  "cryptiom-client-qr",
+ "cryptiom-console",
  "cryptiom-constants",
  "cryptiom-core",
+ "cryptiom-engine-cache",
  "cryptiom-eula",
  "cryptiom-icons",
  "cryptiom-isolation",
  "cryptiom-notify",
  "cryptiom-video",
+ "image",
  "regex",
  "serde",
  "serde_json",
@@ -7539,7 +7554,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=4a7e4e5c1271b5517166481a54e26e411557bd16#4a7e4e5c1271b5517166481a54e26e411557bd16"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -7554,7 +7569,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=4a7e4e5c1271b5517166481a54e26e411557bd16#4a7e4e5c1271b5517166481a54e26e411557bd16"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7564,12 +7579,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=4a7e4e5c1271b5517166481a54e26e411557bd16#4a7e4e5c1271b5517166481a54e26e411557bd16"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=4a7e4e5c1271b5517166481a54e26e411557bd16#4a7e4e5c1271b5517166481a54e26e411557bd16"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
 dependencies = [
  "sturdy-net",
 ]
@@ -7577,7 +7592,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=4a7e4e5c1271b5517166481a54e26e411557bd16#4a7e4e5c1271b5517166481a54e26e411557bd16"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
 dependencies = [
  "cxx",
  "cxx-gen",

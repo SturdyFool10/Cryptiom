@@ -343,6 +343,7 @@ impl ClientView {
             Form::MoveAccount => ("Move this account", 18),
             Form::DeleteAccount => ("Delete my account", 19),
             Form::Reconnect(_) => ("Find this server where it went", 20),
+            Form::Expiry { .. } => ("Message expiry", 21),
         };
         let channel_guild = if let Form::NewChannel(g, ..) | Form::Invite(g) | Form::Safety(g) | Form::Events(g) = form { Some(g.clone()) } else { None };
         ui.text(kind.0, &text(t, 20, false));
@@ -414,6 +415,15 @@ impl ClientView {
                 self.field(ui, t, "form.moveacct.invite", "Its invite code, if it asks for one", false);
                 go |= self.field(ui, t, "form.moveacct.password", "Your password (the new server needs it)", true);
             }
+            21 => {
+                ui.text("The server deletes each message in this channel this long after it was sent: anything from a minute to under six months, written the way you would say it (2 days, 90 min, 1h 30m, 5 months). Leave it empty for messages that stay. A pinned message is never deleted, and reporting a message starts its time over and doubles it. The server looks now and then (at most once a minute, less as the channel is quiet), so a message may last a little past its time.", &text(t, 13, true));
+                go |= self.field(ui, t, "form.expiry", "How long a message lives (empty: for ever)", false);
+                match parse_expiry(&self.value("form.expiry")) {
+                    Ok(0) => ui.text("Messages stay.", &text(t, 13, true)),
+                    Ok(secs) => ui.text(&format!("Messages are deleted {} after they are sent.", cryptiom_client_model::humantime::format_duration(std::time::Duration::from_secs(u64::from(secs)))), &text(t, 13, true)),
+                    Err(why) => ui.text(&why, &TextStyle { color: c(t.danger), font_size: 13, ..TextStyle::default() }),
+                }
+            }
             20 => {
                 ui.text("Paste the address of the server the community is on now (a server link). This computer checks that it is the same community, carrying on from what it knows and saying it is the community's home, before it goes there.", &text(t, 13, true));
                 go |= self.field(ui, t, "form.reconnect.link", "The server's link (cryptiom://server/...)", false);
@@ -433,7 +443,7 @@ impl ClientView {
         let mut close = false;
         {
             let _row = ui.element(&ElementDesc::new().id("form.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
-            let primary = if kind.1 == 19 { "Delete my account" } else if matches!(kind.1, 3 | 5 | 6 | 7 | 8 | 10 | 11 | 13 | 14 | 16) { "Done" } else if kind.1 == 9 { "Send application" } else if kind.1 == 12 { "Ask" } else if kind.1 == 15 { "Start thread" } else { "Go" };
+            let primary = if kind.1 == 19 { "Delete my account" } else if matches!(kind.1, 3 | 5 | 6 | 7 | 8 | 10 | 11 | 13 | 14 | 16) { "Done" } else if kind.1 == 9 { "Send application" } else if kind.1 == 12 { "Ask" } else if kind.1 == 15 { "Start thread" } else if kind.1 == 21 { "Set" } else { "Go" };
             if (button(ui, t, "form.go", primary, true) || go) && self.busy.is_none() {
                 match kind.1 {
                     0 => {
@@ -452,6 +462,18 @@ impl ClientView {
                             } else {
                                 self.cmd(Command::MoveGuild { guild, to_link });
                                 self.busy = Some("Moving the server...".into());
+                            }
+                        }
+                    }
+                    21 => {
+                        if let Some(Form::Expiry { guild, channel }) = &self.form {
+                            let (guild, channel) = (guild.clone(), channel.clone());
+                            match parse_expiry(&self.value("form.expiry")) {
+                                Ok(secs) => {
+                                    self.cmd(Command::SetExpiry { guild, channel, secs });
+                                    close = true;
+                                }
+                                Err(why) => self.error = Some(why),
                             }
                         }
                     }
@@ -532,5 +554,44 @@ impl ClientView {
             self.form = None;
             self.error = None;
         }
+    }
+}
+
+/// What was typed for how long a channel's messages live, in seconds: nothing (or "never", "off", "0") is for ever, otherwise a length of time as people write it, a bare number
+/// being minutes, from a minute up to less than six months.
+pub(super) fn parse_expiry(text: &str) -> Result<u32, String> {
+    use cryptiom_client_model::humantime::{DurationUnit, parse_duration};
+    use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+    let trimmed = text.trim();
+    if trimmed.is_empty() || matches!(trimmed.to_lowercase().as_str(), "never" | "off" | "none" | "0" | "forever" | "for ever") {
+        return Ok(0);
+    }
+    let secs = parse_duration(trimmed, DurationUnit::Minutes).map_err(|e| format!("That is not a length of time ({e}). Try 2 days, 90 min or 5 months."))?.as_secs();
+    if secs < u64::from(EXPIRE_MIN_SECS) {
+        return Err("A message has to live at least a minute.".into());
+    }
+    if secs >= u64::from(EXPIRE_LIMIT_SECS) {
+        return Err("A message has to live less than six months.".into());
+    }
+    u32::try_from(secs).map_err(|_| "That is too long.".to_owned())
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::parse_expiry;
+
+    #[test]
+    fn expiry_is_written_the_way_people_say_it_from_a_minute_to_under_six_months() {
+        assert_eq!(parse_expiry(""), Ok(0));
+        assert_eq!(parse_expiry(" Never "), Ok(0));
+        assert_eq!(parse_expiry("2 days"), Ok(172_800));
+        assert_eq!(parse_expiry("90"), Ok(5_400), "a bare number is minutes");
+        assert_eq!(parse_expiry("1h 30m"), Ok(5_400));
+        assert_eq!(parse_expiry("1 minute"), Ok(60));
+        assert_eq!(parse_expiry("5 months"), Ok(5 * 30 * 86_400));
+        assert!(parse_expiry("59 seconds").is_err());
+        assert!(parse_expiry("6 months").is_err(), "six months is not less than six months");
+        assert!(parse_expiry("a year").is_err());
+        assert!(parse_expiry("soon").is_err());
     }
 }

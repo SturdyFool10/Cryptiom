@@ -34,10 +34,14 @@ impl ClientView {
                     let sel = matches!(&self.shell.here, Destination::Server(s) | Destination::Channel { server: s, .. } if s == id);
                     let new_here: usize = self.snapshot.guild(id).map_or(0, |g| g.channels.iter().map(|c| if sel && self.selected.as_ref().is_some_and(|(_, s)| s == &c.id) { 0 } else { unread(&c.messages, self.seen.get(&c.id).copied().unwrap_or(c.messages.len())) }).sum());
                     let pinged = self.snapshot.guild(id).map_or(0, |g| g.pings);
-                    let label = if pinged > 0 { format!("{} @{pinged}", initials(&name)) } else if new_here > 0 { format!("{}*", initials(&name)) } else { initials(&name) };
+                    let label = if new_here > 0 { format!("{}*", initials(&name)) } else { initials(&name) };
                     if rail_button(ui, t, &mut self.icons, &format!("rail.server.{id}"), &label, None, sel, false) {
                         self.act(Action::Go(Destination::Server(id.clone())));
                     }
+                    // Pings you have not seen: a red number at the top right. Anyone in a voice channel: a speaker in an orb at the bottom right, green when you are in one there.
+                    let anyone_talking = self.snapshot.guild(id).is_some_and(|g| g.channels.iter().any(|c| !c.participants.is_empty()));
+                    let me_talking = self.call.as_ref().is_some_and(|k| k.guild == *id);
+                    self.rail_badges(ui, t, &format!("rail.server.{id}"), pinged, anyone_talking, me_talking);
                     if let Some(at) = self.right_click(ui, &format!("rail.server.{id}"))
                         && let Some(g) = self.snapshot.guild(id).cloned()
                     {
@@ -76,6 +80,30 @@ impl ClientView {
     }
 
     /// The single add/discover drop-down: create, join with an invite, or discover.
+    /// The badges on a server's button in the rail: how many pings are unseen (a red number, top right; 99 and over is `99+`), and a speaker in a round orb at the bottom right when
+    /// anyone is in a voice channel of the server, whose background is the theme's good color when you are the one in it.
+    fn rail_badges(&mut self, ui: &mut Ui<'_>, t: &Theme, target: &str, pings: u32, anyone_talking: bool, me_talking: bool) {
+        let corner = |attach: AttachPoint, offset: Vec2, z: u16| {
+            let mut badge = Floating::new(FloatTarget::Element(target.to_owned()));
+            badge.element_attach_point = attach;
+            badge.parent_attach_point = attach;
+            badge.offset = offset;
+            badge.z_index = UiLayer::Popover.z(z);
+            badge.capture_pointer = false;
+            badge
+        };
+        if pings > 0 {
+            let words = if pings > 99 { "99+".to_owned() } else { pings.to_string() };
+            let wide = if words.len() > 2 { 26.0 } else if words.len() > 1 { 22.0 } else { 18.0 };
+            let _badge = ui.element(&ElementDesc::new().id(format!("{target}.pings")).width(Sizing::Fixed(wide)).height(Sizing::Fixed(18.0)).background(c(t.danger)).border(Border::all(c(t.rail), 2)).corner_radius(CornerRadius::all(9.0)).align(ChildAlignment::center()).floating(Some(corner(AttachPoint::RightTop, Vec2::new(4.0, -4.0), 5))));
+            ui.text(&words, &TextStyle { color: c([1.0, 1.0, 1.0, 1.0]), font_size: 11, ..TextStyle::default() });
+        }
+        if anyone_talking {
+            let _orb = ui.element(&ElementDesc::new().id(format!("{target}.voice")).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).background(c(if me_talking { t.success } else { t.raised })).border(Border::all(c(t.rail), 2)).corner_radius(CornerRadius::all(9.0)).align(ChildAlignment::center()).floating(Some(corner(AttachPoint::RightBottom, Vec2::new(4.0, 4.0), 5))));
+            self.icons.draw(ui, &format!("{target}.voice.icon"), Icon::Volume, if me_talking { t.accent_text } else { t.text }, 11.0);
+        }
+    }
+
     pub(super) fn add_menu(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let mut floating = Floating::new(FloatTarget::Element("rail.add".into()));
         floating.element_attach_point = AttachPoint::LeftBottom;
@@ -193,7 +221,7 @@ impl ClientView {
     /// with what they are doing (muted, deafened, live), and mute, deafen, live and leave.
     /// The width the sidebar is drawn at: as wide as the person made it, but never narrower than the call controls need, or the last button is cut off at the right.
     pub(super) fn sidebar_width(&self) -> f32 {
-        self.sidebar_w.max(self.call_min_width())
+        self.sidebar_w.max(self.call_min_width()).max(SIDEBAR_MIN_W)
     }
 
     pub(super) fn content(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -201,7 +229,10 @@ impl ClientView {
         let mut members_for: Option<String> = None;
         {
             let _main = ui.element(&ElementDesc::new().id("main".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom));
-            self.content_main(ui, t, &mut members_for);
+            let on_server = matches!(self.shell.here, Destination::Server(_) | Destination::Channel { .. });
+            if !(on_server && self.voice_screen_view(ui, t)) {
+                self.content_main(ui, t, &mut members_for);
+            }
         }
         if let Some(g) = members_for
             && self.show_members
@@ -216,14 +247,31 @@ impl ClientView {
         let Some(g) = self.snapshot.guild(gid).cloned() else { return };
         let _p = ui.element(&ElementDesc::new().id("members".into()).width(Sizing::Fixed(self.members_w)).height(Sizing::Grow).direction(Direction::TopToBottom).padding(Padding::all(12)).child_gap(6).background(c(t.sidebar)).clip(Clip::vertical()));
         ui.text(&format!("MEMBERS - {}", g.members.len()), &text(t, 12, true));
-        // Like Discord's list: who is online first, then everyone else. Invisible people have declared nothing, so they sit with
-        // the offline. A status dot is cut into the picture of each online person: green online, orange AFK, red do not disturb.
-        let (online, offline): (Vec<&cryptiom_client_model::app::MemberSnap>, Vec<&cryptiom_client_model::app::MemberSnap>) = g.members.iter().partition(|m| m.status.is_some_and(|s| s != cryptiom_client_model::app::Status::Invisible));
-        for (title, group, dim) in [("ONLINE", online, false), ("OFFLINE", offline, true)] {
+        // Like Discord's list: roles listed apart first, then who is online, then everyone else (see `member_groups`). A status dot is cut into the picture of each online
+        // person: green online, orange AFK, red do not disturb.
+        let groups = member_groups(&g);
+        for (key, title, group, dim) in groups {
             if group.is_empty() {
                 continue;
             }
-            ui.text(&format!("{title} - {}", group.len()), &text(t, 12, true));
+            // The heading folds its people away when it is clicked, and says so with an arrow, so what is not needed can be hidden.
+            let fold_key = format!("members.{gid}.{key}");
+            let closed = self.collapsed.contains(&fold_key);
+            {
+                let head_id = format!("members.head.{key}");
+                let hot = ui.hovered(&head_id);
+                {
+                    let _head = ui.element(&ElementDesc::new().id(head_id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(2, 3)).child_gap(4).background(c(if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
+                    self.icons.draw(ui, &format!("{head_id}.arrow"), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, t.text_muted, 14.0);
+                    ui.text(&format!("{title} - {}", group.len()), &text(t, 12, true));
+                }
+                if ui.clicked(&head_id) && !self.collapsed.remove(&fold_key) {
+                    self.collapsed.insert(fold_key);
+                }
+            }
+            if closed {
+                continue;
+            }
             for m in group {
                 let id = format!("member.{}", m.account);
                 let name = if m.name.is_empty() { short(&m.account) } else { m.name.clone() };
@@ -234,18 +282,36 @@ impl ClientView {
                     let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(6, 4)).child_gap(10).background(c(if open || hot { row_bg } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
                     self.avatar_with_status(ui, t, &format!("{id}.avatar"), &m.account, &name, m.card.as_ref(), 32.0, m.status, row_bg, 16.0, 50);
                     let _col = ui.element(&ElementDesc::new().id(format!("{id}.text")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).clip(Clip::horizontal()));
-                    let mut style = text(t, 14, false);
-                    if m.color != 0 {
-                        // The color of their highest colored role; the offline are shown fainter, as on Discord.
-                        let mut shown = profile::rgb(m.color);
-                        if dim {
-                            shown[3] = 0.55;
-                        }
-                        style.color = c(shown);
-                    } else if dim {
-                        style.color = c(t.text_muted);
+                    // Their name in the color of their highest colored role (a gradient moves, a role can make it glow), the icon of their role and their clan tag; the offline
+                    // are shown fainter, as on Discord.
+                    let mut look = self.name_look(&m.account, gid, t.text);
+                    if dim {
+                        look.color = if m.color != 0 { [look.color[0], look.color[1], look.color[2], 0.55] } else { t.text_muted };
                     }
-                    ui.text(&format!("{name}{}{}", if m.is_owner { "  (owner)" } else { "" }, if m.is_me { "  (you)" } else { "" }), &style);
+                    {
+                        let _line = ui.element(&ElementDesc::new().id(format!("{id}.line")).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+                        self.name_plate(ui, t, &format!("{id}.plate"), gid, &name, 14, &look);
+                        // A crown for the owner (gold), for admin rights (silver) and for elevated rights short of that (copper): only here, in the list.
+                        let crown = match m.rank {
+                            3 => Some((t.gold, "Owner")),
+                            2 => Some((t.silver, "Admin rights")),
+                            1 => Some((t.copper, "Elevated rights")),
+                            _ => None,
+                        };
+                        if let Some((color, words)) = crown {
+                            let crown_id = format!("{id}.crown");
+                            {
+                                let _crown = ui.element(&ElementDesc::new().id(crown_id.clone()).width(Sizing::Fixed(16.0)).height(Sizing::Fixed(16.0)).align(ChildAlignment::center()));
+                                self.icons.draw_turned(ui, &format!("{crown_id}.icon"), Icon::Crown, color, 16.0, self.crown_facing.degrees());
+                            }
+                            if ui.hovered(&crown_id) {
+                                layout::tooltip(ui, t, &crown_id, words, "");
+                            }
+                        }
+                        if m.is_me {
+                            ui.text("(you)", &text(t, 12, true));
+                        }
+                    }
                     let line = m.card.as_ref().map(|k| k.status_text.clone()).filter(|s| !s.is_empty());
                     if let Some(line) = line {
                         ui.text(&line, &text(t, 11, true));
@@ -272,6 +338,13 @@ impl ClientView {
             self.dm_view(ui, t, &dm);
             return;
         }
+        // A page of the moderation group takes the place of the channel while the server it belongs to is open.
+        if let Some(gid) = self.member_admin.as_ref().map(|m| m.guild.clone())
+            && matches!(&self.shell.here, Destination::Server(s) | Destination::Channel { server: s, .. } if *s == gid)
+        {
+            self.member_admin_page(ui, t, &gid);
+            return;
+        }
         match (&self.shell.here, channel) {
             (Destination::Channel { .. } | Destination::Server(_), Some((gid, ch))) => {
                 *members_for = Some(gid.clone());
@@ -285,9 +358,9 @@ impl ClientView {
                     Destination::Settings(_) | Destination::Profile => {}
                     Destination::Inbox => {
                         let waiting = self.snapshot.dms.iter().filter(|d| !d.accepted).count();
-                        self.ping_list(ui, t);
+                        let shown = self.notifications_screen(ui, t);
                         if waiting == 0 {
-                            if self.snapshot.inbox.is_empty() {
+                            if !shown {
                                 ui.text("Nothing needs your attention.", &text(t, 18, true));
                             }
                         } else {
@@ -302,5 +375,54 @@ impl ClientView {
                 }
             }
         }
+    }
+}
+
+/// How the member list is divided, from the top: for each role that is listed apart (highest first) the online people whose highest such role it is, then the rest of the
+/// online, then everyone offline (invisible people have declared nothing, so they sit with the offline). Each is (key, heading, people, shown faint).
+pub(super) fn member_groups(g: &cryptiom_client_model::app::GuildSnap) -> Vec<(String, String, Vec<&cryptiom_client_model::app::MemberSnap>, bool)> {
+    use cryptiom_client_model::app::Status;
+    let (online, offline): (Vec<_>, Vec<_>) = g.members.iter().partition(|m| m.status.is_some_and(|s| s != Status::Invisible));
+    let mut groups = Vec::new();
+    let mut rest = online;
+    for role in g.roles.iter().filter(|r| r.hoist && !r.is_everyone) {
+        let (inside, outside): (Vec<_>, Vec<_>) = rest.into_iter().partition(|m| m.hoisted == role.id);
+        rest = outside;
+        groups.push((role.id.clone(), role.name.to_uppercase(), inside, false));
+    }
+    groups.push(("online".to_owned(), "ONLINE".to_owned(), rest, false));
+    groups.push(("offline".to_owned(), "OFFLINE".to_owned(), offline, true));
+    groups
+}
+
+#[cfg(test)]
+mod member_group_tests {
+    use super::member_groups;
+    use cryptiom_client_model::app::{GuildSnap, MemberSnap, RoleSnap, Status};
+
+    fn person(name: &str, status: Option<Status>, hoisted: &str) -> MemberSnap {
+        MemberSnap { account: name.into(), name: name.into(), status, hoisted: hoisted.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn people_with_a_role_listed_apart_are_under_it_and_the_rest_keep_to_online_and_offline() {
+        let role = |id: &str, name: &str, hoist: bool| RoleSnap { id: id.into(), name: name.into(), hoist, ..Default::default() };
+        // The roles come highest first, as the guild's list has them.
+        let g = GuildSnap {
+            roles: vec![role("admins", "Admins", true), role("plain", "Plain", false), role("mods", "Mods", true), RoleSnap { is_everyone: true, ..role("everyone", "@everyone", true) }],
+            members: vec![
+                person("ann", Some(Status::Online), "admins"),
+                person("bob", Some(Status::Idle), "mods"),
+                person("cat", Some(Status::Online), ""),
+                person("dan", None, "admins"),
+                person("eve", Some(Status::Invisible), "mods"),
+            ],
+            ..Default::default()
+        };
+        let groups = member_groups(&g);
+        let shape: Vec<(String, Vec<String>)> = groups.iter().map(|(_, title, people, _)| (title.clone(), people.iter().map(|m| m.name.clone()).collect())).collect();
+        // @everyone is not a group of its own, a role that is not listed apart is not either, and someone who is not online is only ever with the offline.
+        assert_eq!(shape, vec![("ADMINS".into(), vec!["ann".into()]), ("MODS".into(), vec!["bob".into()]), ("ONLINE".into(), vec!["cat".into()]), ("OFFLINE".into(), vec!["dan".into(), "eve".into()])]);
+        assert!(groups.last().is_some_and(|g| g.3), "the offline are shown faint");
     }
 }

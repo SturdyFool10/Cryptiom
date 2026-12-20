@@ -173,6 +173,11 @@ impl Video {
         if self.fps == 0 { DEFAULT_FPS } else { self.fps.clamp(MIN_FPS, MAX_FPS) }
     }
 
+    /// How often pictures are looked for: once for each one the camera is set to give (1000 ms over the rate), though never faster than 250 times a second.
+    pub fn picture_pace(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f32((1.0 / f32::from(self.frames_per_second())).max(0.004))
+    }
+
     /// The bitrate to encode at, in kilobits a second.
     pub fn bitrate_kbps(&self) -> u32 {
         if self.kbps != 0 {

@@ -149,21 +149,34 @@ pub fn jpeg_to_yuv(data: &[u8]) -> Option<YuvFrame> {
 
 /// One plane, made `to_w` by `to_h` by interpolating between the nearest pixels.
 fn scale_plane(src: &[u8], from_w: usize, from_h: usize, to_w: usize, to_h: usize) -> Vec<u8> {
-    let at = |x: usize, y: usize| -> f32 { src.get(y.min(from_h.saturating_sub(1)) * from_w + x.min(from_w.saturating_sub(1))).map_or(0.0, |p| f32::from(*p)) };
     let (sx, sy) = (from_w as f32 / to_w as f32, from_h as f32 / to_h as f32);
-    let mut out = Vec::with_capacity(to_w * to_h);
-    for dy in 0..to_h {
-        let fy = ((dy as f32 + 0.5) * sy - 0.5).max(0.0);
-        let (y0, ty) = (fy as usize, fy.fract());
-        for dx in 0..to_w {
-            let fx = ((dx as f32 + 0.5) * sx - 0.5).max(0.0);
-            let (x0, tx) = (fx as usize, fx.fract());
-            let top = at(x0, y0) * (1.0 - tx) + at(x0 + 1, y0) * tx;
-            let bottom = at(x0, y0 + 1) * (1.0 - tx) + at(x0 + 1, y0 + 1) * tx;
-            out.push((top * (1.0 - ty) + bottom * ty).round().clamp(0.0, 255.0) as u8);
+    // Rows `from..to` of the result.
+    let rows = |from: usize, to: usize| -> Vec<u8> {
+        let at = |x: usize, y: usize| -> f32 { src.get(y.min(from_h.saturating_sub(1)) * from_w + x.min(from_w.saturating_sub(1))).map_or(0.0, |p| f32::from(*p)) };
+        let mut out = Vec::with_capacity((to - from) * to_w);
+        for dy in from..to {
+            let fy = ((dy as f32 + 0.5) * sy - 0.5).max(0.0);
+            let (y0, ty) = (fy as usize, fy.fract());
+            for dx in 0..to_w {
+                let fx = ((dx as f32 + 0.5) * sx - 0.5).max(0.0);
+                let (x0, tx) = (fx as usize, fx.fract());
+                let top = at(x0, y0) * (1.0 - tx) + at(x0 + 1, y0) * tx;
+                let bottom = at(x0, y0 + 1) * (1.0 - tx) + at(x0 + 1, y0 + 1) * tx;
+                out.push((top * (1.0 - ty) + bottom * ty).round().clamp(0.0, 255.0) as u8);
+            }
         }
+        out
+    };
+    // A big picture is cut into bands of rows, each made on a thread of its own: this runs for every frame of a camera.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4).min(to_h.max(1));
+    if to_w * to_h < 100_000 || threads < 2 {
+        return rows(0, to_h);
     }
-    out
+    let band = to_h.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads).map(|k| scope.spawn(move || rows((k * band).min(to_h), ((k + 1) * band).min(to_h)))).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
 }
 
 /// A picture made `width` by `height` (both even), or the same picture if it already is.

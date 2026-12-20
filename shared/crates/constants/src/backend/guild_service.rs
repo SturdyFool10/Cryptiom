@@ -36,6 +36,18 @@ pub mod typing {
     pub const TYPING_HEARTBEAT_SECS: u64 = 25;
     pub const TTL_MICROS: i64 = TYPING_TTL_SECS as i64 * 1_000_000;
 }
+pub mod expiry {
+    /// How often the server looks at which channels are due to be looked at (looking at none costs nothing).
+    pub const TICK_SECS: u64 = 10;
+    /// A channel's expired messages are looked for no more often than this.
+    pub const MIN_CHECK_SECS: i64 = 60;
+    /// ...and, when nothing in it is due for a long time or it is empty, no less often than this.
+    pub const MAX_CHECK_SECS: i64 = 3600;
+    /// The most messages one look at one channel deletes (the rest wait for the next).
+    pub const MAX_PER_CHECK: usize = 1000;
+    /// How many messages are read from storage at a time while looking.
+    pub const PAGE: usize = 200;
+}
 pub mod voice {
     /// How long one relay session lasts before the client renews its ticket (which re-checks it still belongs in the call).
     pub const MEDIA_SESSION_SECS: i64 = 60;

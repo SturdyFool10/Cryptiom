@@ -63,6 +63,43 @@ pub trait AudioBackend {
 
 use cryptiom_constants::frontend::client::audio::RETRY_AFTER;
 
+/// How often the microphone is looked after (the list of devices is asked for, a lost one is replaced, a returned one is taken back).
+const MIC_TEND_EVERY: Duration = Duration::from_secs(1);
+
+/// The names of the microphones this computer has, asked for on a thread of its own (listing devices can take a while) and read when it has answered.
+struct MicList {
+    names: Arc<Mutex<Option<Vec<String>>>>,
+    asking: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl MicList {
+    fn new() -> Self {
+        Self { names: Arc::new(Mutex::new(None)), asking: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+    }
+
+    /// Asks again (unless a question is still out).
+    fn ask(&self) {
+        use std::sync::atomic::Ordering;
+        if self.asking.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (names, asking) = (self.names.clone(), self.asking.clone());
+        let started = std::thread::Builder::new().name("list microphones".into()).spawn(move || {
+            let found: Vec<String> = engine::capture_devices().into_iter().map(|d| d.name).collect();
+            // A list with nothing in it is a listing that failed, not a computer with no microphones: it says nothing.
+            *names.lock_or_recover() = (!found.is_empty()).then_some(found);
+            asking.store(false, Ordering::Release);
+        });
+        if started.is_err() {
+            self.asking.store(false, Ordering::Release);
+        }
+    }
+
+    fn latest(&self) -> Option<Vec<String>> {
+        self.names.lock_or_recover().clone()
+    }
+}
+
 /// How long a device may take to open before the person is told it is not starting.
 const OPENING_TOO_LONG: Duration = Duration::from_secs(5);
 /// How much audio the engine holds for one person before playing (the least that rides out packets arriving a little unevenly), and the most it lets build up
@@ -335,7 +372,7 @@ impl Out {
                     let info = speaker.engine.info();
                     let average = self.mixed.2 / self.mixed.3.max(1) as f32;
                     let to_db = |v: f32| if v <= 1e-5 { -100.0 } else { 20.0 * v.log10() };
-                    tracing::info!(target: crate::levels::TARGET, "engine.master[{}]: {} speakers, {:?} layout | mix peak {:.1} rms {:.1} | output latency {:.0} ms, {} people", self.name, info.output_channels, speaker.layout, to_db(self.mixed.1), to_db(average), info.output_latency_seconds * 1000.0, self.heard.len());
+                    tracing::trace!(target: crate::levels::TARGET, "engine.master[{}]: {} speakers, {:?} layout | mix peak {:.1} rms {:.1} | output latency {:.0} ms, {} people", self.name, info.output_channels, speaker.layout, to_db(self.mixed.1), to_db(average), info.output_latency_seconds * 1000.0, self.heard.len());
                     self.mixed = (Instant::now(), 0.0, 0.0, 0);
                 }
             }
@@ -389,6 +426,11 @@ impl Input {
 
     fn is_open(&self) -> bool {
         self.capture.ready().is_some()
+    }
+
+    /// The device could not be opened. (Silence is not loss: a microphone with a mute button of its own goes quiet, or stops giving audio, and is still there.)
+    fn lost(&self) -> bool {
+        self.capture.failure().is_some()
     }
 
     /// Moves what the device has captured into `sink` (16-bit, one or two channels as the mode says) and measures each channel of it.
@@ -465,6 +507,10 @@ pub struct EngineAudio {
     want_microphone: bool,
     input: Option<Input>,
     notice: Option<String>,
+    /// The chosen microphone is gone, and the default one is being used until it is back.
+    on_default: bool,
+    mics: MicList,
+    mic_tended: Instant,
 }
 
 impl Drop for EngineAudio {
@@ -511,6 +557,9 @@ impl EngineAudio {
             want_microphone,
             input: None,
             notice: None,
+            on_default: false,
+            mics: MicList::new(),
+            mic_tended: Instant::now(),
         };
         let key = this.settings.voice.clone();
         // The devices open on threads of their own (see `Opening`): a call starts at once, and one that is stuck is reported by `notice` once it has been given its time.
@@ -528,7 +577,44 @@ impl EngineAudio {
     fn open_input(&mut self) {
         self.input = None;
         self.capture.clear();
-        self.input = Some(Input::open("microphone", self.settings.microphone.as_deref(), self.settings.mic_mode()));
+        // While the chosen microphone is gone, the default one stands in.
+        let device = if self.on_default { None } else { self.settings.microphone.as_deref() };
+        self.input = Some(Input::open("microphone", device, self.settings.mic_mode()));
+    }
+
+    /// Once a second: a microphone that went away (not one that is only muted) is replaced by the default one, and the person's own choice is kept an eye on and taken back as soon as it is there again.
+    fn tend_microphone(&mut self) {
+        if !self.want_microphone || self.mic_tended.elapsed() < MIC_TEND_EVERY {
+            return;
+        }
+        self.mic_tended = Instant::now();
+        self.mics.ask();
+        let lost = self.input.as_ref().is_some_and(Input::lost);
+        let Some(chosen) = self.settings.microphone.clone() else {
+            // The default microphone: when it could not be opened, try again (it may be another device now, or the same one plugged back in).
+            if lost {
+                tracing::info!("the default microphone could not be opened: trying again");
+                self.open_input();
+            }
+            return;
+        };
+        // Unknown (the list has not come yet, or failed) is not the same as gone.
+        let present = self.mics.latest().map(|names| names.contains(&chosen));
+        if self.on_default {
+            if present == Some(true) {
+                tracing::info!(microphone = %chosen, "the chosen microphone is back: using it again");
+                self.on_default = false;
+                self.notice = None;
+                self.open_input();
+            } else if lost {
+                self.open_input();
+            }
+        } else if present == Some(false) || lost {
+            tracing::warn!(microphone = %chosen, "the chosen microphone is gone: using the default one until it is back");
+            self.on_default = true;
+            self.notice = Some(format!("The microphone \"{chosen}\" was disconnected; the default one is in use until it is back."));
+            self.open_input();
+        }
     }
 
     /// Starts, changes or stops voice isolation to match the settings: it filters the main microphone only, so it needs one.
@@ -590,6 +676,7 @@ impl EngineAudio {
 
 impl AudioBackend for EngineAudio {
     fn capture_frame(&mut self, samples: usize) -> Option<Vec<i16>> {
+        self.tend_microphone();
         for out in self.voices.values_mut() {
             out.tick();
         }
@@ -713,6 +800,7 @@ impl AudioBackend for EngineAudio {
         }
         if (old.microphone != audio.microphone || old.mic_mode() != audio.mic_mode()) && self.want_microphone {
             self.notice = None;
+            self.on_default = false;
             self.open_input();
         }
         // Isolation follows the settings, and the microphone it is filtering (a changed microphone or channel count makes it again).

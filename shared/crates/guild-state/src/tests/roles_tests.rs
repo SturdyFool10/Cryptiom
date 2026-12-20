@@ -15,7 +15,7 @@ fn guild_with_roles_channels_and_a_full_log_replay() {
         kind: ChannelKind::Text,
         overwrites: vec![],
         history: HistoryPolicy::Shareable,
-        slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None,
+        slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0,
     };
     w.ok(&owner, EventBody::ChannelUpsert { channel: ch.clone() });
     let (inv, secret) = w.new_invite(&owner, 0, false, vec![mod_role.id], 1000);
@@ -56,9 +56,8 @@ fn role_hierarchy_blocks_escalation() {
     w.ok(&owner, EventBody::RoleAssign { target: moder.acct, role_id: mod_r.id });
     w.ok(&moder, EventBody::RoleAssign { target: alice.acct, role_id: low_r.id });
 
-    // A moderator cannot hand out the admin role, nor their own rank, nor a role with permissions they lack.
+    // A moderator cannot hand out the admin role, nor a role with permissions they lack (a role at their own rank is theirs to give: it puts someone level with them).
     assert!(matches!(w.submit(&moder, EventBody::RoleAssign { target: alice.acct, role_id: admin_r.id }), Err(GuildError::Hierarchy(_))));
-    assert!(matches!(w.submit(&moder, EventBody::RoleAssign { target: alice.acct, role_id: mod_r.id }), Err(GuildError::Hierarchy(_))));
     assert!(matches!(w.submit(&moder, EventBody::RoleUpsert { role: role(50, Permissions::empty()) }), Err(GuildError::Hierarchy(_))));
     assert!(matches!(w.submit(&moder, EventBody::RoleUpsert { role: role(49, Permissions::MANAGE_CHANNELS) }), Err(GuildError::CannotGrant)));
     assert_eq!(w.submit(&moder, EventBody::RoleUpsert { role: admin_r.clone() }), Err(GuildError::CannotGrant), "cannot hand out ADMINISTRATOR");
@@ -111,7 +110,7 @@ fn a_default_role_is_given_to_everyone_who_is_admitted_and_flags_survive_the_wir
 fn a_timeout_takes_rights_away_until_it_runs_out_and_cannot_be_used_on_the_powerful() {
     let (mut w, owner) = World::new();
     let channel = ChannelId::from_bytes([7; 16]);
-    w.ok(&owner, EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } });
+    w.ok(&owner, EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } });
     let mods = role(10, Permissions::MODERATE_MEMBERS | Permissions::VIEW_CHANNEL);
     w.ok(&owner, EventBody::RoleUpsert { role: mods.clone() });
     let (inv, secret) = w.new_invite(&owner, 0, false, vec![], 10_000);
@@ -227,4 +226,56 @@ fn nicknames_follow_the_rules_of_who_may_change_whose() {
     // Leaving takes the nickname with it.
     w.ok(&b, EventBody::Leave);
     assert_eq!(w.state.nickname(&b.acct), None);
+}
+
+#[test]
+fn roles_follow_who_is_at_or_below_the_author_and_a_role_that_grants_nothing_can_go_on_anyone() {
+    let (mut w, owner) = World::new();
+    let manage = Permissions::MANAGE_ROLES | Permissions::MANAGE_MESSAGES;
+    let senior_r = role(80, manage);
+    let mod_r = role(50, manage);
+    let peer_r = role(50, Permissions::MANAGE_MESSAGES);
+    let helper_r = role(10, Permissions::MANAGE_MESSAGES);
+    let tag_r = role(5, Permissions::empty());
+    let crown_r = role(70, Permissions::empty());
+    for r in [&senior_r, &mod_r, &peer_r, &helper_r, &tag_r, &crown_r] {
+        w.ok(&owner, EventBody::RoleUpsert { role: r.clone() });
+    }
+    let (inv, secret) = w.new_invite(&owner, 0, false, vec![], 1000);
+    let (senior, moder, peer, alice) = (user(&mut w.keys), user(&mut w.keys), user(&mut w.keys), user(&mut w.keys));
+    for u in [&senior, &moder, &peer, &alice] {
+        w.join(u, &inv, &secret).unwrap();
+    }
+    w.ok(&owner, EventBody::RoleAssign { target: senior.acct, role_id: senior_r.id });
+    w.ok(&owner, EventBody::RoleAssign { target: moder.acct, role_id: mod_r.id });
+    w.ok(&owner, EventBody::RoleAssign { target: peer.acct, role_id: peer_r.id });
+    let hierarchy = |r: Result<(), GuildError>| matches!(r, Err(GuildError::Hierarchy(_)));
+
+    // Adding a role that grants something: to someone at or below the author, never to someone above them or to the owner.
+    w.ok(&moder, EventBody::RoleAssign { target: alice.acct, role_id: helper_r.id });
+    w.ok(&moder, EventBody::RoleAssign { target: peer.acct, role_id: helper_r.id });
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleAssign { target: senior.acct, role_id: helper_r.id })));
+    assert_eq!(w.submit(&moder, EventBody::RoleAssign { target: owner.acct, role_id: helper_r.id }), Err(GuildError::OwnerRestricted));
+    // A role at the author's own rank is theirs to give (it puts someone level), one above is not, and neither is one with permissions they lack.
+    w.ok(&moder, EventBody::RoleAssign { target: alice.acct, role_id: mod_r.id });
+    w.ok(&moder, EventBody::RoleUnassign { target: alice.acct, role_id: mod_r.id });
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleAssign { target: alice.acct, role_id: senior_r.id })));
+    // A pure role (no permissions) can go on anyone, above the author or the owner included...
+    w.ok(&moder, EventBody::RoleAssign { target: senior.acct, role_id: tag_r.id });
+    w.ok(&moder, EventBody::RoleAssign { target: owner.acct, role_id: tag_r.id });
+    // ...but not one that ranks above the author, even on the author: a pure role cannot be used to climb and then be made into more.
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleAssign { target: moder.acct, role_id: crown_r.id })));
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleAssign { target: alice.acct, role_id: crown_r.id })));
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleUpsert { role: Role { permissions: Permissions::MANAGE_MESSAGES, ..crown_r.clone() } })), "and a role above the author cannot be edited to carry anything");
+    // Taking a role away: anything, from someone at or below the author; not from someone above them or the owner.
+    w.ok(&moder, EventBody::RoleUnassign { target: peer.acct, role_id: helper_r.id });
+    w.ok(&moder, EventBody::RoleUnassign { target: peer.acct, role_id: peer_r.id });
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleUnassign { target: senior.acct, role_id: tag_r.id })));
+    assert!(hierarchy(w.submit(&moder, EventBody::RoleUnassign { target: senior.acct, role_id: senior_r.id })));
+    assert_eq!(w.submit(&moder, EventBody::RoleUnassign { target: owner.acct, role_id: tag_r.id }), Err(GuildError::OwnerRestricted));
+    // A person may change their own roles within what they may give.
+    w.ok(&moder, EventBody::RoleAssign { target: moder.acct, role_id: helper_r.id });
+    w.ok(&moder, EventBody::RoleUnassign { target: moder.acct, role_id: helper_r.id });
+    // The senior may change the moderator, who ranks below them.
+    w.ok(&senior, EventBody::RoleAssign { target: moder.acct, role_id: helper_r.id });
 }

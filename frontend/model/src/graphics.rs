@@ -145,7 +145,7 @@ impl Default for GraphicsSettings {
             adapter_choice: AdapterChoice::Profile,
             adapter_profile: AdapterProfile::Default,
             explicit_adapter: None,
-            frame_limiter: false,
+            frame_limiter: true,
             frame_limit_fps: 60,
             bindless_textures: true,
             svg_aa: SvgAa::Balanced,

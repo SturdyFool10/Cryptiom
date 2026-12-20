@@ -56,6 +56,9 @@ impl Theme {
             selector_checked: Color::BLACK,
             selector_dot: Color::BLACK,
             selector_tick: Color::BLACK,
+            gold: GOLD,
+            silver: SILVER,
+            copper: COPPER,
         }
         .with_selectors(Color::rgb(0x7a85ff));
         Self::from_palette("Dark", p)
@@ -86,6 +89,9 @@ impl Theme {
             selector_checked: Color::BLACK,
             selector_dot: Color::BLACK,
             selector_tick: Color::BLACK,
+            gold: GOLD,
+            silver: SILVER,
+            copper: COPPER,
         }
         .with_selectors(Color::rgb(0x4752c4));
         Self::from_palette("Light", p)
@@ -117,6 +123,9 @@ impl Theme {
             selector_checked: Color::BLACK,
             selector_dot: Color::BLACK,
             selector_tick: Color::BLACK,
+            gold: GOLD,
+            silver: SILVER,
+            copper: COPPER,
         }
         .with_selectors(Color::rgb(0x7c86ff));
         Self::from_palette("Midnight", p)
@@ -148,6 +157,9 @@ impl Theme {
             selector_checked: Color::BLACK,
             selector_dot: Color::BLACK,
             selector_tick: Color::BLACK,
+            gold: GOLD,
+            silver: SILVER,
+            copper: COPPER,
         }
         .with_selectors(Color::rgb(0xffd60a));
         Self::from_palette("High contrast", p)
@@ -194,6 +206,9 @@ impl Theme {
             selector_checked: Color::BLACK,
             selector_dot: Color::BLACK,
             selector_tick: Color::BLACK,
+            gold: GOLD,
+            silver: SILVER,
+            copper: COPPER,
         }
         .with_selectors(k(c.selector));
         Self::from_palette(name, p)

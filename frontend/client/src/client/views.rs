@@ -8,6 +8,14 @@ pub struct RoleSpec {
     pub name: String,
     /// `0xRRGGBB`, or 0 for none.
     pub color: u32,
+    /// A gradient that moves along the name instead of one color (no colors for none; its first color is `color`).
+    pub gradient: cryptiom_client_model::app::NameGradient,
+    /// A glow around the name, in percent of the usual glow (0 for none; see `clean_bloom`).
+    pub bloom: u8,
+    /// Its members are listed apart from the others in the member list, under the role's name.
+    pub hoist: bool,
+    /// The hash (hex) of one of the server's custom emoji, drawn after the name: it can move and be see-through. Empty for none.
+    pub icon: String,
     pub permissions: u64,
     /// Given to everyone who is admitted.
     pub default: bool,
@@ -49,10 +57,23 @@ pub struct MemberView {
     pub roles: Vec<String>,
     /// The color of their highest role that has one (`0xRRGGBB`), or 0: what their name is drawn in.
     pub color: u32,
+    /// The gradient of their highest role that has a color or a gradient, when it is a gradient (then `color` is its first), and whether it glows.
+    pub gradient: cryptiom_client_model::app::NameGradient,
+    pub bloom: u8,
+    /// The id (hex) of the highest role they hold that is shown separately in the member list, or empty.
+    pub hoisted: String,
+    /// The icon (the hash of a custom emoji) of their highest role that has one, or empty.
+    pub icon: String,
+    /// When they were last admitted to the guild (microseconds since 1970); 0 when the log has no admission for them (the owner who made it).
+    pub joined_at: i64,
+    /// Their standing in the guild: 3 the owner, 2 admin rights, 1 elevated rights that are not admin rights (managing or moderating), 0 none.
+    pub rank: u8,
     /// When a timeout on them ends (microseconds since 1970), if one is running.
     pub timed_out_until: Option<i64>,
     /// Whether you may kick or ban this person right now (permission and rank).
     pub can_moderate: bool,
+    /// Whether you may change which roles this person holds: you may manage roles and they rank at or below you (or they are you; never another owner).
+    pub can_edit_roles: bool,
     /// What they declared; `None` is offline (or invisible).
     pub status: Option<Presence>,
     /// Their profile card, if they have published one that checks out.
@@ -84,8 +105,21 @@ pub struct RoleView {
     pub is_everyone: bool,
     /// `0xRRGGBB`, or 0 for none.
     pub color: u32,
+    /// See [`RoleSpec::gradient`].
+    pub gradient: cryptiom_client_model::app::NameGradient,
+    pub bloom: u8,
+    pub hoist: bool,
+    /// See [`RoleSpec::icon`].
+    pub icon: String,
     /// Given to everyone who is admitted.
     pub default: bool,
+    /// Whether you may give this role to someone: you may manage roles, it does not rank above your highest role (so nobody is lifted above you), and you hold every
+    /// permission it carries. Whose roles you may change is `MemberView::can_edit_roles`, except for a pure role.
+    pub can_assign: bool,
+    /// Whether you may take this role from someone: you may manage roles. Whose roles you may change is `MemberView::can_edit_roles`.
+    pub can_remove: bool,
+    /// The role grants no permissions: it is only a name, a color and an icon, and may be given to anyone (see `can_assign`).
+    pub pure: bool,
 }
 
 /// What kind of thing the channel list can hold.
@@ -113,6 +147,8 @@ pub struct LayoutView {
     pub bitrate_kbps: u32,
     /// For a voice channel: lossless voice is allowed in its call.
     pub lossless: bool,
+    /// How long its messages live before the server deletes them, in seconds; 0 for ever.
+    pub expire_secs: u32,
     /// What it allows and denies, per everyone, role and person.
     pub overwrites: Vec<cryptiom_client_model::app::OverwriteSnap>,
 }
@@ -285,6 +321,8 @@ pub struct ChannelView {
     pub participants: Vec<ParticipantView>,
     /// Who holds this channel's keys. `None` until the first check.
     pub keyed: Option<KeyedView>,
+    /// There are older messages that have not been loaded yet.
+    pub older: bool,
 }
 
 /// Who can read a channel, so a person can tell whether anyone extra is listening in. Built from the channel's

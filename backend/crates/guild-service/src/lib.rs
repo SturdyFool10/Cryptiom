@@ -9,6 +9,7 @@
 //! encrypted message.
 
 mod directory;
+mod expiry;
 mod pings;
 mod presence;
 mod profiles;
@@ -17,6 +18,7 @@ mod typing;
 mod voice;
 mod webhooks;
 
+pub use expiry::ExpiryBoard;
 pub use directory::{Clock, DeviceDirectory, DirectoryError, LogSource, RealmPolicy};
 pub use cryptiom_guild_state::companion_id;
 pub use pings::{Delivery, Level as PingLevel, Ping, PingBoard, PingSink, Reason as PingReason, SUBSCRIPTION_TTL_MICROS, Subscription};

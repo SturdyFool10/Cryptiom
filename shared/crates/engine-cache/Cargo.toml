@@ -1,0 +1,15 @@
+[package]
+name = "cryptiom-engine-cache"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Finds and removes the SturdyEngine caches left behind by revisions other than the one the workspace pins"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+tempfile = { workspace = true }

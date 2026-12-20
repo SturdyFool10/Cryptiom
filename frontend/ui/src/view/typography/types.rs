@@ -28,6 +28,8 @@ pub(in crate::view) enum ColorTarget {
     Text(ColorSlot),
     /// One of the colors of the theme being made.
     Theme(ThemeColor),
+    /// The role being edited: its one color (0), or color `n` of its gradient.
+    Role(usize),
 }
 
 

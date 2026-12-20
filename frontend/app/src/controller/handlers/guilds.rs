@@ -64,6 +64,14 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
         Command::SetQuestions { guild, questions } => c.set_application_questions(&gid16(&guild)?, questions)?,
         Command::AcceptApplication { guild, member } => c.accept_application(&gid16(&guild)?, &member)?,
         Command::RejectApplication { guild, member } => c.reject_application(&gid16(&guild)?, &member)?,
+        Command::SetExpiry { guild, channel, secs } => {
+            let (g, ch) = ids(&guild, &channel)?;
+            c.set_message_expiry(&g, &ch, secs)?;
+        }
+        Command::LoadOlder { guild, channel } => {
+            let (g, ch) = ids(&guild, &channel)?;
+            c.load_older(&g, &ch)?;
+        }
         Command::LeaveGuild { guild } => c.leave_guild(&gid16(&guild)?)?,
         Command::ReconnectGuild { guild, link } => {
             send(Event::Busy("Looking for the community there...".into()));

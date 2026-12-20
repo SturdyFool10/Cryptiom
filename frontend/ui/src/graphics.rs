@@ -463,7 +463,10 @@ mod tests {
         let shown = presentation(&on, PresentationSettings::default());
         assert_eq!(shown.frame_rate_limit, FrameRateLimit::Fps(60.0));
         assert!(!shown.snap_frame_rate_limit_to_refresh);
-        assert_eq!(presentation(&GraphicsSettings::default(), PresentationSettings::default()).frame_rate_limit, FrameRateLimit::Unlimited);
+        // It is off only when it is turned off: unlimited, the interface is drawn thousands of times a second and the compositor's queue backs up into stalls of 100 ms or more.
+        assert_eq!(presentation(&GraphicsSettings::default(), PresentationSettings::default()).frame_rate_limit, FrameRateLimit::Fps(60.0));
+        let off = GraphicsSettings { frame_limiter: false, ..GraphicsSettings::default() };
+        assert_eq!(presentation(&off, PresentationSettings::default()).frame_rate_limit, FrameRateLimit::Unlimited);
     }
 
     #[test]

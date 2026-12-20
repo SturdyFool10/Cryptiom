@@ -33,10 +33,12 @@ use cryptiom_constants::frontend::model::app::DATED_AFTER_MICROS;
 pub use cryptiom_constants::frontend::model::app::REPORT_REASONS;
 
 mod accounts;
+mod crown_facing;
 mod calls;
 mod clock;
 mod command;
 mod guild_snap;
+mod name_gradient;
 mod messages;
 pub mod perm;
 mod pings;
@@ -45,10 +47,12 @@ mod snapshot;
 mod team;
 
 pub use self::accounts::*;
+pub use self::crown_facing::CrownFacing;
 pub use self::calls::*;
 pub use self::clock::*;
 pub use self::command::*;
 pub use self::guild_snap::*;
+pub use self::name_gradient::*;
 pub use self::messages::*;
 pub use self::pings::*;
 pub use self::reports::*;

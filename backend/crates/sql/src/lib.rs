@@ -110,6 +110,14 @@ pub mod guild {
     pub const ACCEPT_INSERT_CHANNEL_STATE: &str = include_str!("../sql/guild/accept_insert_channel_state.sql");
     pub const ACCEPT_INSERT_OUTBOX: &str = include_str!("../sql/guild/accept_insert_outbox.sql");
     pub const MESSAGES: &str = include_str!("../sql/guild/messages.sql");
+    pub const MESSAGES_BEFORE: &str = include_str!("../sql/guild/messages_before.sql");
+    pub const LIVE_MESSAGES: &str = include_str!("../sql/guild/live_messages.sql");
+    pub const RESTART_LIFE_EXISTS: &str = include_str!("../sql/guild/restart_life_exists.sql");
+    pub const RESTART_LIFE: &str = include_str!("../sql/guild/restart_life.sql");
+    pub const RESTART_LIFE_FACTOR: &str = include_str!("../sql/guild/restart_life_factor.sql");
+    pub const EXPIRE_NEXT: &str = include_str!("../sql/guild/expire_next.sql");
+    pub const EXPIRE_RECORD: &str = include_str!("../sql/guild/expire_record.sql");
+    pub const EXPIRED_SINCE: &str = include_str!("../sql/guild/expired_since.sql");
     pub const IMPORT_MESSAGE: &str = include_str!("../sql/guild/import_message.sql");
     pub const IMPORT_MESSAGE_INSERT_MESSAGES: &str = include_str!("../sql/guild/import_message_insert_messages.sql");
     pub const LOOKUP_ENVELOPE_HASH: &str = include_str!("../sql/guild/lookup_envelope_hash.sql");

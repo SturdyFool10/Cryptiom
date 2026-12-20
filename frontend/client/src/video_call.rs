@@ -15,6 +15,7 @@ use cryptiom_client_model::video::{Video, VideoFormat};
 use cryptiom_core::MutexExt;
 use cryptiom_webcam::capture::FrameSource;
 use cryptiom_webcam::convert::{fit, scale, yuv_to_picture};
+use cryptiom_webcam::frame::YuvFrame;
 use cryptiom_webcam::decode::Decoder;
 use cryptiom_webcam::{Picture, encode};
 
@@ -23,9 +24,16 @@ use crate::media::VideoPacket;
 /// How long a person's last picture stays up after their pictures stop (their camera went off, or they left).
 const STALE: Duration = Duration::from_secs(3);
 
+/// The tallest a picture is made for the screen. The largest place one is drawn is a tile a few hundred points tall, so more than this would only be work: turning a
+/// whole 1080p picture into RGBA on every frame is what held a call's pictures to a few a second, and the encoder with them.
+pub const DISPLAY_HEIGHT: u32 = 540;
+
 /// A picture on screen, with a number that changes whenever it is replaced (so a window can tell whether it has to draw it again).
 pub struct Shown {
+    /// What is drawn: never taller than [`DISPLAY_HEIGHT`], however large the picture is.
     pub picture: Picture,
+    /// The size of the whole picture that was sent (what `picture` is a copy of).
+    pub full: (u32, u32),
     pub number: u64,
     at: Instant,
 }
@@ -38,9 +46,14 @@ pub struct VideoHub {
 }
 
 impl VideoHub {
-    pub fn put(&self, slot: u32, picture: Picture) {
+    /// Puts a decoded (or about to be sent) picture on screen, made small enough to draw first (in YUV, before the costly part).
+    pub fn put(&self, slot: u32, frame: &YuvFrame) {
+        let full = (frame.width(), frame.height());
+        let (w, h) = fit(full.0, full.1, DISPLAY_HEIGHT);
+        let small = if (w, h) == full || w == 0 { None } else { scale(frame, w, h) };
+        let picture = yuv_to_picture(small.as_ref().unwrap_or(frame));
         let number = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
-        self.frames.lock_or_recover().insert(slot, Arc::new(Shown { picture, number, at: Instant::now() }));
+        self.frames.lock_or_recover().insert(slot, Arc::new(Shown { picture, full, number, at: Instant::now() }));
     }
 
     /// The picture on screen for a person, if they have one.
@@ -116,7 +129,7 @@ pub(crate) fn receive(packets: Receiver<VideoPacket>, hub: Arc<VideoHub>, stop: 
         }
         from.waiting_for_key = false;
         for frame in from.decoder.decode(&packet.data) {
-            hub.put(packet.slot, yuv_to_picture(&frame));
+            hub.put(packet.slot, &frame);
         }
     }
     hub.clear();
@@ -175,7 +188,6 @@ impl VideoSender {
                 *i.lock_or_recover() = SenderInfo { encoder: Some(opened.encoder.name()), passed_over: std::mem::take(&mut opened.passed_over), error: None };
                 let format = opened.encoder.format();
                 let mut pending = Some(first);
-                let mut shown = 0u32;
                 while !s.load(Ordering::Relaxed) {
                     let raw = match pending.take() {
                         Some(f) => f,
@@ -185,11 +197,8 @@ impl VideoSender {
                         },
                     };
                     let Some(frame) = (if (raw.width(), raw.height()) == (w, h) { Some(raw) } else { scale(&raw, w, h) }) else { continue };
-                    // Your own picture, so you see what is sent: every other one is enough.
-                    shown = shown.wrapping_add(1);
-                    if shown % 2 == 0 {
-                        hub.put(my_slot, yuv_to_picture(&frame));
-                    }
+                    // Your own picture, so you see what is sent: every one of them.
+                    hub.put(my_slot, &frame);
                     match opened.encoder.encode(&frame, k.swap(false, Ordering::Relaxed)) {
                         Ok(pictures) => {
                             for p in pictures {

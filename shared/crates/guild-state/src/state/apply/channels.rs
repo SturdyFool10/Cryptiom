@@ -34,6 +34,15 @@ impl GuildState {
                 if channel.user_limit != 0 && !channel.kind.is_voice() {
                     return Err(GuildError::Conflict("only voice and stage channels have a user limit"));
                 }
+                if channel.expire_secs != 0 {
+                    use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+                    if !(EXPIRE_MIN_SECS..EXPIRE_LIMIT_SECS).contains(&channel.expire_secs) {
+                        return Err(GuildError::Conflict("messages may live for at least a minute and less than six months"));
+                    }
+                    if channel.kind == ChannelKind::Category {
+                        return Err(GuildError::Conflict("a category has no messages to expire"));
+                    }
+                }
                 if channel.kind == ChannelKind::Category && channel.nsfw {
                     return Err(GuildError::Conflict("a category has no nsfw flag"));
                 }

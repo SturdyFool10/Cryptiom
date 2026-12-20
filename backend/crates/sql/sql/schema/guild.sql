@@ -16,6 +16,14 @@ CREATE TABLE IF NOT EXISTS messages (
     PRIMARY KEY (guild_id, channel_id, channel_seq),
     UNIQUE (guild_id, message_id)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS message_clock (
+    guild_id BLOB NOT NULL, message_id BLOB NOT NULL, started_at INTEGER NOT NULL, factor INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, message_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS message_expired (
+    guild_id BLOB NOT NULL, channel_id BLOB NOT NULL, n INTEGER NOT NULL, message_id BLOB NOT NULL,
+    PRIMARY KEY (guild_id, channel_id, n)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id BLOB NOT NULL, channel_id BLOB NOT NULL, channel_seq INTEGER NOT NULL,

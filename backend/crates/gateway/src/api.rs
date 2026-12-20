@@ -345,17 +345,32 @@ async fn submit_message<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): 
 #[derive(Deserialize)]
 struct Page {
     after: Option<u64>,
+    /// History read backwards: the page before this position, newest first (0: the newest page).
+    before: Option<u64>,
     limit: Option<usize>,
 }
 
 async fn list_messages<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid)): Path<(String, String)>, Query(p): Query<Page>, headers: HeaderMap) -> Api<Response> {
     let (session, gid, cid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), ChannelId::from_bytes(id16(&cid)?));
     let guild = st.guild.clone();
-    let msgs = blocking(move || guild.messages(&session, &gid, &cid, p.after.unwrap_or(0), p.limit.unwrap_or(100))).await?;
+    let msgs = blocking(move || match p.before {
+        Some(before) => guild.messages_before(&session, &gid, &cid, before, p.limit.unwrap_or(30)),
+        None => guild.messages(&session, &gid, &cid, p.after.unwrap_or(0), p.limit.unwrap_or(100)),
+    })
+    .await?;
     let items = msgs
         .into_iter()
         .map(|m| Obj::new().put(0, m.channel_seq).put_opt(1, m.envelope).put(2, m.receipt.to_value()).put(3, m.pinned).build())
         .collect();
+    Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Array(items))))
+}
+
+/// The messages of a channel that expired after the `after`th expiry: `[{0: n, 1: message id}, ...]`, oldest first.
+async fn expired_messages<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid)): Path<(String, String)>, Query(p): Query<Page>, headers: HeaderMap) -> Api<Response> {
+    let (session, gid, cid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), ChannelId::from_bytes(id16(&cid)?));
+    let guild = st.guild.clone();
+    let gone = blocking(move || guild.expired_messages(&session, &gid, &cid, p.after.unwrap_or(0), p.limit.unwrap_or(200))).await?;
+    let items = gone.into_iter().map(|(n, id)| Obj::new().put(0, n).put(1, id.as_bytes().as_slice()).build()).collect();
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Array(items))))
 }
 
@@ -455,10 +470,15 @@ async fn download<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, aid)):
 async fn submit_report<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, Limits::new(MAX_REPORT_BODY)).map_err(badreq)?;
-    let r = Reader::new(&v, &[0, 1, 2]).map_err(badreq)?;
+    let r = Reader::new(&v, &[0, 1, 2, 3, 4]).map_err(badreq)?;
     let (dest, enc, ct) = (u8::try_from(r.u64(0).map_err(badreq)?).map_err(|_| perr(ErrorCode::Forbidden, "bad destination"))?, r.bytes_n::<32>(1).map_err(badreq)?, r.bytes(2).map_err(badreq)?.to_vec());
+    // Which message it is about (its channel and id), when the reporter says: the report itself is sealed, so this is the only way the server can start the message's expiry timer over.
+    let about = match (r.opt_bytes_n::<16>(3).map_err(badreq)?, r.opt_bytes_n::<16>(4).map_err(badreq)?) {
+        (Some(channel), Some(message)) => Some((ChannelId::from_bytes(channel), message)),
+        _ => None,
+    };
     let guild = st.guild.clone();
-    let id = blocking(move || guild.submit_report(&session, &gid, dest, enc, ct)).await?;
+    let id = blocking(move || guild.submit_report(&session, &gid, dest, enc, ct, about)).await?;
     Ok(cbor_response(StatusCode::CREATED, cbor::to_bytes(&Obj::new().put(0, id).build())))
 }
 
@@ -880,6 +900,7 @@ pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router 
         .route("/v1/guilds/{gid}/reports", post(submit_report::<S>).get(list_reports::<S>).layer(DefaultBodyLimit::max(MAX_REPORT_BODY)))
         .route("/v1/guilds/{gid}/reports/{rid}", axum::routing::delete(delete_report::<S>))
         .route("/v1/guilds/{gid}/channels/{cid}/messages", get(list_messages::<S>))
+        .route("/v1/guilds/{gid}/channels/{cid}/expired", get(expired_messages::<S>))
         .route("/v1/guilds/{gid}/profile", axum::routing::put(set_profile::<S>).layer(DefaultBodyLimit::max(cryptiom_guild_service::MAX_AVATAR_BYTES + cryptiom_guild_service::MAX_CARD_BYTES + 1024)))
         .route("/v1/guilds/{gid}/profiles", axum::routing::get(get_profiles::<S>))
         .route("/v1/guilds/{gid}/profiles/{issuer}/{subject}/avatar", axum::routing::get(get_avatar::<S>))

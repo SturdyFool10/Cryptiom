@@ -88,7 +88,7 @@ fn a_removal_that_claims_a_rotation_is_refused_unless_the_remover_really_rotated
     let (mut w, owner) = World::new();
     let mod_role = role(50, Permissions::KICK | Permissions::BAN | Permissions::CREATE_INVITE);
     w.ok(&owner, EventBody::RoleUpsert { role: mod_role.clone() });
-    let mk = |id: ChannelId, name: &[u8]| Channel { id, meta: name.to_vec(), kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None };
+    let mk = |id: ChannelId, name: &[u8]| Channel { id, meta: name.to_vec(), kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     let (a, b) = (ChannelId::new_v7(), ChannelId::new_v7());
     w.ok(&owner, EventBody::ChannelUpsert { channel: mk(a, b"a") });
     w.ok(&owner, EventBody::ChannelUpsert { channel: mk(b, b"b") });
@@ -154,7 +154,7 @@ fn a_removal_that_claims_a_rotation_is_refused_unless_the_remover_really_rotated
 #[test]
 fn a_bare_removal_or_ban_cannot_bypass_the_rotation_proof_once_keys_exist() {
     let (mut w, owner) = World::new();
-    let ch = Channel { id: ChannelId::new_v7(), meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None };
+    let ch = Channel { id: ChannelId::new_v7(), meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::FromJoin, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     w.ok(&owner, EventBody::ChannelUpsert { channel: ch.clone() });
     let (inv, secret) = w.new_invite(&owner, 0, false, vec![], 1000);
     let (a, b) = (user(&mut w.keys), user(&mut w.keys));

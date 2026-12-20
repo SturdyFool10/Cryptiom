@@ -5,7 +5,7 @@ use super::*;
 impl Client {
     /// Makes a role. It sits just below your own highest role.
     pub fn create_role(&mut self, guild: &GuildId, name: &str, color: u32, permissions: u64) -> Result<()> {
-        self.create_role_with(guild, &RoleSpec { name: name.to_owned(), color, permissions, default: false })
+        self.create_role_with(guild, &RoleSpec { name: name.to_owned(), color, gradient: Default::default(), bloom: 0, hoist: false, icon: String::new(), permissions, default: false })
     }
 
     /// Makes a role from everything the role editor sets.
@@ -31,7 +31,7 @@ impl Client {
         self.with_retry(gi, |c| {
             c.with_conn(gi, |conn, session, c| {
                 let state = conn.state(session, guild, &mut c.ident, &mut c.peers)?;
-                let meta = if everyone { Vec::new() } else { c.sealed_meta(gi, &state, role_meta(spec.name.trim(), spec.color), Kind::Role)? };
+                let meta = if everyone { Vec::new() } else { c.sealed_meta(gi, &state, role_meta(spec.name.trim(), &RoleLook { color: spec.color, gradient: spec.gradient.clone(), bloom: spec.bloom, hoist: spec.hoist, icon: spec.icon.clone() }), Kind::Role)? };
                 conn.submit_event(session, &c.me, &state, EventBody::RoleUpsert { role: Role { id, meta, permissions, position, flags } }).map(|_| ())
             })
         })?;

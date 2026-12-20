@@ -200,6 +200,9 @@ pub struct Channel {
     /// Set only on the automatic text companion of a voice or stage channel (the voice channel's id).
     /// Clients never set it: companions are created and maintained by the state machine.
     pub attached_to: Option<ChannelId>,
+    /// How long a message lives in this channel, in seconds, before the server deletes it; 0 for ever. Otherwise between
+    /// `EXPIRE_MIN_SECS` (a minute) and `EXPIRE_LIMIT_SECS` (six months, not included). A reported message lives twice as long, and a pinned one does not expire.
+    pub expire_secs: u32,
 }
 
 /// The id of a voice or stage channel's attached text channel. Derived, so every client and the server
@@ -225,6 +228,7 @@ impl Channel {
             user_limit: 0,
             nsfw: self.nsfw,
             attached_to: Some(self.id),
+            expire_secs: self.expire_secs,
         })
     }
 }
@@ -301,11 +305,13 @@ impl Channel {
             .put(9, self.user_limit)
             .put(10, self.nsfw)
             .put_opt(11, self.attached_to.map(|p| p.as_bytes().to_vec()))
+            // Only when set, so a channel that never expires has the same bytes (and the same signed event) as before this existed.
+            .put_opt(12, (self.expire_secs != 0).then_some(self.expire_secs))
             .build()
     }
 
     pub(crate) fn from_value(v: &Value) -> Result<Self, WireError> {
-        let r = Reader::new(v, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])?;
+        let r = Reader::new(v, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])?;
         let u32f = |k| u32::try_from(r.u64(k)?).map_err(|_| WireError::Field { key: k, expected: "a u32" });
         Ok(Self {
             id: ChannelId::from_bytes(r.bytes_n(0)?),
@@ -339,6 +345,7 @@ impl Channel {
                 Some(_) => return Err(WireError::Field { key: 10, expected: "a boolean" }),
             },
             attached_to: r.opt_bytes_n(11)?.map(ChannelId::from_bytes),
+            expire_secs: r.opt_u64(12)?.map_or(Ok(0), |n| u32::try_from(n).ok().filter(|n| *n != 0).ok_or(WireError::Field { key: 12, expected: "a nonzero u32 (it is left out for never)" }))?,
         })
     }
 }

@@ -302,7 +302,7 @@ impl ClientView {
 
     /// Every setting as it is now, in the form it is kept.
     pub(in crate::view) fn current_saved(&self) -> text_settings::Saved {
-        text_settings::Saved { theme: self.theme.name.clone(), text: self.settings.clone(), typing_hidden: self.typing_hidden.clone(), censor: self.censor_level.key().to_owned(), hide_gore: self.censor_gore, reply_ping_off: self.reply_ping_off.clone(), zone: text_settings::zone_key(self.zone), autolock_minutes: self.autolock_minutes, blur: self.blur_quality.key().to_owned(), displayed_time: self.displayed_time.clone(), audio: self.audio.clone(), video: self.camera_settings.clone(), graphics: self.graphics.clone() }
+        text_settings::Saved { theme: self.theme.name.clone(), text: self.settings.clone(), typing_hidden: self.typing_hidden.clone(), censor: self.censor_level.key().to_owned(), hide_gore: self.censor_gore, reply_ping_off: self.reply_ping_off.clone(), zone: text_settings::zone_key(self.zone), autolock_minutes: self.autolock_minutes, crown_facing: self.crown_facing.key().to_owned(), blur: self.blur_quality.key().to_owned(), displayed_time: self.displayed_time.clone(), audio: self.audio.clone(), video: self.camera_settings.clone(), graphics: self.graphics.clone() }
     }
 
     /// The emoji and CJK fonts, and the OpenType features text is shaped with.

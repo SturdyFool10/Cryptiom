@@ -84,7 +84,7 @@ async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_rest
         let gid = a_g.create_guild(&a_s, &alice, vec![], Permissions::DEFAULT_EVERYONE).unwrap();
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
         let channel = ChannelId::new_v7();
-        let ch = Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None };
+        let ch = Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
         a_g.submit_event(&a_s, &alice, &state, EventBody::ChannelUpsert { channel: ch }).unwrap();
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
         let mut a_chan = a_g.open_channel(&a_s, &alice, &a_dev, &state, channel).unwrap();
@@ -449,7 +449,7 @@ async fn threads_and_polls_work_between_members_and_follow_the_permissions() {
         // Without the rights, you cannot make a poll or write in a thread.
         let everyone = alice.admin(&gid).unwrap().roles.iter().find(|r| r.is_everyone).unwrap().clone();
         let without = everyone.permissions & !(Permissions::CREATE_POLLS | Permissions::SEND_IN_THREADS).bits();
-        alice.edit_role(&gid, &everyone.id, &RoleSpec { name: String::new(), color: 0, permissions: without, default: false }).unwrap();
+        alice.edit_role(&gid, &everyone.id, &RoleSpec { name: String::new(), color: 0, permissions: without, default: false, ..Default::default() }).unwrap();
         bob.poll().unwrap();
         assert!(bob.send_poll(&gid, &general, "Not allowed", &options, false, None, None).is_err());
         assert!(bob.send_in_thread(&gid, &general, &root, "nor this").is_err());
@@ -597,7 +597,7 @@ async fn text_in_every_script_travels_unchanged_in_messages_names_and_cards() {
         // Names and the profile card are Unicode too, and counted in characters (32 of them, not 32 bytes).
         let name = "日本語の名前".repeat(5);
         assert_eq!(name.chars().count(), 30);
-        alice.set_my_card(Card { display_name: name.clone(), status_text: "状態 😀".into(), about: "ö".repeat(600), accent: 0 }, None).unwrap();
+        alice.set_my_card(Card { display_name: name.clone(), status_text: "状態 😀".into(), about: "ö".repeat(600), accent: 0, ..Default::default() }, None).unwrap();
         assert!(alice.set_my_card(Card { display_name: "日".repeat(33), ..Default::default() }, None).is_err(), "33 characters is too many");
         // Cards are exchanged at each presence beat (about every 30 seconds); changing status makes one happen now.
         bob.set_status(cryptiom_client::Presence::Online);
@@ -894,6 +894,202 @@ async fn a_picture_leaves_this_computer_without_the_details_hidden_in_it() {
         alice.set_my_card(cryptiom_client::card::Card::default(), Some(png)).unwrap();
         let kept = alice.my_card().1.expect("the picture was kept");
         assert!(!has(&kept, b"GPS-OF-MY-HOME") && has(&kept, b"IDAT"));
+        std::fs::remove_dir_all(&dir).ok();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_channel_opens_on_its_newest_messages_and_older_ones_come_a_chunk_at_a_time_with_their_edits_and_reactions() {
+    use cryptiom_client::Client;
+    use cryptiom_pinned_tls::enroll::Enrollment;
+    let s = start().await;
+    let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
+    let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
+    let s_guild = s.guild_svc.clone();
+    tokio::task::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join(format!("cryptiom-chunks-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut alice, _) = Client::create_account(&dir.join("a"), "pw", &id_link, "alice", "test-password", Some("welcome-code")).unwrap();
+        let gid = alice.create_guild(&guild_link, "Chunks").unwrap();
+        let ch = alice.guilds()[0].channels[0].id;
+        let invite = alice.invite(&gid).unwrap();
+        let (mut bob, _) = Client::create_account(&dir.join("b"), "pw", &id_link, "bob", "test-password", Some("welcome-code")).unwrap();
+        bob.join(&invite).unwrap();
+
+        // The server limits how fast one person writes (and a long wait would only slow the test): the counts are forgotten between messages.
+        let guild_svc = s_guild.clone();
+        let patiently = move |alice: &mut Client, text: &str| {
+            guild_svc.forget_rate_limits();
+            alice.send(&gid, &ch, text).unwrap();
+        };
+        for n in 0..75 {
+            patiently(&mut alice, &format!("m{n}"));
+        }
+        // Said about an old message long after it: it must be there when that message is loaded.
+        let third = {
+            alice.poll().unwrap();
+            alice.history(&gid, &ch).iter().find(|m| m.text == "m3").unwrap().id.clone()
+        };
+        s_guild.forget_rate_limits();
+        alice.react(&gid, &ch, &third, "👍", true).unwrap();
+        s_guild.forget_rate_limits();
+        alice.edit(&gid, &ch, &third, "m3 edited").unwrap();
+
+        // Bob opens the channel: the newest chunk of 30 (two of which are the reaction and the edit), not everything.
+        bob.poll().unwrap();
+        let texts = |c: &Client| c.history(&gid, &ch).iter().map(|m| m.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&bob).len(), 28);
+        assert_eq!(texts(&bob).first().map(String::as_str), Some("m47"), "oldest of the newest chunk");
+        assert_eq!(texts(&bob).last().map(String::as_str), Some("m74"));
+        assert!(bob.has_older(&gid, &ch));
+
+        // A new message arrives while the older ones are not loaded: it goes at the end.
+        patiently(&mut alice, "late");
+        bob.poll().unwrap();
+        assert_eq!(texts(&bob).last().map(String::as_str), Some("late"));
+
+        // Older chunks: 30 and then the 17 that are left (the last is short, so it reached the start).
+        assert!(bob.load_older(&gid, &ch).unwrap());
+        assert_eq!(texts(&bob).len(), 29 + 30);
+        assert_eq!(texts(&bob).first().map(String::as_str), Some("m17"));
+        assert!(bob.has_older(&gid, &ch), "a full chunk may have more before it");
+        assert!(bob.load_older(&gid, &ch).unwrap());
+        assert_eq!(texts(&bob).len(), 76);
+        assert!(!bob.has_older(&gid, &ch), "a short chunk reached the start");
+        assert!(!bob.load_older(&gid, &ch).unwrap(), "nothing more to load");
+
+        // Everything is there once, in order, and what was said about m3 later is on it.
+        let expected: Vec<String> = (0..75).map(|n| format!("m{n}")).chain(["late".to_owned()]).collect();
+        let mut got = texts(&bob);
+        // (the edited one reads as its new text)
+        assert_eq!(got.remove(3), "m3 edited");
+        let mut expected = expected;
+        expected.remove(3);
+        assert_eq!(got, expected);
+        let m3 = &bob.history(&gid, &ch)[3];
+        assert!(m3.edited && m3.reactions.len() == 1 && m3.reactions[0].emoji == "👍");
+        // The same messages as the ones alice has, which she read as they came.
+        alice.poll().unwrap();
+        assert_eq!(alice.history(&gid, &ch).iter().map(|m| m.id.clone()).collect::<Vec<_>>(), bob.history(&gid, &ch).iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+        std::fs::remove_dir_all(&dir).ok();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_computer_far_behind_reads_the_newest_chunk_first_and_scrolling_back_fills_the_gap_in_order() {
+    use cryptiom_client::Client;
+    use cryptiom_pinned_tls::enroll::Enrollment;
+    let s = start().await;
+    let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
+    let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
+    let guild_svc = s.guild_svc.clone();
+    tokio::task::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join(format!("cryptiom-gap-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut alice, _) = Client::create_account(&dir.join("a"), "pw", &id_link, "alice", "test-password", Some("welcome-code")).unwrap();
+        let gid = alice.create_guild(&guild_link, "Gap").unwrap();
+        let ch = alice.guilds()[0].channels[0].id;
+        let invite = alice.invite(&gid).unwrap();
+        let (mut bob, _) = Client::create_account(&dir.join("b"), "pw", &id_link, "bob", "test-password", Some("welcome-code")).unwrap();
+        bob.join(&invite).unwrap();
+        let say = |alice: &mut Client, text: &str| {
+            guild_svc.forget_rate_limits();
+            alice.send(&gid, &ch, text).unwrap();
+        };
+        let texts = |c: &Client| c.history(&gid, &ch).iter().map(|m| m.text.clone()).collect::<Vec<_>>();
+
+        // Bob is up to date, then is away while 130 messages are written.
+        for n in 0..5 {
+            say(&mut alice, &format!("m{n}"));
+        }
+        bob.poll().unwrap();
+        assert_eq!(texts(&bob).len(), 5);
+        assert!(!bob.has_older(&gid, &ch));
+        for n in 5..135 {
+            say(&mut alice, &format!("m{n}"));
+        }
+
+        // Back: the newest chunk, after what he already had, with a gap between.
+        bob.poll().unwrap();
+        let t = texts(&bob);
+        assert_eq!(t.len(), 5 + 30);
+        assert_eq!((t[4].as_str(), t[5].as_str(), t.last().map(String::as_str)), ("m4", "m105", Some("m134")));
+        assert!(bob.has_older(&gid, &ch));
+
+        // A new message while the gap is open goes at the end.
+        say(&mut alice, "late");
+        bob.poll().unwrap();
+        assert_eq!(texts(&bob).last().map(String::as_str), Some("late"));
+        assert_eq!(texts(&bob).len(), 5 + 31);
+
+        // Scrolling back: 30 at a time, in the gap, never past it.
+        let mut loads = 0;
+        while bob.load_older(&gid, &ch).unwrap() {
+            loads += 1;
+            assert!(loads < 10);
+        }
+        assert_eq!(loads, 4, "30, 30, 30 and the last 10 of the 100 in the gap");
+        assert!(!bob.has_older(&gid, &ch));
+        let expected: Vec<String> = (0..135).map(|n| format!("m{n}")).chain(["late".to_owned()]).collect();
+        assert_eq!(texts(&bob), expected, "every message once, in order");
+        std::fs::remove_dir_all(&dir).ok();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn messages_in_a_channel_that_expires_disappear_from_the_server_and_from_everyones_screen() {
+    use cryptiom_client::Client;
+    use cryptiom_pinned_tls::enroll::Enrollment;
+    let s = start().await;
+    let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
+    let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
+    let guild_svc = s.guild_svc.clone();
+    tokio::task::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join(format!("cryptiom-expire-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut alice, _) = Client::create_account(&dir.join("a"), "pw", &id_link, "alice", "test-password", Some("welcome-code")).unwrap();
+        let gid = alice.create_guild(&guild_link, "Fleeting").unwrap();
+        let ch = alice.guilds()[0].channels[0].id;
+        let invite = alice.invite(&gid).unwrap();
+        let (mut bob, _) = Client::create_account(&dir.join("b"), "pw", &id_link, "bob", "test-password", Some("welcome-code")).unwrap();
+        bob.join(&invite).unwrap();
+
+        // Out of range is refused before anything is sent; in range is saved and everyone sees it.
+        assert!(alice.set_message_expiry(&gid, &ch, 59).is_err());
+        assert!(alice.set_message_expiry(&gid, &ch, 180 * 24 * 3600).is_err());
+        alice.set_message_expiry(&gid, &ch, 120).unwrap();
+        bob.poll().unwrap();
+        let expiry = |c: &Client| c.admin(&gid).and_then(|a| a.layout.iter().find(|l| l.id == hex(ch.as_bytes())).map(|l| l.expire_secs));
+        assert_eq!(expiry(&alice), Some(120));
+        assert_eq!(expiry(&bob), Some(120));
+        // A person who may not manage the channel cannot change it.
+        assert!(bob.set_message_expiry(&gid, &ch, 3600).is_err());
+
+        alice.send(&gid, &ch, "soon gone").unwrap();
+        bob.poll().unwrap();
+        assert_eq!(bob.history(&gid, &ch).len(), 1);
+        let id = bob.history(&gid, &ch)[0].id.clone();
+
+        // Nothing is due yet; a few minutes on, the server deletes it.
+        let now = UtcMicros::now().as_unix_micros();
+        assert_eq!(guild_svc.sweep_expired_at(now), 0);
+        assert_eq!(guild_svc.sweep_expired_at(now + 300 * 1_000_000), 1);
+        for who in [&mut alice, &mut bob] {
+            who.poll().unwrap();
+            let m = who.history(&gid, &ch).iter().find(|m| m.id == id).unwrap();
+            assert!(m.deleted && m.text.is_empty(), "it is gone from the screen");
+        }
+        // A computer that opens the channel afterwards finds it deleted too (the server keeps only the receipt).
+        let (mut carol, _) = Client::create_account(&dir.join("c"), "pw", &id_link, "carol", "test-password", Some("welcome-code")).unwrap();
+        carol.join(&invite).unwrap();
+        carol.poll().unwrap();
+        assert!(carol.history(&gid, &ch).iter().all(|m| m.text.is_empty()));
         std::fs::remove_dir_all(&dir).ok();
     })
     .await

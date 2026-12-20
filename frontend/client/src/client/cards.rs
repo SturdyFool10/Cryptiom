@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How often a guild's cards are looked for between beats while someone in it has none that was seen.
+const CARD_LOOK_EVERY: Duration = Duration::from_secs(5);
+
 impl Client {
     /// The card you show others, and your avatar picture if you have one.
     pub fn my_card(&self) -> (crate::card::Card, Option<Vec<u8>>) {
@@ -100,6 +103,22 @@ impl Client {
 
     /// Publishes our card to one guild (when it changed or the guild is new to us), then reads everyone's, checks each against its
     /// author's key log, and fetches the pictures we do not have yet. Best effort, like presence.
+    /// Between beats: our card goes out as soon as it changes or the guild has a key to seal it under, and the guild's cards are looked for every few seconds for as long as
+    /// someone in it has none that this device has seen (a new member, or one who has only now been given the key their card is sealed under), so a card shows within
+    /// seconds and not at the next beat.
+    pub(super) fn tend_cards(&mut self, gi: usize) {
+        let Some(guild) = self.guilds.get(gi).map(|g| g.id) else { return };
+        let me = self.my_sender_id();
+        let sealable = self.name_ring(gi).newest_epoch().is_some();
+        let unpublished = self.cards.dirty || !self.cards.published_to.contains(guild.as_bytes()) || (sealable && !self.cards.published_sealed.contains(guild.as_bytes()));
+        let someone_unseen = self.guilds.get(gi).is_some_and(|g| g.admin.members.iter().any(|m| m.account != me && !self.cards.seen.contains_key(&m.account)));
+        let looked_lately = self.cards.last_look.get(guild.as_bytes()).is_some_and(|t| t.elapsed() < CARD_LOOK_EVERY);
+        if unpublished || (someone_unseen && !looked_lately) {
+            self.cards.last_look.insert(*guild.as_bytes(), Instant::now());
+            self.exchange_cards(gi, guild);
+        }
+    }
+
     pub(super) fn exchange_cards(&mut self, gi: usize, guild: GuildId) {
         let me_hex = self.my_sender_id();
         let sealable = self.name_ring(gi).newest_epoch().is_some();

@@ -30,7 +30,7 @@ use crate::guild::{
 use crate::identity::{DeviceIdentity, IdentityServer, RegisterOptions, Tokens};
 use crate::peers::PeerKeys;
 use crate::profile::{ChannelEntry, DmEntry, GuildEntry, Profile, ProfileStore, StoredMessage};
-use crate::profile::{StoredFile, StoredPoll, StoredReaction, StoredSystem, StoredVote};
+use crate::profile::{ModKind, StoredFile, StoredMod, StoredPoll, StoredReaction, StoredSystem, StoredVote};
 use crate::transport::PinnedTls;
 use crate::{ClientError, Result};
 use cryptiom_attachments::AttachmentRef;
@@ -259,6 +259,7 @@ impl Client {
                     roster: vec![],
                     session,
                     history: c.history.clone(),
+                    deferred: c.deferred.clone(),
                     keyed: None,
                 });
             }
@@ -362,6 +363,7 @@ impl Client {
                         name: c.name.clone(),
                         voice: c.voice,
                         keyed: c.keyed.clone(),
+                        older: c.session.older_before != 0,
                         participants: c
                             .roster
                             .iter()
@@ -583,6 +585,7 @@ impl Client {
                         name: c.name.clone(),
                         snapshot: c.session.snapshot().encode(),
                         history: c.history.clone(),
+                        deferred: c.deferred.clone(),
                         voice: c.voice,
                     })
                     .collect(),

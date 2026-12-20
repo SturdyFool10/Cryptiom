@@ -567,7 +567,7 @@ fn run(setup: CallSetup, open_audio: impl FnOnce() -> Result<Box<dyn AudioBacken
             }
         }
         if counted.elapsed() >= Duration::from_secs(5) {
-            tracing::info!(sent, received, dropped_unheard, muted, deafened, mic_level = status.lock_or_recover().my_level, "call traffic over the last 5 seconds");
+            tracing::trace!(sent, received, dropped_unheard, muted, deafened, mic_level = status.lock_or_recover().my_level, "call traffic over the last 5 seconds");
             (sent, received, dropped_unheard, counted) = (0, 0, 0, Instant::now());
         }
         // How the call is doing, for the warnings next to names.

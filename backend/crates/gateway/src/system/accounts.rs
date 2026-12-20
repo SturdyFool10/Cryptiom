@@ -13,7 +13,7 @@ async fn register_login_prove_to_a_guild_and_talk() {
     let (gid, ch) = (GuildId::new_v7(), ChannelId::new_v7());
     let create = GuildEvent::new(&alice.dev, alice.account, None, UtcMicros::now(), EventBody::GuildCreate { guild_id: gid, meta: vec![], min_suite: SuiteId::V1, everyone_permissions: Permissions::DEFAULT_EVERYONE.bits() });
     assert_eq!(gc.call("POST", "/v1/guilds", Some(&token), create.encode()).await.status, 201);
-    let chan = GuildEvent::new(&alice.dev, alice.account, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } });
+    let chan = GuildEvent::new(&alice.dev, alice.account, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } });
     assert_eq!(gc.call("POST", &format!("/v1/guilds/{}/events", hex(gid.as_bytes())), Some(&token), chan.encode()).await.status, 200);
     let mut h = Header::new(SecurityMode::SignOnly, gid, ch, MessageId::new_v7(), alice.account, alice.dev.verifying_key().device_id(), 1, UtcMicros::now(), chan.head(), alice.log.head(), Head::new(0, [0; 32]));
     h.kind = Some(VisibleKind::SignOnlyMessage);

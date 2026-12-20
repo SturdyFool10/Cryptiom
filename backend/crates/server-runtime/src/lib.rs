@@ -380,6 +380,25 @@ pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
                 }
             });
         }
+        // Messages in channels that expire are looked for, now and then (see `GuildService::sweep_expired`: it decides which channels are due, so this only has to ask).
+        {
+            let (svc, mut stop) = (svc.clone(), stop_rx.clone());
+            tasks.spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = stop.changed() => return Ok(()),
+                        _ = tokio::time::sleep(Duration::from_secs(cryptiom_constants::backend::guild_service::expiry::TICK_SECS)) => {
+                            let s = svc.clone();
+                            if let Ok(removed) = tokio::task::spawn_blocking(move || s.sweep_expired()).await
+                                && removed > 0
+                            {
+                                tracing::info!(removed, "messages expired and were deleted");
+                            }
+                        }
+                    }
+                }
+            });
+        }
         if g.recovery_minutes > 0 {
             svc.enter_recovery(std::time::Duration::from_secs(u64::from(g.recovery_minutes) * 60));
             println!("recovery        : accepting only events signed before now, and no new messages, for {} minutes (restored from a backup)", g.recovery_minutes);

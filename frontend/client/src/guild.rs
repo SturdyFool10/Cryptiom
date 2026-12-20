@@ -23,7 +23,7 @@ use cryptiom_group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
 
 use cryptiom_group_keys::mls::{MlsChannel, MlsDevice};
 
-use cryptiom_group_keys::ratchet::{ReceiverChain, SenderChain};
+use cryptiom_group_keys::ratchet::{HistoryChain, SenderChain};
 
 use cryptiom_guild_state::{EventBody, GuildEvent, GuildState, Permissions, Webhook, WebhookId};
 

@@ -97,7 +97,7 @@ impl World {
 // ---- Discord-shaped channels: kinds, categories, and voice with an attached text channel -----
 
 fn chan(kind: ChannelKind) -> Channel {
-    Channel { id: ChannelId::new_v7(), meta: vec![], kind, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None }
+    Channel { id: ChannelId::new_v7(), meta: vec![], kind, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 }
 }
 
 // ---- Incoming webhooks (RFC 0001 18.2, as amended) -------------------------------------------

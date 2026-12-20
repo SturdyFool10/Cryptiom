@@ -37,6 +37,7 @@ nnnoiseless = { version = "0.5", default-features = false }
 ndarray = "0.15"
 cryptiom-isolation = { path = "frontend/isolation" }
 cryptiom-notify = { path = "frontend/notify" }
+cryptiom-console = { path = "frontend/console" }
 cryptiom-constants = { path = "shared/crates/constants" }
 cryptiom-configuration = { path = "backend/crates/configuration" }
 cryptiom-client = { path = "frontend/client" }
@@ -59,6 +60,7 @@ cryptiom-identity-core = { path = "backend/crates/identity-core" }
 cryptiom-identity-server = { path = "backend/applications/identity-server" }
 cryptiom-identity-service = { path = "backend/crates/identity-service" }
 cryptiom-icons = { path = "shared/crates/icons" }
+cryptiom-engine-cache = { path = "shared/crates/engine-cache" }
 cryptiom-invites = { path = "shared/crates/invites" }
 cryptiom-messaging = { path = "shared/crates/messaging" }
 cryptiom-moderation = { path = "shared/crates/moderation" }
@@ -86,7 +88,7 @@ cryptiom-worker = { path = "backend/applications/worker" }
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "4a7e4e5c1271b5517166481a54e26e411557bd16" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "613164273265d72d4f662460596c14db160b86ef" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }

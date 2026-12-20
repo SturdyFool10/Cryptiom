@@ -608,6 +608,8 @@ pub struct Saved {
     pub zone: String,
     /// Minutes without a click, key or scroll after which the app goes back to the passphrase; 0 is never.
     pub autolock_minutes: u32,
+    /// Which way the crowns in the member list face, by name (see `cryptiom_client_model::app::CrownFacing`).
+    pub crown_facing: String,
     /// How hidden pictures are blurred, by name (see `cryptiom_client_model::censor::BlurQuality`).
     pub blur: String,
     /// How dates and times are written on messages older than a day.
@@ -640,7 +642,7 @@ pub fn zone_key(zone: cryptiom_client_model::app::Zone) -> String {
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { theme: String::new(), text: TextSettings::default(), typing_hidden: Vec::new(), censor: cryptiom_client_model::censor::Level::default().key().to_owned(), hide_gore: true, reply_ping_off: Vec::new(), zone: "system".to_owned(), autolock_minutes: 0, blur: cryptiom_client_model::censor::BlurQuality::default().key().to_owned(), displayed_time: Default::default(), audio: Default::default(), video: Default::default(), graphics: Default::default() }
+        Self { theme: String::new(), text: TextSettings::default(), typing_hidden: Vec::new(), censor: cryptiom_client_model::censor::Level::default().key().to_owned(), hide_gore: true, reply_ping_off: Vec::new(), zone: "system".to_owned(), autolock_minutes: 0, crown_facing: cryptiom_client_model::app::CrownFacing::default().key().to_owned(), blur: cryptiom_client_model::censor::BlurQuality::default().key().to_owned(), displayed_time: Default::default(), audio: Default::default(), video: Default::default(), graphics: Default::default() }
     }
 }
 

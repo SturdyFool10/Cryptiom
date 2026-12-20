@@ -96,6 +96,7 @@ for, but Cryptiom has no store, payments or premium tier, so **no screen may use
 | `device-tv` | Go live in a call | Tabler |
 | `video` | Camera on in a call | Tabler |
 | `video-off` | Camera off in a call | Tabler |
+| `crown` | A person's standing in the member list (owner, admin, elevated), as Tabler's filled crown, upright in the file and turned to the facing the person chose at run time (`Icon::turned` wraps the one drawing in a `rotate`) | Tabler |
 | `hash` | A text channel (the slanted # reads as italic) | Tabler (`hash.svg`, written out from the published drawing) |
 | `arrow-back-up` | Reply to a message | Tabler (`arrow-back-up.svg`, written out from the published drawing) |
 | `mood-smile` | Add a reaction | Tabler (`mood-smile.svg`, written out from the published drawing) |

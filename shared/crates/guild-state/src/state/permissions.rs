@@ -145,6 +145,35 @@ impl GuildState {
         Ok(())
     }
 
+    /// What the author may give as a role: not @everyone, not one that ranks above the author (so nobody is lifted above them), and not one with permissions they lack.
+    /// A role at the author's own rank is fine: it puts the person level with them, not over them.
+    pub(super) fn check_assignable_role(&self, author: &AccountRef, role: &Role) -> Result<(), GuildError> {
+        if role.id == *self.guild_id.as_bytes() {
+            return Err(GuildError::Hierarchy("@everyone cannot be assigned"));
+        }
+        if (role.position as u64) > self.rank(author) {
+            return Err(GuildError::Hierarchy("role ranks above the author's highest role"));
+        }
+        if !self.base_permissions(author).contains(role.permissions) {
+            return Err(GuildError::CannotGrant);
+        }
+        Ok(())
+    }
+
+    /// That `target` is at or below the author: the author themselves, or someone who does not outrank them (and is not the owner).
+    pub(super) fn check_not_above(&self, author: &AccountRef, target: &AccountRef) -> Result<(), GuildError> {
+        if target == author {
+            return Ok(());
+        }
+        if *target == self.owner {
+            return Err(GuildError::OwnerRestricted);
+        }
+        if self.rank(target) > self.rank(author) {
+            return Err(GuildError::Hierarchy("target ranks above the author"));
+        }
+        Ok(())
+    }
+
     pub(super) fn require_member_target(&self, target: &AccountRef) -> Result<(), GuildError> {
         if self.members.contains_key(target) { Ok(()) } else { Err(GuildError::TargetNotMember) }
     }

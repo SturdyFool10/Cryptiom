@@ -74,6 +74,8 @@ pub enum SettingsPage {
     Keybinds,
     /// Debug overlays and the layout inspector.
     Advanced,
+    /// What the program has logged.
+    Console,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

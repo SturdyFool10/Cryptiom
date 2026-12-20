@@ -137,7 +137,7 @@ impl Client {
                 if account == mine && self.video.mirror_preview {
                     mirror(&mut rgba, shown.picture.width as usize);
                 }
-                fresh.push(Face { account, width: shown.picture.width, height: shown.picture.height, rgba, full: (shown.picture.width, shown.picture.height), number: shown.number });
+                fresh.push(Face { account, width: shown.picture.width, height: shown.picture.height, rgba, full: shown.full, number: shown.number });
             }
         }
         seen.retain(|a, _| present.contains(a));

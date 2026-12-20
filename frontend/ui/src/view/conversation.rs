@@ -8,6 +8,11 @@ impl ClientView {
             let _h = ui.element(&ElementDesc::new().id("chan.header".into()).width(Sizing::Grow).height(Sizing::Fixed(48.0)).padding(Padding::symmetric(16, 0)).background(c(t.surface)).border(Border { color: c(t.divider), bottom: 1, ..Border::default() }).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             self.icons.draw(ui, "chan.header.icon", Icon::Hash, t.text_muted, 20.0);
             ui.text(&format!(" {}", ch.name), &text(t, 18, false));
+            // Where messages do not stay, say so.
+            let expire = self.snapshot.guild(gid).and_then(|g| g.layout.iter().find(|l| l.id == ch.id)).map_or(0, |l| l.expire_secs);
+            if expire != 0 {
+                ui.text(&format!("   Messages are deleted {} after they are sent", cryptiom_client_model::humantime::format_duration(std::time::Duration::from_secs(u64::from(expire)))), &text(t, 12, true));
+            }
             if !ch.voice {
                 // The threads of the channel, as an icon at the right of the channel's bar like Discord's toolbar. It floats at the bar's right edge
                 // (a spacer in the line left it under the title instead).
@@ -37,6 +42,7 @@ impl ClientView {
         self.seen.insert(ch.id.clone(), ch.messages.len());
         // Keep the newest message in view (not while jumping to a found message: the jump sets the scroll itself).
         self.keep_bottom(ui, &ch.id, ch.messages.len(), ch.messages.last().is_some_and(|m| m.mine), jumping);
+        self.older_tend(ui, gid, ch, jumping);
         // Reply and edit bars sit on the message box, as one piece with it.
         let attached = self.replying.is_some() || self.editing.is_some();
         self.mention_strip(ui, t, gid);
@@ -118,7 +124,6 @@ impl ClientView {
             }
         }
         self.typing_tick(ui, gid, &ch.id);
-        self.composer_status(ui, t, gid);
     }
 
     /// When the message box is focused and Ctrl+V (or Shift+Insert) is pressed with files or a picture on the clipboard, attaches them to the
@@ -204,26 +209,12 @@ impl ClientView {
         }
     }
 
-    /// The line under the message box, of fixed height so nothing here can run past the bottom of the window: the notice or error
-    /// on the left, and the server's typing toggle on the right.
-    pub(super) fn composer_status(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str) {
-        let _row = ui.element(&ElementDesc::new().id("composer.status".into()).width(Sizing::Grow).height(Sizing::Fixed(28.0)).direction(Direction::LeftToRight).padding(Padding::symmetric(4, 0)).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-        {
-            let _left = ui.element(&ElementDesc::new().id("composer.status.text".into()).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
-            if let Some(e) = &self.error {
-                ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, wrap: sturdy::ui::TextWrap::None, ..TextStyle::default() });
-            } else if !self.typing_names.is_empty() && !self.typing_hidden.iter().any(|g| g == gid) {
-                ui.text(&cryptiom_client_model::typing::typing_text(&self.typing_names), &TextStyle { wrap: sturdy::ui::TextWrap::None, ..text(t, 12, true) });
-            }
-        }
+    /// The typing toggle of a server, in the row of buttons at the right of the message box (left of the emoji button).
+    pub(super) fn typing_toggle(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str) {
         let shown = !self.typing_hidden.iter().any(|g| g == gid);
         let id = "composer.typing";
         let hot = ui.hovered(id);
-        {
-            let _b = ui.element(&ElementDesc::new().id(id.into()).width(Sizing::Fixed(26.0)).height(Sizing::Fixed(24.0)).background(c(if hot { t.hover } else { t.surface })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
-            let icon = if shown { Icon::Keyboard } else { Icon::KeyboardOff };
-            self.icons.draw(ui, "composer.typing.icon", icon, if shown { t.text } else { t.text_muted }, 16.0);
-        }
+        icon_button(ui, t, &mut self.icons, id, if shown { Icon::Keyboard } else { Icon::KeyboardOff }, "Typing", false);
         if hot {
             let (head, body) = if shown { ("Typing is shown in this server", "People typing here appear under the message box, and yours is shared. Click to turn it off for this server.") } else { ("Typing is hidden in this server", "You will not see who is typing here, and yours is not shared. Click to turn it on for this server.") };
             layout::tooltip_at(ui, t, id, head, body, true);
@@ -312,6 +303,56 @@ impl ClientView {
         self.snapshot.guild(guild)?.channels.iter().find(|c| c.id == channel)?.messages.iter().position(|m| m.id == id)
     }
 
+    /// Infinite scroll: when the person scrolls back to the top of what is loaded, the next chunk of older messages is asked for, and when it arrives the list is kept where it
+    /// was (the message that was at the top stays under the pointer) instead of jumping to the new top.
+    pub(super) fn older_tend(&mut self, ui: &mut Ui<'_>, gid: &str, ch: &cryptiom_client_model::app::ChannelSnap, jumping: bool) {
+        // Another channel: nothing carries over.
+        if self.older_asked.as_ref().is_some_and(|(c, _, _)| *c != ch.id) {
+            self.older_asked = None;
+            self.older_anchor = None;
+        }
+        let first = ch.messages.first().map(|m| m.id.clone()).unwrap_or_default();
+        // They arrived (or none came): the list may be asked again, and the message that was at the top goes back to where it was.
+        if let Some((_, was, at)) = &self.older_asked
+            && (*was != first || at.elapsed() > std::time::Duration::from_secs(5) || !ch.older)
+        {
+            if *was != first {
+                self.older_anchor = self.older_anchor.take().map(|(id, from_top, _)| (id, from_top, 3));
+            }
+            self.older_asked = None;
+        }
+        if let Some((id, from_top, left)) = self.older_anchor.clone().filter(|(_, _, left)| *left > 0) {
+            match (ch.messages.iter().position(|m| m.id == id), ui.element_bounds("msgs"), ui.scroll_metrics("msgs")) {
+                (Some(j), Some((list, _)), Some(metrics)) => {
+                    if let Some((row, _)) = ui.element_bounds(&format!("msg.{j}")) {
+                        let wanted = (-metrics.offset.y + (row.y - list.y) - from_top).max(0.0);
+                        ui.set_scroll_offset("msgs", Vec2::new(0.0, -wanted));
+                    }
+                    self.older_anchor = Some((id, from_top, left - 1));
+                    ui.engine().request_redraw();
+                }
+                _ => self.older_anchor = None,
+            }
+            return;
+        }
+        if jumping || !ch.older || self.older_asked.is_some() {
+            return;
+        }
+        let Some(metrics) = ui.scroll_metrics("msgs") else { return };
+        // At the top (within a screenful of it), or a list too short to scroll at all.
+        let near_top = -metrics.offset.y < metrics.container_size.y.max(120.0) * 0.5 || !metrics.vertical;
+        if !near_top {
+            return;
+        }
+        let anchor = ch.messages.first().and_then(|m| match (ui.element_bounds("msg.0"), ui.element_bounds("msgs")) {
+            (Some((row, _)), Some((list, _))) => Some((m.id.clone(), row.y - list.y, 0)),
+            _ => None,
+        });
+        self.older_anchor = anchor;
+        self.older_asked = Some((ch.id.clone(), first, std::time::Instant::now()));
+        self.cmd(Command::LoadOlder { guild: gid.to_owned(), channel: ch.id.clone() });
+    }
+
     /// Keeps the newest message in view while the person is at the bottom of the list, and leaves the list alone once they scroll up to read.
     ///
     /// The engine does the following (`set_scroll_follow_end`): a list that was at its end stays there as it grows, and one the person scrolled
@@ -375,10 +416,11 @@ impl ClientView {
             let row_id = format!("msg.{i}");
             // The bar of action buttons floats over the row: the pointer over the bar, in the gaps and the padding between the buttons, still counts as over the message.
             let hot = ui.hovered(&row_id) || ui.hovered(&format!("msg.{i}.actions")) || (0..6).any(|k| ui.hovered(&format!("act.{i}.{k}")));
-            // A message that pings you is tinted yellow and has a yellow bar down its left edge, whoever else it names.
+            // A message that pings you (your name, a role you hold, `@everyone` or `@online`, whoever else it names) has a 2 point bar in the theme's warning color down its left edge
+            // and the warning color at a quarter strength over the whole row. The row is the background of everything in it, so it lies under the sender's picture and name.
             let named = self.names_me(m);
-            let tint = if named { [PING_YELLOW[0], PING_YELLOW[1], PING_YELLOW[2], if hot { 0.20 } else { 0.12 }] } else { flash_color(t, &self.flash, &m.id, hot) };
-            let bar = if named { Border { color: c(PING_YELLOW), left: 3, ..Border::default() } } else { Border::default() };
+            let tint = if named { [t.warning[0], t.warning[1], t.warning[2], PING_TINT] } else { flash_color(t, &self.flash, &m.id, hot) };
+            let bar = if named { Border { color: c([t.warning[0], t.warning[1], t.warning[2], 1.0]), left: 2, ..Border::default() } } else { Border::default() };
             let _row = ui.element(&ElementDesc::new().id(row_id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).padding(Padding::symmetric(6, 4)).corner_radius(CornerRadius::all(4.0)).border(bar).background(c(tint)));
             let who = if m.mine { "You".to_owned() } else if m.name.is_empty() { short(&m.sender) } else { m.name.clone() };
             {
@@ -406,7 +448,13 @@ impl ClientView {
                 let _head = ui.element(&ElementDesc::new().id(format!("msg.{i}.head")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
                 {
                     let _name = ui.element(&ElementDesc::new().id(format!("msg.{i}.who")).width(Sizing::Fit).height(Sizing::Fit).cursor(if m.webhook { sturdy::ui::Cursor::Default } else { HAND }));
-                    ui.text(&who, &TextStyle { color: c(if m.webhook { t.text } else { self.person_color(&m.sender) }), font_size: 15, ..TextStyle::default() });
+                    if m.webhook {
+                        ui.text(&who, &TextStyle { color: c(t.text), font_size: 15, ..TextStyle::default() });
+                    } else {
+                        let gid = ctx.map_or("", |(g, _)| g);
+                        let look = self.name_look(&m.sender, gid, self.person_color(&m.sender));
+                        self.name_plate(ui, t, &format!("msg.{i}.plate"), gid, &who, 15, &look);
+                    }
                 }
                 if m.webhook {
                     ui.text("WEBHOOK - unverified, nobody signed this", &TextStyle { color: c(t.danger), font_size: 11, ..TextStyle::default() });

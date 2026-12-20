@@ -12,13 +12,19 @@ impl Icons {
     /// Draws `icon` in `color` at `size` logical pixels. Returns false if it could not be loaded (the caller then
     /// shows a text label instead).
     pub(super) fn draw(&mut self, ui: &mut Ui<'_>, id: &str, icon: Icon, color: Rgba, size: f32) -> bool {
+        self.draw_turned(ui, id, icon, color, size, 0)
+    }
+
+    /// Like [`draw`](Self::draw), turned clockwise by `degrees`: the same drawing, wrapped in a rotation when it is rasterised (one raster for each color, size and turn), not a
+    /// second file.
+    pub(super) fn draw_turned(&mut self, ui: &mut Ui<'_>, id: &str, icon: Icon, color: Rgba, size: f32, degrees: u16) -> bool {
         let rgb = [(color[0] * 255.0).round() as u8, (color[1] * 255.0).round() as u8, (color[2] * 255.0).round() as u8];
         // One raster per color and size: an icon first drawn small would otherwise be stretched when drawn larger elsewhere.
-        let name = format!("{}@{}", icon.tinted_name(rgb), size.round() as u32);
+        let name = format!("{}@{}", icon.turned_name(rgb, degrees), size.round() as u32);
         let handle = match self.handles.get(&name) {
             Some(h) => *h,
             // Rasterised at twice the drawn size so it stays crisp on high-density screens.
-            None => match ui.load_svg_data(&name, icon.tinted(rgb).as_bytes(), size * 2.0) {
+            None => match ui.load_svg_data(&name, icon.turned(rgb, degrees).as_bytes(), size * 2.0) {
                 Ok(h) => {
                     self.handles.insert(name, h);
                     h
@@ -133,6 +139,18 @@ pub(super) fn button(ui: &mut Ui<'_>, t: &Theme, id: &str, label: &str, primary:
     {
         let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fit).height(Sizing::Fixed(34.0)).padding(Padding::symmetric(16, 0)).background(c(bg)).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
         ui.text(label, &TextStyle { color: c(fg), font_size: 14, ..TextStyle::default() });
+    }
+    ui.clicked(id)
+}
+
+/// A smaller [`button`]: for a row of several that has to fit a narrow card (the timeout choices on a person's card).
+pub(super) fn chip_button(ui: &mut Ui<'_>, t: &Theme, id: &str, label: &str, primary: bool) -> bool {
+    let hot = ui.hovered(id);
+    let bg = if primary { if hot { t.success } else { t.accent } } else if hot { t.hover } else { t.surface };
+    let fg = if primary { t.accent_text } else { t.text };
+    {
+        let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fit).height(Sizing::Fixed(28.0)).padding(Padding::symmetric(8, 0)).background(c(bg)).corner_radius(CornerRadius::all(5.0)).align(ChildAlignment::center()).cursor(HAND));
+        ui.text(label, &TextStyle { color: c(fg), font_size: 12, ..TextStyle::default() });
     }
     ui.clicked(id)
 }

@@ -139,6 +139,10 @@ impl Client {
         if live_mut!(self, gi).moved.is_some() && self.follow_guild_move(gi).is_ok() {
             return self.poll_guild(gi);
         }
+        // Cards are kept up between beats (see `tend_cards`).
+        if polled.is_ok() {
+            self.tend_cards(gi);
+        }
         match polled {
             // The server says, in so many words, that this account is not in the guild (it was removed, or banned): that, and only that, ends what this device holds from
             // it, because it destroys the keys and the history for good. Every other refusal (a channel one may not read, a call one may not join, a server that could
@@ -332,7 +336,7 @@ impl Client {
                 let Some(seq) = my_admission else { continue };
                 match conn.join_channel(session, &c.me, &c.dev, &c.peers, &state, id, seq) {
                     Ok(s) => {
-                        live_mut!(c, gi).channels.push(LiveChannel { id, name, voice, roster: vec![], session: s, history: vec![], keyed: None });
+                        live_mut!(c, gi).channels.push(LiveChannel { id, name, voice, roster: vec![], session: s, history: vec![], deferred: Vec::new(), keyed: None });
                         state = conn.state(session, &guild, &mut c.ident, &mut c.peers)?;
                     }
                     // Say why rather than leaving a channel silently missing; the next poll tries again.
@@ -385,146 +389,11 @@ impl Client {
                         fresh.push(row);
                     }
                 }
-                if msgs.is_empty() && fresh.is_empty() {
-                    continue;
-                }
-                let mut changed = false;
-                let channel_id = chan.id;
-                for m in msgs {
-                    let sender = hex(&[m.sender.issuer.as_bytes().as_slice(), m.sender.subject.as_bytes().as_slice()].concat());
-                    match m.kind {
-                        MessageKind::Text if m.thread.as_deref().is_some_and(|t| !thread_allows(&chan.history, t, &sender, state.permissions_in(&m.sender, &channel_id))) => {
-                            // From someone who may not write in that thread: not shown (it is not stored either).
-                        }
-                        MessageKind::Poll { options, multi, ends_at } => {
-                            if state.permissions_in(&m.sender, &channel_id).contains(Permissions::CREATE_POLLS) {
-                                let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: m.text, at: m.accepted_at.as_unix_micros(), readable: true, sealing: m.sealing.to_u8(), thread: m.thread.unwrap_or_default(), poll: Some(StoredPoll { options, multi, ends_at }), ..Default::default() };
-                                chan.history.push(row.clone());
-                                fresh.push(row);
-                            }
-                        }
-                        MessageKind::System { body } => {
-                            let kind = body.get(0).and_then(Value::as_text).unwrap_or_default().to_owned();
-                            let subject: Option<[u8; 16]> = body.get(1).and_then(Value::as_bytes).and_then(|b| b.try_into().ok());
-                            let text = body.get(2).and_then(Value::as_text).unwrap_or_default().chars().take(400).collect::<String>();
-                            if kind == "thread"
-                                && let Some(id) = subject
-                            {
-                                let held = state.permissions_in(&m.sender, &channel_id);
-                                let thread = hex(&id);
-                                let flags = body.get(3).and_then(Value::as_u64).unwrap_or(0);
-                                let members: Vec<String> = match body.get(4) {
-                                    Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_text().map(str::to_owned)).take(100).collect(),
-                                    _ => Vec::new(),
-                                };
-                                let existing = chan.history.iter().position(|h| h.system.as_ref().is_some_and(|s| s.kind == "thread" && s.subject == thread));
-                                let name: String = text.chars().take(100).collect();
-                                match existing {
-                                    // Only the one who made a thread, or someone who manages threads, changes it. Whether it is private never changes.
-                                    Some(i) => {
-                                        let owner = chan.history.get(i).is_some_and(|h| h.sender == sender);
-                                        if (owner || held.contains(Permissions::MANAGE_THREADS))
-                                            && let Some(row) = chan.history.get_mut(i)
-                                            && let Some(s) = row.system.as_mut()
-                                        {
-                                            s.text = name;
-                                            s.archived = flags & 2 != 0;
-                                            if s.private {
-                                                s.members = members;
-                                            }
-                                        }
-                                    }
-                                    None => {
-                                        let private = flags & 1 != 0;
-                                        // A thread that hangs from a message is its writer's to name, unless someone manages threads.
-                                        let root_ok = chan.history.iter().find(|h| h.id == thread).is_none_or(|root| root.sender == sender || held.contains(Permissions::MANAGE_THREADS));
-                                        if root_ok && held.contains(if private { Permissions::CREATE_PRIVATE_THREADS } else { Permissions::CREATE_PUBLIC_THREADS }) && !name.trim().is_empty() {
-                                            chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject: thread, text: name, members: if private { members } else { Vec::new() }, private, archived: flags & 2 != 0 }), ..Default::default() });
-                                        }
-                                    }
-                                }
-                            } else if kind == "event_place"
-                                && let Some(id) = subject
-                                && let Some((_, creator)) = state.events().into_iter().find(|(e, _)| e.id == id)
-                                && (*creator == m.sender || state.permissions_in(&m.sender, &channel_id).contains(Permissions::MANAGE_EVENTS))
-                            {
-                                let subject = hex(&id);
-                                match chan.history.iter_mut().find(|h| h.system.as_ref().is_some_and(|s| s.kind == "event_place" && s.subject == subject)) {
-                                    Some(row) => row.system = Some(StoredSystem { kind, subject, text, ..Default::default() }),
-                                    None => chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject, text, ..Default::default() }), ..Default::default() }),
-                                }
-                            }
-                            changed = true;
-                        }
-                        MessageKind::Vote { target, choices } => {
-                            let at = m.accepted_at.as_unix_micros();
-                            if let Some(t) = chan.history.iter_mut().find(|h| h.id == target)
-                                && let Some(p) = t.poll.clone()
-                                && (p.ends_at == 0 || at <= p.ends_at)
-                                && choices.iter().all(|c| (*c as usize) < p.options.len())
-                                && (p.multi || choices.len() <= 1)
-                            {
-                                t.votes.retain(|v| v.by != sender);
-                                let mut seen = Vec::new();
-                                for c in choices {
-                                    if !seen.contains(&c) {
-                                        seen.push(c);
-                                    }
-                                }
-                                if !seen.is_empty() {
-                                    t.votes.push(StoredVote { by: sender, choices: seen });
-                                }
-                            }
-                            changed = true;
-                        }
-                        MessageKind::Text => {
-                            let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: if m.readable { m.text } else { String::new() }, at: m.accepted_at.as_unix_micros(), readable: m.readable, sealing: m.sealing.to_u8(), mentions_you: m.mentions_you, mentions: m.mentions, msg_key: m.msg_key.map(|k| k.to_vec()).unwrap_or_default(), inner_key: m.inner_key.map(|k| k.to_vec()).unwrap_or_default(), reply_to: m.reply_to.unwrap_or_default(), thread: m.thread.unwrap_or_default(), files: m.files.iter().map(|f| StoredFile { id: hex(&f.id), name: f.file_name.clone(), media_type: f.media_type.clone(), size: f.plaintext_size, reference: cbor::encode(&f.to_value()).unwrap_or_default(), spoiler: f.spoiler }).collect(), ..Default::default() };
-                            chan.history.push(row.clone());
-                            fresh.push(row);
-                        }
-                        MessageKind::Edit { target } => {
-                            // Only the author can edit their own message.
-                            if let Some(t) = chan.history.iter_mut().find(|h| h.id == target && h.sender == sender && !h.deleted) {
-                                t.text = m.text;
-                                t.edited = true;
-                            }
-                            changed = true;
-                        }
-                        MessageKind::Reaction { target, emoji, add } => {
-                            if let Some(t) = chan.history.iter_mut().find(|h| h.id == target) {
-                                match t.reactions.iter_mut().find(|r| r.emoji == emoji) {
-                                    Some(r) => {
-                                        if add && !r.by.contains(&sender) {
-                                            r.by.push(sender);
-                                        } else if !add {
-                                            r.by.retain(|b| b != &sender);
-                                        }
-                                    }
-                                    None if add => t.reactions.push(StoredReaction { emoji, by: vec![sender] }),
-                                    None => {}
-                                }
-                                // A reaction nobody holds any more is dropped.
-                                t.reactions.retain(|r| !r.by.is_empty());
-                            }
-                            changed = true;
-                        }
-                        MessageKind::Delete { target } => {
-                            // A tombstone comes from the server itself (which checked permission); an explicit
-                            // delete is honoured for the author or for someone who can manage messages.
-                            let by_unknown = m.sender.issuer.as_bytes() == &[0; 16];
-                            let allowed = |author: &str| by_unknown || author == sender || state.permissions_in(&m.sender, &channel_id).contains(Permissions::MANAGE_MESSAGES);
-                            if let Some(t) = chan.history.iter_mut().find(|h| h.id == target && allowed(&h.sender)) {
-                                t.deleted = true;
-                                t.text.clear();
-                                t.reactions.clear();
-                                // The files go with the message, including the ciphertext kept on this computer.
-                                for f in t.files.drain(..) {
-                                    let _ = std::fs::remove_file(crate::filecache::cache_dir().join(&f.id));
-                                }
-                            }
-                            changed = true;
-                        }
-                    }
+                let mut changed = apply_messages(chan, &state, msgs, &mut fresh);
+                // Messages that expired on the server come off this device's history, whether or not anything new was said; what was said about one that arrived in this very
+                // look (it expired before it was read) is applied now that it is there.
+                if state.channel(&chan.id).is_some_and(|c| c.expire_secs != 0) {
+                    changed |= forget_expired(conn, session, chan);
                 }
                 if fresh.is_empty() && !changed {
                     continue;
@@ -536,4 +405,255 @@ impl Client {
             })
         })
     }
+}
+
+
+/// Puts messages (oldest first) into a channel's history as the rules for each kind say: a text, poll or thread note becomes a row (also pushed to `fresh`), and an edit,
+/// reaction, vote or delete changes the row it is about, or waits (see [`StoredMod`]) when that row has not been loaded. Whether anything besides a new row changed.
+pub(super) fn apply_messages(chan: &mut LiveChannel, state: &GuildState, msgs: Vec<crate::guild::Message>, fresh: &mut Vec<StoredMessage>) -> bool {
+    let mut changed = false;
+    let channel_id = chan.id;
+    for m in msgs {
+        let sender = hex(&[m.sender.issuer.as_bytes().as_slice(), m.sender.subject.as_bytes().as_slice()].concat());
+        match m.kind {
+            MessageKind::Text if m.thread.as_deref().is_some_and(|t| !thread_allows(&chan.history, t, &sender, state.permissions_in(&m.sender, &channel_id))) => {
+                // From someone who may not write in that thread: not shown (it is not stored either).
+            }
+            MessageKind::Poll { options, multi, ends_at } => {
+                if state.permissions_in(&m.sender, &channel_id).contains(Permissions::CREATE_POLLS) {
+                    let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: m.text, at: m.accepted_at.as_unix_micros(), readable: true, sealing: m.sealing.to_u8(), thread: m.thread.unwrap_or_default(), poll: Some(StoredPoll { options, multi, ends_at }), ..Default::default() };
+                    chan.history.push(row.clone());
+                    fresh.push(row);
+                }
+            }
+            MessageKind::System { body } => {
+                let kind = body.get(0).and_then(Value::as_text).unwrap_or_default().to_owned();
+                let subject: Option<[u8; 16]> = body.get(1).and_then(Value::as_bytes).and_then(|b| b.try_into().ok());
+                let text = body.get(2).and_then(Value::as_text).unwrap_or_default().chars().take(400).collect::<String>();
+                if kind == "thread"
+                    && let Some(id) = subject
+                {
+                    let held = state.permissions_in(&m.sender, &channel_id);
+                    let thread = hex(&id);
+                    let flags = body.get(3).and_then(Value::as_u64).unwrap_or(0);
+                    let members: Vec<String> = match body.get(4) {
+                        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_text().map(str::to_owned)).take(100).collect(),
+                        _ => Vec::new(),
+                    };
+                    let existing = chan.history.iter().position(|h| h.system.as_ref().is_some_and(|s| s.kind == "thread" && s.subject == thread));
+                    let name: String = text.chars().take(100).collect();
+                    match existing {
+                        // Only the one who made a thread, or someone who manages threads, changes it. Whether it is private never changes.
+                        Some(i) => {
+                            let owner = chan.history.get(i).is_some_and(|h| h.sender == sender);
+                            if (owner || held.contains(Permissions::MANAGE_THREADS))
+                                && let Some(row) = chan.history.get_mut(i)
+                                && let Some(s) = row.system.as_mut()
+                            {
+                                s.text = name;
+                                s.archived = flags & 2 != 0;
+                                if s.private {
+                                    s.members = members;
+                                }
+                            }
+                        }
+                        None => {
+                            let private = flags & 1 != 0;
+                            // A thread that hangs from a message is its writer's to name, unless someone manages threads.
+                            let root_ok = chan.history.iter().find(|h| h.id == thread).is_none_or(|root| root.sender == sender || held.contains(Permissions::MANAGE_THREADS));
+                            if root_ok && held.contains(if private { Permissions::CREATE_PRIVATE_THREADS } else { Permissions::CREATE_PUBLIC_THREADS }) && !name.trim().is_empty() {
+                                chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject: thread, text: name, members: if private { members } else { Vec::new() }, private, archived: flags & 2 != 0 }), ..Default::default() });
+                            }
+                        }
+                    }
+                } else if kind == "event_place"
+                    && let Some(id) = subject
+                    && let Some((_, creator)) = state.events().into_iter().find(|(e, _)| e.id == id)
+                    && (*creator == m.sender || state.permissions_in(&m.sender, &channel_id).contains(Permissions::MANAGE_EVENTS))
+                {
+                    let subject = hex(&id);
+                    match chan.history.iter_mut().find(|h| h.system.as_ref().is_some_and(|s| s.kind == "event_place" && s.subject == subject)) {
+                        Some(row) => row.system = Some(StoredSystem { kind, subject, text, ..Default::default() }),
+                        None => chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject, text, ..Default::default() }), ..Default::default() }),
+                    }
+                }
+                changed = true;
+            }
+            MessageKind::Vote { target, choices } => {
+                let change = StoredMod { kind: ModKind::Vote, target, sender, choices, at: m.accepted_at.as_unix_micros(), ..Default::default() };
+                changed = true;
+                if !apply_mod(&mut chan.history, &change) {
+                    defer(chan, change);
+                }
+            }
+            MessageKind::Text => {
+                let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: if m.readable { m.text } else { String::new() }, at: m.accepted_at.as_unix_micros(), readable: m.readable, sealing: m.sealing.to_u8(), mentions_you: m.mentions_you, mentions: m.mentions, msg_key: m.msg_key.map(|k| k.to_vec()).unwrap_or_default(), inner_key: m.inner_key.map(|k| k.to_vec()).unwrap_or_default(), reply_to: m.reply_to.unwrap_or_default(), thread: m.thread.unwrap_or_default(), files: m.files.iter().map(|f| StoredFile { id: hex(&f.id), name: f.file_name.clone(), media_type: f.media_type.clone(), size: f.plaintext_size, reference: cbor::encode(&f.to_value()).unwrap_or_default(), spoiler: f.spoiler }).collect(), ..Default::default() };
+                chan.history.push(row.clone());
+                fresh.push(row);
+            }
+            MessageKind::Edit { target } => {
+                let change = StoredMod { kind: ModKind::Edit, target, sender, text: m.text, ..Default::default() };
+                changed = true;
+                if !apply_mod(&mut chan.history, &change) {
+                    defer(chan, change);
+                }
+            }
+            MessageKind::Reaction { target, emoji, add } => {
+                let change = StoredMod { kind: ModKind::Reaction, target, sender, emoji, add, ..Default::default() };
+                changed = true;
+                if !apply_mod(&mut chan.history, &change) {
+                    defer(chan, change);
+                }
+            }
+            MessageKind::Delete { target } => {
+                // A tombstone comes from the server itself (which checked permission); an explicit delete is honoured for the author or for someone who can manage messages.
+                let by_unknown = m.sender.issuer.as_bytes() == &[0; 16];
+                let overrides = by_unknown || state.permissions_in(&m.sender, &channel_id).contains(Permissions::MANAGE_MESSAGES);
+                let change = StoredMod { kind: ModKind::Delete, target, sender, overrides, ..Default::default() };
+                changed = true;
+                if !apply_mod(&mut chan.history, &change) {
+                    defer(chan, change);
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// How many changes to messages that are not loaded are kept for a channel (the oldest are let go of past this).
+const MAX_DEFERRED: usize = 5000;
+
+/// Waits with a change until the message it is about is loaded.
+fn defer(chan: &mut LiveChannel, change: StoredMod) {
+    chan.deferred.push(change);
+    if chan.deferred.len() > MAX_DEFERRED {
+        chan.deferred.remove(0);
+    }
+}
+
+/// Makes a change to the message it is about. False when that message is not in `history` (it may be loaded later); true when it is, whether or not the rules let the
+/// change through (an edit by someone who did not write the message is simply not made).
+fn apply_mod(history: &mut [StoredMessage], change: &StoredMod) -> bool {
+    let sender = change.sender.clone();
+    match change.kind {
+        ModKind::Edit => {
+            let Some(row) = history.iter_mut().find(|h| h.id == change.target) else { return false };
+            // Only the author can edit their own message.
+            if row.sender == sender && !row.deleted {
+                row.text = change.text.clone();
+                row.edited = true;
+            }
+        }
+        ModKind::Reaction => {
+            let Some(row) = history.iter_mut().find(|h| h.id == change.target) else { return false };
+            match row.reactions.iter_mut().find(|r| r.emoji == change.emoji) {
+                Some(r) => {
+                    if change.add && !r.by.contains(&sender) {
+                        r.by.push(sender);
+                    } else if !change.add {
+                        r.by.retain(|b| b != &sender);
+                    }
+                }
+                None if change.add => row.reactions.push(StoredReaction { emoji: change.emoji.clone(), by: vec![sender] }),
+                None => {}
+            }
+            // A reaction nobody holds any more is dropped.
+            row.reactions.retain(|r| !r.by.is_empty());
+        }
+        ModKind::Vote => {
+            let Some(row) = history.iter_mut().find(|h| h.id == change.target) else { return false };
+            if let Some(p) = row.poll.clone()
+                && (p.ends_at == 0 || change.at <= p.ends_at)
+                && change.choices.iter().all(|c| (*c as usize) < p.options.len())
+                && (p.multi || change.choices.len() <= 1)
+            {
+                row.votes.retain(|v| v.by != sender);
+                let mut seen = Vec::new();
+                for c in &change.choices {
+                    if !seen.contains(c) {
+                        seen.push(*c);
+                    }
+                }
+                if !seen.is_empty() {
+                    row.votes.push(StoredVote { by: sender, choices: seen });
+                }
+            }
+        }
+        ModKind::Delete => {
+            let Some(row) = history.iter_mut().find(|h| h.id == change.target) else { return false };
+            if change.overrides || row.sender == sender {
+                row.deleted = true;
+                row.text.clear();
+                row.reactions.clear();
+                // The files go with the message, including the ciphertext kept on this computer.
+                for f in row.files.drain(..) {
+                    let _ = std::fs::remove_file(crate::filecache::cache_dir().join(&f.id));
+                }
+            }
+        }
+    }
+    true
+}
+
+impl Client {
+    /// Loads the next chunk of older messages of a channel (the ones before what is shown), puts them in front of its history and applies the changes that were waiting for
+    /// them. False when there was nothing older. Nothing here is "new": it makes no unread count and no notification.
+    pub fn load_older(&mut self, guild: &GuildId, channel: &ChannelId) -> Result<bool> {
+        let gi = self.index(guild)?;
+        let guild = *guild;
+        let channel = *channel;
+        self.with_retry(gi, |c| {
+            c.with_conn(gi, |conn, session, c| {
+                let Some(ci) = live_mut!(c, gi).channels.iter().position(|ch| ch.id == channel) else { return Ok(false) };
+                if live_channel!(c, gi, ci).session.older_before == 0 {
+                    return Ok(false);
+                }
+                let state = conn.state(session, &guild, &mut c.ident, &mut c.peers)?;
+                let before = live_channel!(c, gi, ci).session.older_before;
+                let msgs = conn.read_older(session, &c.dev, &c.me, &c.peers, &state, &mut live_channel_mut!(c, gi, ci).session)?;
+                let chan = &mut live_channel_mut!(c, gi, ci);
+                // They go where they belong: in front of everything when there is no gap, else at the gap, between what was had before and the newest chunk. What comes
+                // after is put back behind them; the rules that look at what came before a message see only what really did.
+                let at = chan.history.iter().position(|h| !h.webhook && h.seq >= before).unwrap_or(chan.history.len());
+                let newer = chan.history.split_off(at);
+                let mut unused = Vec::new();
+                apply_messages(chan, &state, msgs, &mut unused);
+                let waiting = std::mem::take(&mut chan.deferred);
+                for change in waiting {
+                    if !apply_mod(&mut chan.history, &change) {
+                        chan.deferred.push(change);
+                    }
+                }
+                chan.history.extend(newer);
+                Ok(true)
+            })
+        })
+    }
+
+    /// Whether a channel has older messages that have not been loaded.
+    pub fn has_older(&self, guild: &GuildId, channel: &ChannelId) -> bool {
+        self.guilds.iter().find(|g| &g.id == guild).and_then(|g| g.channels.iter().find(|c| &c.id == channel)).is_some_and(|c| c.session.older_before != 0)
+    }
+}
+
+/// Takes the messages the server says have expired off a channel's history (or waits with the delete for a message that is not loaded yet). Whether any were.
+fn forget_expired(conn: &mut GuildServer<PinnedTls>, session: &GuildSession, chan: &mut LiveChannel) -> bool {
+    let mut any = false;
+    // A look is a few hundred at a time; a long list is finished over the next looks.
+    for _ in 0..10 {
+        let Ok(gone) = conn.expired(session, &chan.session, chan.session.expired_seen) else { break };
+        let more = gone.len() >= 200;
+        for (n, id) in gone {
+            let change = StoredMod { kind: ModKind::Delete, target: id, overrides: true, ..Default::default() };
+            if !apply_mod(&mut chan.history, &change) {
+                defer(chan, change);
+            }
+            chan.session.expired_seen = chan.session.expired_seen.max(n);
+            any = true;
+        }
+        if !more {
+            break;
+        }
+    }
+    any
 }

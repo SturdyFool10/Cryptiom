@@ -12,7 +12,7 @@ const NAV: [(&str, &[(SettingsPage, &str)]); 4] = [
     ("ACCOUNT", &[(SettingsPage::MyAccount, "My account"), (SettingsPage::Profile, "Profile"), (SettingsPage::Devices, "Computers and sign-in"), (SettingsPage::Privacy, "Privacy"), (SettingsPage::Security, "Security")]),
     ("DISPLAY", &[(SettingsPage::Appearance, "Appearance"), (SettingsPage::Text, "Text and fonts"), (SettingsPage::Graphics, "Graphics"), (SettingsPage::DateTime, "Date and time")]),
     ("SOUND AND VIDEO", &[(SettingsPage::Voice, "Sound"), (SettingsPage::Video, "Camera and video")]),
-    ("ADVANCED", &[(SettingsPage::Advanced, "Advanced")]),
+    ("ADVANCED", &[(SettingsPage::Advanced, "Advanced"), (SettingsPage::Console, "Console")]),
 ];
 
 use cryptiom_constants::frontend::ui::view::settings::NAV_WIDTH;
@@ -105,6 +105,7 @@ impl ClientView {
             SettingsPage::Appearance => {
                 ui.text("Appearance", &text(t, 26, false));
                 self.group(ui, t, ("appearance.theme", "Theme"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.theme_settings(ui, t));
+                self.group(ui, t, ("appearance.members", "Member list"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.crown_settings(ui, t));
                 self.group(ui, t, ("appearance.window", "Window"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.window_settings(ui, t));
                 self.group(ui, t, ("appearance.blur", Self::blur_group_title()), 1, false, |this: &mut Self, ui: &mut Ui<'_>| this.blur_settings(ui, t));
             }
@@ -116,6 +117,7 @@ impl ClientView {
             SettingsPage::Voice => self.sound_page(ui, t),
             SettingsPage::Video => self.video_page(ui, t),
             SettingsPage::Advanced => self.advanced_page(ui, t),
+            SettingsPage::Console => self.console_page(ui, t),
             SettingsPage::DateTime => {
                 ui.text("Date and time", &text(t, 26, false));
                 self.group(ui, t, ("datetime.zone", "Time zone"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.zone_settings(ui, t));
@@ -248,6 +250,31 @@ impl ClientView {
             self.save_settings();
         }
         ui.text(&format!("It is now {}", cryptiom_client_model::app::date_time(now)), &text(t, 12, true));
+    }
+
+    /// Which way the crowns beside the owner and the people with admin or elevated rights face in the member list: one drawing, turned.
+    fn crown_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
+        use cryptiom_client_model::app::CrownFacing;
+        ui.text("The crown beside the owner, and those with admin or elevated rights, in a server's member list.", &text(t, 13, true));
+        let mut chosen = None;
+        for facing in CrownFacing::ALL {
+            let hint = (facing == CrownFacing::default()).then_some("The default");
+            if self.option_row(ui, t, &format!("crown.{}", facing.key()), (facing.label(), hint), self.crown_facing == facing, super::typography::OptionKind::Radio) && self.crown_facing != facing {
+                chosen = Some(facing);
+            }
+        }
+        // What it looks like now, in the three colors.
+        {
+            let _row = ui.element(&ElementDesc::new().id("crown.preview".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
+            for (k, (color, words)) in [(t.gold, "Owner"), (t.silver, "Admin rights"), (t.copper, "Elevated rights")].into_iter().enumerate() {
+                self.icons.draw_turned(ui, &format!("crown.preview.{k}"), Icon::Crown, color, 20.0, chosen.unwrap_or(self.crown_facing).degrees());
+                ui.text(words, &text(t, 12, true));
+            }
+        }
+        if let Some(f) = chosen {
+            self.crown_facing = f;
+            self.save_settings();
+        }
     }
 
     /// How dates and times are written: the time alone on a message from the last day, the date and time on an older one.

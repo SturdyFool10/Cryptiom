@@ -55,7 +55,7 @@ impl Client {
             position: 0,
             user_limit: 0,
             nsfw: false,
-            attached_to: None,
+            attached_to: None, expire_secs: 0,
         };
         conn.submit_event(
             &session,
@@ -86,6 +86,7 @@ impl Client {
                 roster: vec![],
                 session: chan,
                 history: vec![],
+                deferred: Vec::new(),
                 keyed: None,
             }],
         });
@@ -149,7 +150,7 @@ impl Client {
                     position,
                     user_limit: 0,
                     nsfw: false,
-                    attached_to: None,
+                    attached_to: None, expire_secs: 0,
                 };
                 conn.submit_event(
                     session,
@@ -181,7 +182,8 @@ impl Client {
                     roster: vec![],
                     session: chat,
                     history: vec![],
-                    keyed: None,
+                    deferred: Vec::new(),
+                keyed: None,
                 });
             }
             live_mut!(self, gi).channels.push(LiveChannel {
@@ -191,6 +193,7 @@ impl Client {
                 roster: vec![],
                 session: first,
                 history: vec![],
+                deferred: Vec::new(),
                 keyed: None,
             });
         }
@@ -244,6 +247,22 @@ impl Client {
     }
 
     /// Edits one existing channel with `edit` (given the channel and the guild's state) and submits it.
+    /// Sets how long a channel's messages live before its server deletes them: 0 for ever, else at least a minute and less than six months. Needs permission to manage the
+    /// channel. (A voice channel's setting is its chat's.)
+    pub fn set_message_expiry(&mut self, guild: &GuildId, channel: &ChannelId, secs: u32) -> Result<()> {
+        use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+        if secs != 0 && !(EXPIRE_MIN_SECS..EXPIRE_LIMIT_SECS).contains(&secs) {
+            return Err(local("messages can live for at least a minute and for less than six months"));
+        }
+        self.change_channel(guild, *channel, |ch, _| {
+            if ch.kind == ChannelKind::Category {
+                return Err(local("a category has no messages"));
+            }
+            ch.expire_secs = secs;
+            Ok(())
+        })
+    }
+
     pub(super) fn change_channel(&mut self, guild: &GuildId, id: ChannelId, edit: impl FnOnce(&mut Channel, &GuildState) -> Result<()>) -> Result<()> {
         let gi = self.index(guild)?;
         let mut edit = Some(edit);
@@ -415,7 +434,8 @@ impl Client {
                     roster: vec![],
                     session: session_ch,
                     history: vec![],
-                    keyed: None,
+                    deferred: Vec::new(),
+                keyed: None,
                 });
                 state = conn.state(&session, &guild, &mut self.ident, &mut self.peers)?;
             }

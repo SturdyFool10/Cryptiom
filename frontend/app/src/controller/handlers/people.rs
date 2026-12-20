@@ -6,7 +6,7 @@ use super::*;
 pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
     let send = env.send;
     match cmd {
-        Command::SaveCard { display_name, status_text, about, accent, avatar_path, clear_avatar } => {
+        Command::SaveCard { display_name, status_text, about, accent, clan_tag, avatar_path, clear_avatar } => {
             let avatar = if clear_avatar {
                 Some(Vec::new())
             } else if avatar_path.trim().is_empty() {
@@ -15,7 +15,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
                 let path = avatar_path.trim();
                 Some(std::fs::read(path).map_err(|e| cryptiom_client::ClientError::Local(format!("could not read the picture {path}: {e}")))?)
             };
-            let card = cryptiom_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent };
+            let card = cryptiom_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent, clan_tag: clan_tag.trim().to_owned() };
             c.set_my_card(card, avatar)?;
             send(Event::Notice("Profile saved.".into()));
             send(Event::Snapshot(snapshot(c)));

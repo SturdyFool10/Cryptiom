@@ -37,6 +37,12 @@ pub mod model {
     pub const MAX_EXPRESSION_NAME: usize = 32;
     pub const MAX_WEBHOOK_NAME: usize = 80;
 }
+pub mod channel {
+    /// The shortest a channel's messages may be set to live, in seconds (a channel whose messages expire).
+    pub const EXPIRE_MIN_SECS: u32 = 60;
+    /// A channel's messages must be set to live for less than this long: six months, counted as 30-day months.
+    pub const EXPIRE_LIMIT_SECS: u32 = 6 * 30 * 24 * 3600;
+}
 pub mod state {
     /// The longest a timeout or other temporary change may run (as on Discord).
     pub const MAX_TIMED_MICROS: i64 = 28 * 24 * 3600 * 1_000_000;

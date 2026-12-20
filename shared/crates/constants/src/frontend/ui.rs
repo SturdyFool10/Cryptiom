@@ -58,7 +58,9 @@ pub mod text_settings {
 }
 pub mod view {
     pub const RAIL_W: f32 = 72.0;
-    pub const SIDEBAR_W: f32 = 240.0;
+    /// The navigation panel's width to begin with, and the least it is ever given: about where everything in it (the group headings, the call controls, a long channel name) can be shown whole.
+    pub const SIDEBAR_MIN_W: f32 = 300.0;
+    pub const SIDEBAR_W: f32 = SIDEBAR_MIN_W;
     /// The least width one of the call card's buttons is given: the sidebar is never narrower than that many of them need.
     pub const CALL_BUTTON_MIN: f32 = 34.0;
     pub const ICON: f32 = 48.0;

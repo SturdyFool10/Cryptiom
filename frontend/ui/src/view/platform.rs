@@ -29,6 +29,7 @@ pub fn install(commands: Sender<Command>, events: Receiver<Event>, theme: Theme,
     view.audio = saved.audio;
     view.graphics = saved.graphics.clamped();
     view.autolock_minutes = saved.autolock_minutes;
+    view.crown_facing = cryptiom_client_model::app::CrownFacing::from_key(&saved.crown_facing);
     ui::install_draw_hook(move |ui| {
         // Times are written in the chosen zone, by what the computer's clock says for each moment where that is the choice.
         cryptiom_client_model::app::set_system_offset(system_offset);

@@ -90,6 +90,51 @@ impl SenderChain {
     }
 }
 
+/// How far apart the chain keys kept for looking up a key are: finding any message's key takes at most this many steps from the nearest one kept.
+const CHECKPOINT_EVERY: u64 = 256;
+
+/// One sender's ratchet read at any message number, in any order, for reading a channel's history from the newest message backwards (or from anywhere in it).
+///
+/// A [`ReceiverChain`] only goes forward and gives each key once, which suits reading every message as it arrives but not a page of history that starts at the newest:
+/// the messages in between would have to be stepped over and kept. This one steps from the nearest chain key it holds (it keeps one every [`CHECKPOINT_EVERY`] steps,
+/// and zeroizes them all when dropped), so looking a key up costs at most that many steps. A key is the same however many times it is asked for: whoever holds the
+/// epoch's secret (this device does, for every epoch it has been in) could always make it.
+pub struct HistoryChain {
+    /// The chain key before each multiple of [`CHECKPOINT_EVERY`] steps, by the number of steps.
+    checkpoints: BTreeMap<u64, [u8; 32]>,
+}
+
+impl Drop for HistoryChain {
+    fn drop(&mut self) {
+        for ck in self.checkpoints.values_mut() {
+            ck.zeroize();
+        }
+    }
+}
+
+impl HistoryChain {
+    pub fn new(ces: &ChannelEpochSecret, sender: &DeviceId, generation: u64) -> Result<Self, GroupKeyError> {
+        Ok(Self { checkpoints: BTreeMap::from([(0, initial_chain(ces, sender, generation)?)]) })
+    }
+
+    /// The key for message number `n`.
+    pub fn key_at(&mut self, n: u64) -> MessageKey {
+        let (mut at, mut ck) = self.checkpoints.range(..=n).next_back().map(|(k, v)| (*k, *v)).unwrap_or((0, [0; 32]));
+        while at < n {
+            let (_, next) = step(&ck);
+            ck.zeroize();
+            ck = next;
+            at += 1;
+            if at % CHECKPOINT_EVERY == 0 {
+                self.checkpoints.entry(at).or_insert(ck);
+            }
+        }
+        let (key, _) = step(&ck);
+        ck.zeroize();
+        MessageKey { n, key }
+    }
+}
+
 struct Skipped {
     key: MessageKey,
     stored_at: UtcMicros,
@@ -149,6 +194,18 @@ impl ReceiverChain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_keys_match_the_ones_a_receiver_would_have_taken_in_any_order() {
+        let (ces, dev) = setup();
+        let mut tx = SenderChain::new(&ces, &dev, 0).unwrap();
+        let sent: Vec<MessageKey> = (0..600).map(|_| tx.next_key()).collect();
+        let mut history = HistoryChain::new(&ces, &dev, 0).unwrap();
+        // Newest first, then the older ones, then the same one again.
+        for n in [599usize, 598, 300, 255, 256, 0, 1, 599] {
+            assert_eq!(history.key_at(n as u64).as_bytes(), sent[n].as_bytes(), "message {n}");
+        }
+    }
 
     fn setup() -> (ChannelEpochSecret, DeviceId) {
         (ChannelEpochSecret::from_bytes([7; 32]), DeviceId::from_bytes([9; 16]))

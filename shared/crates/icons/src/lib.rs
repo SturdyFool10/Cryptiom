@@ -131,6 +131,7 @@ icons! {
     DeviceTv => "device-tv", "Go live in a call";
     Video => "video", "Camera on in a call";
     VideoOff => "video-off", "Camera off in a call";
+    Crown => "crown", "A person's standing in the member list: the owner, someone with admin rights, someone with elevated rights (Tabler's filled crown, upright in the file and turned to the facing the person chose by `Icon::turned`)";
     Hash => "hash", "A text channel (the slanted # reads as italic)";
     ArrowBackUp => "arrow-back-up", "Reply to a message";
     MoodSmile => "mood-smile", "Add a reaction";
@@ -151,6 +152,25 @@ impl Icon {
     /// The SVG with `currentColor` replaced by `#rrggbb`, for a renderer that has no text color to inherit.
     pub fn tinted(self, rgb: [u8; 3]) -> String {
         self.svg().replace("currentColor", &format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]))
+    }
+
+    /// The SVG tinted as [`tinted`](Self::tinted) and turned clockwise by `degrees` about its centre: the one file drawn at any angle, with no copy for each. The drawing is
+    /// wrapped in a group that carries the turn, so the file itself is never edited.
+    pub fn turned(self, rgb: [u8; 3], degrees: u16) -> String {
+        let tinted = self.tinted(rgb);
+        let degrees = degrees % 360;
+        if degrees == 0 {
+            return tinted;
+        }
+        match (tinted.find('>'), tinted.rfind("</svg>")) {
+            (Some(open), Some(close)) if open < close => format!("{}<g transform=\"rotate({degrees} 12 12)\">{}</g>{}", &tinted[..=open], &tinted[open + 1..close], &tinted[close..]),
+            _ => tinted,
+        }
+    }
+
+    /// A stable asset name for a tinted and turned copy.
+    pub fn turned_name(self, rgb: [u8; 3], degrees: u16) -> String {
+        format!("{}-r{}", self.tinted_name(rgb), degrees % 360)
     }
 
     /// A stable asset name for a tinted copy, so a renderer that caches by name keeps one raster per color.
@@ -238,6 +258,24 @@ mod tests {
         // The filled variants and the outline ones all tint.
         for i in Icon::ALL {
             assert!(!i.tinted([0, 0, 0]).contains("currentColor"), "{}", i.name());
+        }
+    }
+
+    #[test]
+    fn one_file_is_turned_to_any_angle_and_never_copied() {
+        // The file holds the crown upright, with no turn of its own.
+        assert!(!Icon::Crown.svg().contains("rotate"));
+        let up = Icon::Crown.turned([1, 2, 3], 0);
+        assert_eq!(up, Icon::Crown.tinted([1, 2, 3]), "no turn is the file as it is");
+        let right = Icon::Crown.turned([1, 2, 3], 90);
+        assert!(right.contains("rotate(90 12 12)") && right.starts_with("<svg") && right.ends_with("</svg>"));
+        // The drawing is the same bytes, only inside a group that turns it.
+        let inner = |s: &str| s.split_once('>').unwrap().1.rsplit_once("</svg>").unwrap().0.to_owned();
+        assert_eq!(inner(&right), format!("<g transform=\"rotate(90 12 12)\">{}</g>", inner(&up)));
+        assert_eq!(Icon::Crown.turned([1, 2, 3], 450), Icon::Crown.turned([1, 2, 3], 90), "a whole turn is none");
+        assert_ne!(Icon::Crown.turned_name([1, 2, 3], 90), Icon::Crown.turned_name([1, 2, 3], 180));
+        for i in Icon::ALL {
+            assert!(i.turned([0, 0, 0], 270).contains("rotate(270 12 12)"), "{}", i.name());
         }
     }
 

@@ -44,6 +44,33 @@ pub struct Palette {
     pub selector_dot: Color,
     /// The tick of a chosen checkbox. A checkbox is a filled box, so this is drawn on `selector_checked`: it has to stand out from the fill.
     pub selector_tick: Color,
+    // ---- metals: what marks a person's standing ----
+    /// Gold: for gold metal places (the owner's crown). A theme file without it gets [`GOLD`].
+    #[serde(default = "default_gold")]
+    pub gold: Color,
+    /// Silver: for people with admin rights.
+    #[serde(default = "default_silver")]
+    pub silver: Color,
+    /// Copper: for people with elevated rights that are not admin rights.
+    #[serde(default = "default_copper")]
+    pub copper: Color,
+}
+
+/// The metals every built-in theme uses (they read well on dark and on light panels).
+pub const GOLD: Color = Color::rgb(0xd4af37);
+pub const SILVER: Color = Color::rgb(0xc0c0c8);
+pub const COPPER: Color = Color::rgb(0xb87333);
+
+fn default_gold() -> Color {
+    GOLD
+}
+
+fn default_silver() -> Color {
+    SILVER
+}
+
+fn default_copper() -> Color {
+    COPPER
 }
 
 impl Palette {
@@ -112,6 +139,9 @@ pub fn palette_from_colors(colors: &[Color], light: bool) -> Palette {
         selector_checked: Color::BLACK,
         selector_dot: Color::BLACK,
         selector_tick: Color::BLACK,
+        gold: GOLD,
+        silver: SILVER,
+        copper: COPPER,
     }
     .with_selectors(primary)
 }
@@ -142,11 +172,14 @@ pub enum PaletteSlot {
     SelectorChecked,
     SelectorDot,
     SelectorTick,
+    Gold,
+    Silver,
+    Copper,
 }
 
 impl PaletteSlot {
-    pub const ALL: [PaletteSlot; 23] = [
-        Self::BgDark, Self::Bg, Self::BgLight, Self::Raised, Self::Hover, Self::Highlight, Self::Text, Self::TextMuted, Self::Border, Self::BorderMuted, Self::Primary, Self::OnPrimary, Self::Secondary, Self::Danger, Self::Warning, Self::Success, Self::Info, Self::Badge, Self::SelectorIdle, Self::SelectorHover, Self::SelectorChecked, Self::SelectorDot, Self::SelectorTick,
+    pub const ALL: [PaletteSlot; 26] = [
+        Self::BgDark, Self::Bg, Self::BgLight, Self::Raised, Self::Hover, Self::Highlight, Self::Text, Self::TextMuted, Self::Border, Self::BorderMuted, Self::Primary, Self::OnPrimary, Self::Secondary, Self::Danger, Self::Warning, Self::Success, Self::Info, Self::Badge, Self::SelectorIdle, Self::SelectorHover, Self::SelectorChecked, Self::SelectorDot, Self::SelectorTick, Self::Gold, Self::Silver, Self::Copper,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -174,6 +207,9 @@ impl PaletteSlot {
             Self::SelectorChecked => "Chosen checkbox or choice",
             Self::SelectorDot => "Dot of a chosen choice",
             Self::SelectorTick => "Tick of a chosen checkbox",
+            Self::Gold => "Gold: the owner's crown",
+            Self::Silver => "Silver: people with admin rights",
+            Self::Copper => "Copper: people with elevated rights",
         }
     }
 
@@ -202,6 +238,9 @@ impl PaletteSlot {
             Self::SelectorChecked => p.selector_checked,
             Self::SelectorDot => p.selector_dot,
             Self::SelectorTick => p.selector_tick,
+            Self::Gold => p.gold,
+            Self::Silver => p.silver,
+            Self::Copper => p.copper,
         }
     }
 
@@ -230,6 +269,9 @@ impl PaletteSlot {
             Self::SelectorChecked => &mut p.selector_checked,
             Self::SelectorDot => &mut p.selector_dot,
             Self::SelectorTick => &mut p.selector_tick,
+            Self::Gold => &mut p.gold,
+            Self::Silver => &mut p.silver,
+            Self::Copper => &mut p.copper,
         };
         *field = color;
         // The accent carries the selectors with it, as `with_accent` does, unless one of them is what is being set.

@@ -13,6 +13,9 @@ use cryptiom_client_model::shell::{ADD_CHOICES, Action, AddChoice, Destination, 
 use cryptiom_client_model::theme::{Rgba, Theme};
 
 mod channels;
+mod nameplate;
+mod console_page;
+mod call_screen;
 
 mod debug_overlay;
 
@@ -43,6 +46,9 @@ mod encryption;
 mod layout;
 
 mod manage;
+mod member_admin;
+mod server_info;
+mod notifications;
 
 mod mentionrich;
 
@@ -108,7 +114,7 @@ use sturdy::widgets::{ScrollAreaState, TextEditState, TextInputStyle, ToggleStat
 
 use cryptiom_constants::frontend::ui::view::RAIL_W;
 
-use cryptiom_constants::frontend::ui::view::SIDEBAR_W;
+use cryptiom_constants::frontend::ui::view::{SIDEBAR_MIN_W, SIDEBAR_W};
 
 use cryptiom_constants::frontend::ui::view::CALL_BUTTON_MIN;
 

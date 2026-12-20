@@ -65,7 +65,7 @@ cryptiom-auth-passkey = { workspace = true }
 cryptiom-dm = { workspace = true }
 cryptiom-eventing = { workspace = true }
 cryptiom-group-keys = { workspace = true }
-cryptiom-guild-service = { workspace = true }
+cryptiom-guild-service = { workspace = true, features = ["test-support"] }
 cryptiom-guild-state = { workspace = true }
 rustls = { workspace = true }
 tokio-tungstenite = { workspace = true }

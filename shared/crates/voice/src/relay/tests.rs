@@ -321,3 +321,13 @@ fn a_trusted_guild_server_ends_a_session_at_once_and_nobody_else_can() {
     w.relay.handle(t(103), addr(9), &revoke_datagram(&w.guild, w.room, 1, t(103)));
     assert_eq!(w.relay.stats().sessions, 1, "ending someone twice ends no one else");
 }
+
+#[test]
+fn the_default_allowance_carries_the_largest_camera_the_client_sends() {
+    // 12 000 kbit/s in 1 000 byte pieces, and the sound beside it, with room to spare.
+    let video_pieces_per_second = 12_000 * 1000 / 8 / 1000;
+    let sound_packets_per_second = 100;
+    let config = RelayConfig::default();
+    assert!(config.rate_per_sec >= video_pieces_per_second + sound_packets_per_second, "{} a second", config.rate_per_sec);
+    assert!(config.burst >= config.rate_per_sec, "a burst of at least a second's worth, for the key frames a picture starts with");
+}

@@ -106,7 +106,7 @@ pub(crate) async fn setup(s: &Server) -> Fixture {
     let (gid, ch) = (GuildId::new_v7(), ChannelId::new_v7());
     let create = GuildEvent::new(&o.dev, o.acct, None, UtcMicros::now(), EventBody::GuildCreate { guild_id: gid, meta: vec![], min_suite: SuiteId::V1, everyone_permissions: Permissions::DEFAULT_EVERYONE.bits() });
     assert_eq!(http.call("POST", "/v1/guilds", Some(&token_hex), create.encode()).await.status, 201);
-    let chan = GuildEvent::new(&o.dev, o.acct, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } });
+    let chan = GuildEvent::new(&o.dev, o.acct, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } });
     let r = http.call("POST", &format!("/v1/guilds/{}/events", hex(gid.as_bytes())), Some(&token_hex), chan.encode()).await;
     assert_eq!(r.status, 200);
     Fixture { http, token_hex, token, gid, ch, head: chan.head() }

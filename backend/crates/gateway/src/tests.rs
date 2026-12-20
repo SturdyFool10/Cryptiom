@@ -208,7 +208,7 @@ async fn guild_creation_messaging_and_history_over_tls() {
     assert_eq!(decode(&r.body).get(0).and_then(Value::as_bytes).unwrap(), gid.as_bytes());
 
     let ch = ChannelId::new_v7();
-    let ev = GuildEvent::new(&o.dev, o.acct, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } });
+    let ev = GuildEvent::new(&o.dev, o.acct, Some(create.head()), UtcMicros::now(), EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } });
     let r = c.call("POST", &format!("/v1/guilds/{}/events", hex(gid.as_bytes())), Some(&token), ev.encode()).await;
     assert_eq!(r.status, 200);
     assert_eq!(decode(&r.body).get(0).and_then(Value::as_u64), Some(1));

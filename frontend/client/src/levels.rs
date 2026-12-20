@@ -88,7 +88,7 @@ impl LevelLog {
         let per_channel: Vec<String> = self.sums.iter().zip(&self.peaks).enumerate().map(|(c, (sum, peak))| format!("ch{c} rms {:.1} peak {:.1}", db((sum / n).sqrt()), db(f64::from(*peak)))).collect();
         let width = if self.channels >= 2 && self.total > 0.0 { format!(" | the two channels differ by {:.0}%", (self.difference / self.total * 100.0).min(100.0)) } else { String::new() };
         let note = if note.is_empty() { String::new() } else { format!(" | {note}") };
-        tracing::info!(target: "levels", "{}: {} channel{}, {:.0} ms | {}{width}{note}", self.step, self.channels, if self.channels == 1 { "" } else { "s" }, self.frames as f64 * 1000.0 / 48_000.0, per_channel.join(" | "));
+        tracing::trace!(target: "levels", "{}: {} channel{}, {:.0} ms | {}{width}{note}", self.step, self.channels, if self.channels == 1 { "" } else { "s" }, self.frames as f64 * 1000.0 / 48_000.0, per_channel.join(" | "));
         self.sums.iter_mut().for_each(|s| *s = 0.0);
         self.peaks.iter_mut().for_each(|p| *p = 0.0);
         self.difference = 0.0;

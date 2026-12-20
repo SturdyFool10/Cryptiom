@@ -126,12 +126,72 @@ impl<T: Transport> GuildServer<T> {
 
     /// Reads and decrypts messages not returned before. Each is checked: the server's receipt signature,
     /// the receipt-to-envelope match, and the sender's device signature.
+    ///
+    /// A channel this device has not read yet starts from its newest messages (one chunk of them, oldest first among themselves); [`read_older`](Self::read_older) asks
+    /// for the chunks before. From then on this reads forward from the newest position it has.
     pub fn read(&mut self, s: &GuildSession, dev: &MlsDevice, me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &mut ChannelSession) -> Result<Vec<Message>> {
         self.sync_channel(s, me, dev, peers, state, ch)?;
+        if !ch.began && ch.last_seq == 0 {
+            let first = self.read_page(s, me, peers, state, ch, 0)?;
+            // A channel with nothing in it yet is still new: its first messages are its newest.
+            ch.began = ch.last_seq > 0;
+            return Ok(first);
+        }
+        ch.began = true;
         let r = check(self.call("GET", &format!("{}?after={}&limit=100", Self::path(&ch.guild, &ch.channel, "messages"), ch.last_seq), Some(&s.token), &[])?, &[200])?;
         let Value::Array(items) = dec(&r.body)? else { return Err(ClientError::BadReply("not a list".into())) };
+        // A whole page of news means this device is far behind (it was away): what the person wants first is the newest, not the oldest of what they missed. So the newest
+        // chunk is read instead, and the messages in between are left as a gap that scrolling back fills (see `hole_floor`). One gap at a time: while there is one, what
+        // comes is read forward from the newest message.
+        if items.len() >= 100 && ch.hole_floor == 0 && ch.last_seq > 0 {
+            ch.hole_floor = ch.last_seq;
+            return self.read_page(s, me, peers, state, ch, 0);
+        }
+        self.open_items(&items, me, peers, state, ch)
+    }
+
+    /// The messages of a channel that expired on the server after the `after`th expiry, as `(n, hex id)`, oldest first: they come off the screen.
+    pub fn expired(&mut self, s: &GuildSession, ch: &ChannelSession, after: u64) -> Result<Vec<(u64, String)>> {
+        let r = check(self.call("GET", &format!("{}?after={after}&limit=200", Self::path(&ch.guild, &ch.channel, "expired")), Some(&s.token), &[])?, &[200])?;
+        let Value::Array(items) = dec(&r.body)? else { return Err(ClientError::BadReply("not a list".into())) };
+        Ok(items.iter().filter_map(|i| Some((i.get(0).and_then(Value::as_u64)?, hex(i.get(1).and_then(Value::as_bytes)?)))).collect())
+    }
+
+    /// The chunk of messages before the ones loaded so far (oldest first among themselves), and none when the start of the channel has been reached.
+    pub fn read_older(&mut self, s: &GuildSession, dev: &MlsDevice, me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &mut ChannelSession) -> Result<Vec<Message>> {
+        if ch.older_before == 0 {
+            return Ok(Vec::new());
+        }
+        self.sync_channel(s, me, dev, peers, state, ch)?;
+        let before = ch.older_before;
+        self.read_page(s, me, peers, state, ch, before)
+    }
+
+    /// Asks for one chunk of history read backwards from `before` (0: from the newest message), opens it, and notes where the next chunk would end. Oldest first.
+    fn read_page(&mut self, s: &GuildSession, me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &mut ChannelSession, before: u64) -> Result<Vec<Message>> {
+        let chunk = cryptiom_constants::frontend::client::history::CHUNK;
+        let r = check(self.call("GET", &format!("{}?before={before}&limit={chunk}", Self::path(&ch.guild, &ch.channel, "messages")), Some(&s.token), &[])?, &[200])?;
+        let Value::Array(items) = dec(&r.body)? else { return Err(ClientError::BadReply("not a list".into())) };
+        // Newest first, as asked. A full chunk may have more before it, unless it already starts at the first message or at the gap's lower edge, and what is at or
+        // below the edge is what this device already has.
+        let total = items.len();
+        let lowest = items.iter().filter_map(|i| i.get(0).and_then(Value::as_u64)).min();
+        let floor = ch.hole_floor;
+        let wanted: Vec<Value> = items.into_iter().filter(|i| i.get(0).and_then(Value::as_u64).is_some_and(|seq| seq > floor)).collect();
+        let mut out = self.open_items(&wanted, me, peers, state, ch)?;
+        let more = total >= chunk && lowest.is_some_and(|l| l > floor + 1);
+        ch.older_before = if more { lowest.unwrap_or(0) } else { 0 };
+        if !more {
+            ch.hole_floor = 0;
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    /// Opens what the server listed, in the order it was listed.
+    fn open_items(&mut self, items: &[Value], me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &mut ChannelSession) -> Result<Vec<Message>> {
         let mut out = Vec::new();
-        for i in &items {
+        for i in items {
             let Some(seq) = i.get(0).and_then(Value::as_u64) else { continue };
             let receipt = Receipt::from_value(i.get(2).ok_or_else(|| ClientError::BadReply("receipt".into()))?).map_err(|e| ClientError::BadReply(e.to_string()))?;
             receipt.verify_signature(&self.pinned).map_err(|_| ClientError::WrongServer("a receipt is not signed by this installation"))?;
@@ -191,11 +251,12 @@ impl<T: Transport> GuildServer<T> {
             if let Some(kr) = h.key
                 && let Some(keys) = ch.epochs.get_mut(&kr.epoch)
             {
-                let chain = match keys.receivers.entry((h.sender_device, kr.generation)) {
+                let chain = match keys.chains.entry((h.sender_device, kr.generation)) {
                     std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(e) => e.insert(ReceiverChain::new(&keys.ces, &h.sender_device, kr.generation).map_err(local)?),
+                    std::collections::hash_map::Entry::Vacant(e) => e.insert(HistoryChain::new(&keys.ces, &h.sender_device, kr.generation).map_err(local)?),
                 };
-                let key = chain.key_for(kr.n, UtcMicros::now()).map_err(local)?;
+                // Any message number, in any order: history is read from the newest backwards.
+                let key = chain.key_at(kr.n);
                 m.msg_key = Some(*key.as_bytes());
                 let inner = env.open(&key, &sender_key).map_err(|e| ClientError::BadReply(format!("a message failed verification: {e}")))?;
                 let target = || inner.body.get(0).and_then(Value::as_bytes).map(hex);

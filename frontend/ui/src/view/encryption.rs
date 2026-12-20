@@ -76,8 +76,9 @@ impl ClientView {
         self.open_menu(at, entries);
     }
 
-    /// The emoji and lock buttons, at the right of the message box.
+    /// The typing, emoji and lock buttons, at the right of the message box.
     pub(super) fn composer_tools(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str, channel: &str, name: &str) {
+        self.typing_toggle(ui, t, gid);
         if icon_button(ui, t, &mut self.icons, "composer.emoji", Icon::MoodSmile, "Emoji", false) {
     self.react_target = Some(emoji::ReactTarget { guild: gid.to_owned(), channel: channel.to_owned(), message: String::new(), anchor: "composer.emoji".into() });
         }

@@ -40,10 +40,16 @@ pub(super) fn avatar_tint(bytes: &[u8]) -> Option<[f32; 3]> {
     (n > 0.0).then(|| sum.map(|s| s / n))
 }
 
-/// The width a stream's picture is kept under in the face list: a stream's pictures are called this, as a camera's are called by the account.
+/// What a stream's pictures are called among the faces of a call, before the account (a camera's are called by the account alone). Nothing sends them yet.
 pub const STREAM_PREFIX: &str = "stream.";
 
 impl ClientView {
+    /// The voice screen of the call this device is in is what the person is looking at.
+    pub(super) fn looking_at_call_screen(&self) -> bool {
+        let on_server = matches!(self.shell.here, Destination::Server(_) | Destination::Channel { .. });
+        on_server && self.call.as_ref().is_some_and(|c| self.voice_screen.as_ref().is_some_and(|(g, ch)| *g == c.guild && *ch == c.channel))
+    }
+
     /// Opens the voice screen of a channel.
     pub(super) fn open_voice_screen(&mut self, guild: String, channel: String) {
         self.voice_screen = Some((guild, channel));
@@ -136,7 +142,7 @@ impl ClientView {
         }
         // A picture changes on its own: the window is drawn again soon.
         if tiles.iter().any(|k| k.kind != TileKind::Person) {
-            ui.engine().request_redraw_after(std::time::Duration::from_millis(16));
+            ui.engine().request_redraw_after(self.camera_settings.picture_pace());
         }
         true
     }
@@ -150,11 +156,11 @@ impl ClientView {
         let quiet = self.talk_fade(ui, &tile.id, talking);
         // The picture's average color, a little darker so a name on it can be read; one from the account when the picture has no color to give.
         let tint = card.as_ref().and_then(|k| k.avatar.as_deref()).and_then(|a| self.avatar_tints.get(&format!("avatar.{a}")).copied()).unwrap_or_else(|| {
-            let [r, g, b, _] = profile::rgb(accent_for(&p.account, card.as_ref().map_or(0, |k| k.accent)));
+            let [r, g, b, _] = profile::rgb(cryptiom_client_model::app::accent_for(&p.account, card.as_ref().map_or(0, |k| k.accent)));
             [r, g, b]
         });
         let back: Rgba = [tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.55, 1.0];
-        let ring = if talking || quiet < 1.0 { Border { color: c([t.success[0], t.success[1], t.success[2], 1.0 - quiet]), left: 3, right: 3, top: 3, bottom: 3 } } else { Border::default() };
+        let ring = if talking || quiet < 1.0 { Border { color: c([t.success[0], t.success[1], t.success[2], 1.0 - quiet]), left: 3, right: 3, top: 3, bottom: 3, ..Border::default() } } else { Border::default() };
         let key = match tile.kind {
             TileKind::Stream => format!("{STREAM_PREFIX}{}", p.account),
             _ => p.account.clone(),
@@ -164,7 +170,7 @@ impl ClientView {
             let _tile = ui.element(&ElementDesc::new().id(tile.id.clone()).width(Sizing::Fixed(w)).height(Sizing::Fixed(h)).background(c(if tile.kind == TileKind::Stream { t.raised } else { back })).corner_radius(CornerRadius::all(10.0)).border(ring).align(ChildAlignment::center()).clip(Clip::both()));
             match (tile.kind, picture) {
                 (TileKind::Camera | TileKind::Stream, Some((handle, _, _))) => {
-                    ui.image(&ElementDesc::new().id(format!("{}.picture", tile.id)).width(Sizing::Fixed(w)).height(Sizing::Fixed(h)), handle);
+                    ui.image(&ElementDesc::new().id(format!("{}.picture", tile.id)).width(Sizing::Fixed(w)).height(Sizing::Fixed(h)).corner_radius(CornerRadius::all(10.0)), handle);
                 }
                 (TileKind::Stream, None) => {
                     self.icons.draw(ui, &format!("{}.icon", tile.id), Icon::DeviceTv, t.text_muted, (h * 0.3).clamp(18.0, 64.0));
@@ -194,7 +200,12 @@ impl ClientView {
                     self.icons.draw(ui, &format!("{}.priority", tile.id), Icon::VolumePriority, [1.0; 4], 14.0);
                 }
             }
-            ui.text(&title, &TextStyle { color: Vec4::ONE, font_size: 13, ..TextStyle::default() });
+            if tile.kind == TileKind::Stream {
+                ui.text(&title, &TextStyle { color: Vec4::ONE, font_size: 13, ..TextStyle::default() });
+            } else {
+                let look = self.name_look(&p.account, gid, [1.0; 4]);
+                self.name_plate(ui, t, &format!("{}.plate", tile.id), gid, &title, 13, &look);
+            }
             if tile.kind == TileKind::Stream && picture.is_none() {
                 ui.text("  waiting for the stream", &TextStyle { color: Vec4::new(1.0, 1.0, 1.0, 0.7), font_size: 12, ..TextStyle::default() });
             }

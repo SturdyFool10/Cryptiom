@@ -82,6 +82,7 @@ pub struct GuildService<S> {
     ping_sink: std::sync::OnceLock<std::sync::Arc<dyn crate::pings::PingSink>>,
     typing: crate::typing::TypingBoard,
     profiles: crate::profiles::ProfileBoard,
+    pub(crate) expiry: crate::expiry::ExpiryBoard,
     media: std::sync::OnceLock<crate::voice::MediaRelayInfo>,
     /// Set after a restore from backup: `(restored_at, until)`. See [`GuildService::enter_recovery`].
     recovery: Mutex<Option<(UtcMicros, UtcMicros)>>,
@@ -100,7 +101,7 @@ fn store_err(e: cryptiom_storage::StoreError) -> ProtocolError {
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     pub fn new(store: Arc<S>, publisher: Arc<dyn EventPublisher>, directory: Arc<DeviceDirectory>, config: GuildServiceConfig) -> Self {
-        Self { store, publisher, directory, installation: config.installation_key, limiter: Mutex::new(RateLimiter::default()), states: Mutex::new(HashMap::new()), invite_index: Mutex::new(HashMap::new()), invite_scans: Mutex::new((0, 0)), epochs: ChannelEpochs::default(), voice: Default::default(), presence: Default::default(), pings: Default::default(), ping_sink: std::sync::OnceLock::new(), typing: Default::default(), profiles: Default::default(), media: std::sync::OnceLock::new(), recovery: Mutex::new(None) }
+        Self { store, publisher, directory, installation: config.installation_key, limiter: Mutex::new(RateLimiter::default()), states: Mutex::new(HashMap::new()), invite_index: Mutex::new(HashMap::new()), invite_scans: Mutex::new((0, 0)), epochs: ChannelEpochs::default(), voice: Default::default(), presence: Default::default(), pings: Default::default(), ping_sink: std::sync::OnceLock::new(), typing: Default::default(), profiles: Default::default(), expiry: Default::default(), media: std::sync::OnceLock::new(), recovery: Mutex::new(None) }
     }
 
     /// Tells this server where its media relay is. Without it, `voice_media_grant` refuses.
@@ -225,6 +226,12 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
     pub(crate) fn directory_public(&self) -> &DeviceDirectory {
         &self.directory
+    }
+
+    /// Forgets what the rate limits have counted (for tests that need to write a long history quickly).
+    #[cfg(feature = "test-support")]
+    pub fn forget_rate_limits(&self) {
+        *self.limiter.lock_or_recover() = RateLimiter::default();
     }
 
     pub(crate) fn rate_limit_public(&self, req: &Request) -> Result<(), ProtocolError> {
@@ -497,6 +504,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
                     VisibleKind::SignOnlyMessage => {}
                 }
             }
+            self.expiry_note_message(guild, &header.channel_id, state.channel(&header.channel_id).map_or(0, |c| c.expire_secs));
             self.publisher.publish(Event::MessageAccepted { guild: *guild, channel: header.channel_id, channel_seq: out.receipt.channel_seq, message_id: header.message_id, guild_seq });
             // Tell the people it is for, who may be nowhere near this guild (see `pings`). Only new messages, not edits, reactions or deletes.
             if header.kind.is_none() || header.kind == Some(VisibleKind::SignOnlyMessage) {
@@ -516,6 +524,18 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             return Err(Self::refusal(&state, &session.account, "VIEW_CHANNEL and READ_HISTORY"));
         }
         self.store.messages(&GuildScope::new(*guild), channel, after_seq, limit.min(500)).map_err(store_err)
+    }
+
+    /// A page of history read backwards, newest first: up to `limit` messages before `before_seq` (0: from the newest). The same checks as [`messages`](Self::messages).
+    pub fn messages_before(&self, session: &Session, guild: &GuildId, channel: &ChannelId, before_seq: u64, limit: usize) -> Result<Vec<StoredMessage>, ProtocolError> {
+        self.authenticate(session)?;
+        let state = self.state(guild)?;
+        state.channel(channel).ok_or_else(|| perr(ErrorCode::NotFound, "unknown channel"))?;
+        let perms = state.permissions_in(&session.account, channel);
+        if !perms.contains(Permissions::VIEW_CHANNEL | Permissions::READ_HISTORY) {
+            return Err(Self::refusal(&state, &session.account, "VIEW_CHANNEL and READ_HISTORY"));
+        }
+        self.store.messages_before(&GuildScope::new(*guild), channel, before_seq, limit.clamp(1, 100)).map_err(store_err)
     }
 
     pub fn channel_head(&self, session: &Session, guild: &GuildId, channel: &ChannelId) -> Result<Head, ProtocolError> {
@@ -677,7 +697,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     // ---- reports (RFC 0001 section 17) ------------------------------------------------------
 
     /// Accepts a sealed report bundle. The server cannot read it. `destination`: 0 guild moderators, 1 installation operator.
-    pub fn submit_report(&self, session: &Session, guild: &GuildId, destination: u8, enc: [u8; 32], ciphertext: Vec<u8>) -> Result<[u8; 16], ProtocolError> {
+    pub fn submit_report(&self, session: &Session, guild: &GuildId, destination: u8, enc: [u8; 32], ciphertext: Vec<u8>, about: Option<(ChannelId, [u8; 16])>) -> Result<[u8; 16], ProtocolError> {
         self.authenticate(session)?;
         if destination > 1 || ciphertext.is_empty() || ciphertext.len() > MAX_REPORT_BYTES {
             return Err(perr(ErrorCode::Forbidden, "malformed report"));
@@ -689,6 +709,10 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.rate_limit(&Request { op: Operation::Report, account: session.account, device: session.device, channel: None, guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
         let id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;
         let rec = ReportRecord { id, destination, reporter: session.account, enc, ciphertext, created_at: self.directory.now() };
+        // The one thing the server is told in the open about a report: which message, so its timer can start over if its channel's messages expire.
+        if let Some((channel, message)) = about {
+            self.expiry_report(session, guild, &channel, &message)?;
+        }
         self.store.put_report(&GuildScope::new(*guild), &rec).map_err(store_err)?;
         Ok(id)
     }

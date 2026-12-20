@@ -42,7 +42,7 @@ fn fixture(everyone: Permissions) -> Fixture {
         owner.acct,
         Some(guild.head()),
         now(),
-        EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } },
+        EventBody::ChannelUpsert { channel: Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } },
     );
     guild.apply(&ev, &keys).unwrap();
     Fixture { guild, owner, channel }

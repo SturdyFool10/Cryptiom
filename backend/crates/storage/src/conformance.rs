@@ -110,7 +110,7 @@ pub fn message_conformance<S: GuildStore + MessageStore + Outbox>(store: &S) {
         o.acct,
         Some(g.head()),
         t(1),
-        EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None } },
+        EventBody::ChannelUpsert { channel: Channel { id: ch, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 } },
     );
     store.append_guild_event(&scope, &ch_event).unwrap();
 
@@ -154,6 +154,12 @@ pub fn message_conformance<S: GuildStore + MessageStore + Outbox>(store: &S) {
     assert_eq!(all[2].receipt, receipts[2]);
     assert_eq!(store.messages(&scope, &ch, 2, 100).unwrap().len(), 2);
     assert_eq!(store.messages(&scope, &ch, 0, 3).unwrap().len(), 3);
+    // Backwards, a page at a time: the newest first, each page starting where the one before it stopped, and nothing after the first message.
+    let newest = store.messages_before(&scope, &ch, 0, 3).unwrap();
+    assert_eq!(newest.iter().map(|m| m.channel_seq).collect::<Vec<_>>(), [4, 3, 2]);
+    let older = store.messages_before(&scope, &ch, 2, 3).unwrap();
+    assert_eq!(older.iter().map(|m| m.channel_seq).collect::<Vec<_>>(), [1]);
+    assert!(store.messages_before(&scope, &ch, 1, 3).unwrap().is_empty());
     let id2 = *envs[1].0.message_id.as_bytes();
     assert_eq!(store.lookup_envelope_hash(&scope, &envs[1].0.message_id).unwrap(), Some(receipts[1].envelope_hash));
     assert_eq!(store.lookup_author(&scope, &id2).unwrap(), Some(o.acct));
@@ -168,6 +174,42 @@ pub fn message_conformance<S: GuildStore + MessageStore + Outbox>(store: &S) {
     assert!(verify_chain(&[0; 32], 1, &rs, &server.verifying_key()).is_ok());
     assert!(store.set_pinned(&scope, &id2, true).unwrap());
     assert!(store.messages(&scope, &ch, 0, 100).unwrap()[1].pinned);
+
+    // Expiry: what the sweep looks at, a report's effect, and the list devices read to take expired messages away.
+    let live = store.live_messages(&scope, &ch, 0, 100).unwrap();
+    assert_eq!(live.iter().map(|m| m.channel_seq).collect::<Vec<_>>(), [1, 3, 4], "the tombstoned one is not live");
+    let third = live.iter().find(|m| m.channel_seq == 3).unwrap();
+    assert_eq!((third.accepted_at, third.restarted_at, third.factor, third.pinned), (receipts[2].server_accepted_at, None, 1, false));
+    assert_eq!(third.due(60), Some(receipts[2].server_accepted_at.as_unix_micros() + 60_000_000));
+    assert_eq!(third.due(0), None, "a channel that never expires");
+    let tombstoned_id = *envs[1].0.message_id.as_bytes();
+    let id4 = *envs[3].0.message_id.as_bytes();
+    assert!(store.set_pinned(&scope, &id4, true).unwrap());
+    let fourth = store.live_messages(&scope, &ch, 3, 1).unwrap().remove(0);
+    assert!(fourth.pinned && fourth.due(60).is_none(), "a pinned message does not expire");
+    assert!(store.set_pinned(&scope, &id4, false).unwrap());
+    let id3 = *envs[2].0.message_id.as_bytes();
+    let t = UtcMicros::from_unix_micros(receipts[2].server_accepted_at.as_unix_micros() + 5_000_000);
+    assert_eq!(store.restart_life(&scope, &ch, &id3, t).unwrap(), 2, "the first report doubles it");
+    let third = store.live_messages(&scope, &ch, 2, 1).unwrap().remove(0);
+    assert_eq!((third.restarted_at, third.factor), (Some(t), 2));
+    assert_eq!(third.due(60), Some(t.as_unix_micros() + 2 * 60_000_000), "from when it was restarted, twice as long");
+    // Later reports, by anyone, change nothing: not the factor and not the time it started from.
+    let later = UtcMicros::from_unix_micros(t.as_unix_micros() + 9_000_000);
+    assert_eq!(store.restart_life(&scope, &ch, &id3, later).unwrap(), 2);
+    assert_eq!(store.live_messages(&scope, &ch, 2, 1).unwrap()[0].restarted_at, Some(t));
+    assert_eq!(store.restart_life(&scope, &ch, &tombstoned_id, t).unwrap(), 0, "a message that lost its ciphertext cannot be reported into living");
+    assert_eq!(store.restart_life(&scope, &ch, &[8; 16], t).unwrap(), 0);
+    assert_eq!(store.restart_life(&scope, &ChannelId::from_bytes([9; 16]), &id3, t).unwrap(), 0, "it has to be said where it is");
+    // Expiring tombstones and lists, once each, in order; the list is per channel.
+    assert!(store.expire(&scope, &ch, &id3).unwrap());
+    assert!(!store.expire(&scope, &ch, &id3).unwrap(), "already gone");
+    assert!(store.expire(&scope, &ch, &id4).unwrap());
+    assert_eq!(store.expired_since(&scope, &ch, 0, 10).unwrap().iter().map(|(n, m)| (*n, *m.as_bytes())).collect::<Vec<_>>(), [(1, id3), (2, id4)]);
+    assert_eq!(store.expired_since(&scope, &ch, 1, 10).unwrap().len(), 1);
+    assert!(store.expired_since(&scope, &ch, 2, 10).unwrap().is_empty());
+    assert_eq!(store.messages(&scope, &ch, 0, 100).unwrap()[2].envelope, None);
+    assert!(store.live_messages(&scope, &ch, 0, 100).unwrap().iter().all(|m| m.channel_seq == 1));
 
     // Another guild's same-looking channel is isolated.
     let o2 = owner();

@@ -156,7 +156,7 @@ async fn members_see_each_others_signed_profile_cards_and_avatars() {
         png.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]));
         png.extend(chunk(b"IDAT", &[7; 300]));
         png.extend(chunk(b"IEND", &[]));
-        let card = Card { display_name: "Alice Anderson".into(), status_text: "writing docs".into(), about: "I make the maps.".into(), accent: 0xE91E63 };
+        let card = Card { display_name: "Alice Anderson".into(), status_text: "writing docs".into(), about: "I make the maps.".into(), accent: 0xE91E63, ..Default::default() };
         alice.set_my_card(card.clone(), Some(png.clone())).unwrap();
         let alice_hex = alice.my_sender_id();
         for _ in 0..3 {

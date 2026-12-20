@@ -14,9 +14,23 @@ pub struct MemberSnap {
     pub nickname: Option<String>,
     /// What their highest colored role gives their name (`0xRRGGBB`), or 0 for none.
     pub color: u32,
+    /// The gradient that moves along their name, when their highest colored role has one (then `color` is its first color), and whether the name glows.
+    pub gradient: NameGradient,
+    /// How strongly the name glows, in percent of the usual glow (0 for none).
+    pub bloom: u8,
+    /// The role they are listed under in the member list, when they hold a role that is shown separately: the highest such role's id. Empty for none.
+    pub hoisted: String,
+    /// The icon drawn after their name: the hash of a custom emoji of this server, from their highest role that has one; empty for none.
+    pub icon: String,
+    /// When they joined (microseconds since 1970); 0 when not known.
+    pub joined_at: i64,
+    /// Their standing: 3 the owner (gold crown), 2 admin rights (silver), 1 elevated rights (copper), 0 none.
+    pub rank: u8,
     /// When a timeout on them ends (microseconds since 1970), if one is running.
     pub timed_out_until: Option<i64>,
     pub can_moderate: bool,
+    /// Whether you may change which roles they hold: you may manage roles and they are at or below you (a pure role may be given to anyone: `RoleSnap::may_give`).
+    pub can_edit_roles: bool,
     /// `None` is offline.
     pub status: Option<Status>,
 }
@@ -28,8 +42,33 @@ pub struct RoleSnap {
     pub permissions: u64,
     pub is_everyone: bool,
     pub color: u32,
+    /// A gradient that moves along the name instead of `color` (no colors for none).
+    pub gradient: NameGradient,
+    /// How strongly the name glows, in percent of the usual glow (0 for none).
+    pub bloom: u8,
+    /// Its members are listed apart from the others in the member list, under the role's name.
+    pub hoist: bool,
+    /// The hash of the custom emoji drawn after the name of everyone who holds the role; empty for none.
+    pub icon: String,
     /// Given to everyone who is admitted.
     pub default: bool,
+    /// Whether you may give this role to someone, and whether you may take it from someone (it ranks below your highest role; giving also needs every permission it has).
+    pub can_assign: bool,
+    pub can_remove: bool,
+    /// The role grants no permissions, so it may be given to anyone (by someone who may give it).
+    pub pure: bool,
+}
+
+impl RoleSnap {
+    /// Whether you may give this role to `member`: you may give the role, and they are at or below you, or the role is pure.
+    pub fn may_give(&self, member: &MemberSnap) -> bool {
+        !self.is_everyone && self.can_assign && (member.can_edit_roles || self.pure)
+    }
+
+    /// Whether you may take this role from `member`: you may manage roles, and they are at or below you.
+    pub fn may_take(&self, member: &MemberSnap) -> bool {
+        !self.is_everyone && self.can_remove && member.can_edit_roles
+    }
 }
 
 /// A custom emoji or soundboard sound.
@@ -80,6 +119,8 @@ pub struct CardSnap {
     pub accent: u32,
     /// Hex hash of the avatar picture; its bytes arrive as `FileReady` with the id `avatar.<hash>`.
     pub avatar: Option<String>,
+    /// A short calling card (up to six letters or digits) drawn in a box after the name and role icon; empty for none.
+    pub clan_tag: String,
 }
 
 /// A color for someone with no chosen accent: the same one every time for the same account.
@@ -116,6 +157,8 @@ pub struct LayoutSnap {
     pub bitrate_kbps: u32,
     /// For a voice channel: lossless voice (FLAC for Musicians) is allowed.
     pub lossless: bool,
+    /// How long a message lives in this channel, in seconds, before the server deletes it; 0 for ever.
+    pub expire_secs: u32,
     /// What this channel (or category) allows and denies, per everyone, role and person: its own permissions.
     pub overwrites: Vec<OverwriteSnap>,
 }
@@ -306,6 +349,8 @@ pub struct ChannelSnap {
     pub keyed: Option<KeyedSnap>,
     /// Pings in this channel you have not seen.
     pub pings: u32,
+    /// There are older messages on the server that have not been loaded: asking for them (`Command::LoadOlder`) loads the next chunk.
+    pub older: bool,
 }
 
 /// Who can read a channel, from its own key group (see the client's `KeyedView`).

@@ -19,7 +19,7 @@ async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops
         let general = alice.guilds()[0].channels[0].id;
 
         // A role with a color that is given to everyone who joins.
-        alice.create_role_with(&gid, &RoleSpec { name: "Member".into(), color: 0x3BA55D, permissions: Permissions::DEFAULT_EVERYONE.bits(), default: true }).unwrap();
+        alice.create_role_with(&gid, &RoleSpec { name: "Member".into(), color: 0x3BA55D, permissions: Permissions::DEFAULT_EVERYONE.bits(), default: true, ..Default::default() }).unwrap();
         let invite = alice.invite(&gid).unwrap();
         bob.join(&invite).unwrap();
         carol.join(&invite).unwrap();
@@ -31,7 +31,7 @@ async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops
 
         // Editing it changes the color for everyone who holds it, and the role keeps its place and its default flag.
         let role = alice.admin(&gid).unwrap().roles.iter().find(|r| r.name == "Member").unwrap().clone();
-        alice.edit_role(&gid, &role.id, &RoleSpec { name: "Regular".into(), color: 0xED4245, permissions: role.permissions, default: true }).unwrap();
+        alice.edit_role(&gid, &role.id, &RoleSpec { name: "Regular".into(), color: 0xED4245, permissions: role.permissions, default: true, ..Default::default() }).unwrap();
         alice.poll().unwrap();
         let edited = alice.admin(&gid).unwrap().roles.iter().find(|r| r.id == role.id).unwrap().clone();
         assert_eq!((edited.name.as_str(), edited.color, edited.position, edited.default), ("Regular", 0xED4245, role.position, true));
@@ -544,6 +544,71 @@ async fn the_server_refuses_channel_changes_from_people_without_the_permission_a
         alice.delete_channel(&gid, &info_hex).unwrap();
         assert!(names(&alice).contains(&("lounge".to_owned(), None)));
         let _ = lounge;
+        std::fs::remove_dir_all(&dir).ok();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_role_can_have_a_moving_gradient_a_glow_and_an_icon_and_a_card_a_clan_tag() {
+    use cryptiom_client::card::Card;
+    use cryptiom_client::{Client, RoleSpec};
+    use cryptiom_guild_state::Permissions;
+    use cryptiom_pinned_tls::enroll::Enrollment;
+    let s = start().await;
+    let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
+    let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
+    tokio::task::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join(format!("cryptiom-look-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mk = |name: &str| Client::create_account(&dir.join(name), "pw", &id_link, name, "test-password", Some("welcome-code")).unwrap().0;
+        let (mut alice, mut bob) = (mk("alice"), mk("bob"));
+        let gid = alice.create_guild(&guild_link, "Looks").unwrap();
+        let icon = "ab".repeat(32);
+        use cryptiom_client_model::app::{Motion, NameGradient};
+        let flow = NameGradient { colors: vec![0xFF0000, 0x00FF00, 0x0000FF], positions: vec![0, 30, 100], angle: 135, motion: Motion::Backward, speed: 60, ..Default::default() };
+        // Not a gradient (one color), a gradient that is too long (cut), an icon that is not a hash (dropped): the look is kept to what can be drawn.
+        alice.create_role_with(&gid, &RoleSpec { name: "Glowing".into(), color: 0x111111, gradient: flow.clone(), bloom: 100, hoist: true, icon: icon.clone(), permissions: Permissions::DEFAULT_EVERYONE.bits(), default: true }).unwrap();
+        alice.create_role_with(&gid, &RoleSpec { name: "Odd".into(), color: 0x222222, gradient: NameGradient { colors: vec![0xAAAAAA; 12], ..Default::default() }, bloom: 100, hoist: false, icon: "not a hash".into(), permissions: Permissions::DEFAULT_EVERYONE.bits(), default: false }).unwrap();
+        let invite = alice.invite(&gid).unwrap();
+        bob.join(&invite).unwrap();
+        alice.poll().unwrap();
+        let bob_view = |c: &Client| c.admin(&gid).unwrap().members.iter().find(|m| m.name == "bob").unwrap().clone();
+        let view_hoisted = |c: &Client, who: &str| c.admin(&gid).unwrap().members.iter().find(|m| m.name == who).unwrap().hoisted.clone();
+        let b = bob_view(&alice);
+        assert_eq!((b.color, b.gradient.clone(), b.bloom, b.icon.as_str()), (0xFF0000, flow.clone(), 100, icon.as_str()), "the first color of the gradient is the color, and its places, angle and movement come through");
+        let glowing = alice.admin(&gid).unwrap().roles.iter().find(|r| r.name == "Glowing").unwrap().clone();
+        assert!(glowing.hoist, "the role is listed apart");
+        assert_eq!(b.hoisted, glowing.id, "so bob is listed under it");
+        assert_eq!(view_hoisted(&alice, "alice"), "", "and the owner, who does not hold it, is not");
+        let odd = alice.admin(&gid).unwrap().roles.iter().find(|r| r.name == "Odd").unwrap().clone();
+        assert_eq!((odd.gradient.colors.len(), odd.icon.as_str(), odd.bloom, odd.hoist), (8, "", 100, false), "eight colors at the most, and no icon that is not one");
+        // A clan tag travels with the card, is shown to the guild, and a bad one is refused.
+        assert!(alice.set_my_card(Card { clan_tag: "TOOLONG".into(), ..Default::default() }, None).is_err());
+        assert!(alice.set_my_card(Card { clan_tag: "A B".into(), ..Default::default() }, None).is_err());
+        alice.set_my_card(Card { display_name: "Alice A".into(), clan_tag: "AL1".into(), ..Default::default() }, None).unwrap();
+        let alice_hex = alice.my_sender_id();
+        for _ in 0..3 {
+            bob.poll().unwrap();
+        }
+        let seen = bob.admin(&gid).unwrap().members.iter().find(|m| m.account == alice_hex).and_then(|m| m.card.clone()).expect("bob sees alice's card");
+        assert_eq!(seen.card.clan_tag, "AL1");
+        // The same from a member who is not the owner, seen by the owner without waiting for a beat: his card goes out as soon as he holds the key it is sealed under,
+        // and hers looks for cards every few seconds while someone's has not been seen.
+        let bob_hex = bob.my_sender_id();
+        bob.set_my_card(Card { display_name: "Bobby".into(), clan_tag: "BOB1".into(), ..Default::default() }, None).unwrap();
+        let mut seen = None;
+        for _ in 0..80 {
+            bob.poll().unwrap();
+            alice.poll().unwrap();
+            seen = alice.admin(&gid).unwrap().members.iter().find(|m| m.account == bob_hex).and_then(|m| m.card.clone());
+            if seen.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        assert_eq!(seen.expect("alice sees bob's card within seconds").card.clan_tag, "BOB1");
         std::fs::remove_dir_all(&dir).ok();
     })
     .await

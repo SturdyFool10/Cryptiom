@@ -50,6 +50,13 @@ impl ClientView {
             }
         }
 
+        // What moderators need, always at the top, above the channels.
+        self.moderation_group(ui, t, g);
+        // The counts of what is in the server, for everyone, under it.
+        self.information_group(ui, t, g);
+        // The channels are a group of their own, headed like the two above, so it is clear where they start.
+        ui.text("CHANNELS", &text(t, 12, true));
+
         let entries = layout::ordered(&g.layout);
         // The engine runs the drag: a press on a row that may be moved arms it, the drop target under the pointer says where it would land.
         let drag = ui.drag();
@@ -95,6 +102,10 @@ impl ClientView {
                         super::layout::tooltip(ui, t, &lock_id, "End-to-end encrypted", &words);
                         // The numbers change as the call goes, so the box is redrawn while it is open.
                         ui.engine().request_redraw_after(std::time::Duration::from_millis(500));
+                    }
+                    // Your own call's row opens its voice screen.
+                    if row && !extra && here && !dragging {
+                        self.open_voice_screen(g.id.clone(), l.id.clone());
                     }
                     if row && !extra && !here && !dragging {
                         self.busy = Some("Connecting to voice...".into());

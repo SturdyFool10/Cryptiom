@@ -22,7 +22,7 @@ fn permission_overwrites_apply_in_the_documented_order() {
             Overwrite { target: OverwriteTarget::Member(vip_member.acct), allow: Permissions::empty(), deny: Permissions::ADD_REACTIONS },
         ],
         history: HistoryPolicy::FromJoin,
-        slow_mode_secs: 30, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None,
+        slow_mode_secs: 30, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0,
     };
     w.ok(&owner, EventBody::ChannelUpsert { channel: ch.clone() });
     let s = &w.state;
@@ -54,7 +54,7 @@ fn overwrites_cannot_grant_what_the_author_lacks() {
         kind: ChannelKind::Text,
         overwrites: vec![Overwrite { target: OverwriteTarget::Everyone, allow, deny: Permissions::empty() }],
         history: HistoryPolicy::FromJoin,
-        slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None,
+        slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0,
     };
     assert_eq!(w.submit(&m, EventBody::ChannelUpsert { channel: ch(Permissions::BAN) }), Err(GuildError::CannotGrant));
     w.ok(&m, EventBody::ChannelUpsert { channel: ch(Permissions::VIEW_CHANNEL) });
@@ -275,4 +275,44 @@ fn moving_channels_is_all_or_nothing_and_keeps_voice_companions_with_their_chann
     let round = EventBody::ChannelsMove { moves: vec![ChannelMove { channel_id: text.id, parent: Some(a.id), position: 3 }, ChannelMove { channel_id: b.id, parent: None, position: 0 }] };
     let ev = w.event(&owner, round.clone());
     assert_eq!(GuildEvent::decode(&ev.encode()).unwrap().body, round);
+}
+
+#[test]
+fn a_channels_messages_may_be_set_to_expire_after_a_minute_up_to_six_months_and_a_voice_channels_chat_follows() {
+    use cryptiom_wire::Value;
+    use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+    let (mut w, owner) = World::new();
+    let mut text = chan(ChannelKind::Text);
+    for bad in [1, EXPIRE_MIN_SECS - 1, EXPIRE_LIMIT_SECS, u32::MAX] {
+        text.expire_secs = bad;
+        assert!(matches!(w.submit(&owner, EventBody::ChannelUpsert { channel: text.clone() }), Err(GuildError::Conflict(_))), "{bad} seconds");
+    }
+    for good in [EXPIRE_MIN_SECS, 3600, EXPIRE_LIMIT_SECS - 1] {
+        text.expire_secs = good;
+        w.ok(&owner, EventBody::ChannelUpsert { channel: text.clone() });
+        assert_eq!(w.state.channel(&text.id).unwrap().expire_secs, good);
+    }
+    // A category has no messages; a voice channel's attached chat has the voice channel's setting.
+    let mut category = chan(ChannelKind::Category);
+    category.expire_secs = 120;
+    assert!(matches!(w.submit(&owner, EventBody::ChannelUpsert { channel: category }), Err(GuildError::Conflict(_))));
+    let mut voice = chan(ChannelKind::Voice);
+    voice.expire_secs = 600;
+    w.ok(&owner, EventBody::ChannelUpsert { channel: voice.clone() });
+    assert_eq!(w.state.channel(&companion_id(&voice.id)).unwrap().expire_secs, 600);
+    // Never is left out of the bytes, so a channel without it is the same event as before, and what is there reads back.
+    let never = chan(ChannelKind::Text);
+    let mut set = never.clone();
+    set.expire_secs = 90;
+    assert_eq!(Channel::from_value(&never.to_value()).unwrap(), never);
+    assert_eq!(Channel::from_value(&set.to_value()).unwrap(), set);
+    assert!(matches!(never.to_value(), Value::Map(m) if m.iter().all(|(k, _)| !matches!(k, Value::Uint(12)))));
+    // A zero written out is a second way to say never: refused.
+    let mut zero = match set.to_value() {
+        Value::Map(m) => m,
+        _ => panic!("a map"),
+    };
+    zero.retain(|(k, _)| !matches!(k, Value::Uint(12)));
+    zero.push((Value::Uint(12), Value::Uint(0)));
+    assert!(Channel::from_value(&Value::Map(zero)).is_err());
 }

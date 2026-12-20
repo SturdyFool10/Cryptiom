@@ -112,7 +112,7 @@ pub(super) fn safety_state(s: Option<cryptiom_client::SafetyStatus>) -> SafetySt
 }
 
 pub(super) fn card_snap(card: &cryptiom_client::card::Card, avatar: Option<String>) -> CardSnap {
-    CardSnap { display_name: emoji::clean(&card.display_name), status_text: emoji::clean(&card.status_text), about: emoji::clean(&card.about), accent: card.accent, avatar }
+    CardSnap { display_name: emoji::clean(&card.display_name), status_text: emoji::clean(&card.status_text), about: emoji::clean(&card.about), accent: card.accent, avatar, clan_tag: card.clan_tag.clone() }
 }
 
 pub fn snapshot(c: &Client) -> Snapshot {
@@ -190,7 +190,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
             .map(|g| {
                 let gid = g.id;
                 let admin = c.admin(&gid).cloned().unwrap_or_default();
-                let member = |m: &cryptiom_client::MemberView| MemberSnap { card: m.card.as_ref().map(|v| card_snap(&v.card, v.avatar.clone())), account: m.account.clone(), name: emoji::clean(&m.name), is_owner: m.is_owner, is_me: m.is_me, roles: m.roles.clone(), nickname: m.nickname.clone(), color: m.color, timed_out_until: m.timed_out_until, can_moderate: m.can_moderate, status: m.status.map(|p| match p { cryptiom_client::Presence::Idle => Status::Idle, cryptiom_client::Presence::DoNotDisturb => Status::DoNotDisturb, _ => Status::Online }) };
+                let member = |m: &cryptiom_client::MemberView| MemberSnap { card: m.card.as_ref().map(|v| card_snap(&v.card, v.avatar.clone())), account: m.account.clone(), name: emoji::clean(&m.name), is_owner: m.is_owner, is_me: m.is_me, roles: m.roles.clone(), nickname: m.nickname.clone(), color: m.color, gradient: m.gradient.clone(), bloom: m.bloom, hoisted: m.hoisted.clone(), icon: m.icon.clone(), rank: m.rank, joined_at: m.joined_at, timed_out_until: m.timed_out_until, can_moderate: m.can_moderate, can_edit_roles: m.can_edit_roles, status: m.status.map(|p| match p { cryptiom_client::Presence::Idle => Status::Idle, cryptiom_client::Presence::DoNotDisturb => Status::DoNotDisturb, _ => Status::Online }) };
                 GuildSnap {
                     standing: match &g.standing {
                         cryptiom_client::client::Standing::Fine => cryptiom_client_model::app::StandingSnap::Fine,
@@ -201,14 +201,14 @@ pub fn snapshot(c: &Client) -> Snapshot {
                     fallbacks: c.guild_fallbacks(&gid),
                     members: admin.members.iter().map(member).collect(),
                     banned: admin.banned.iter().map(member).collect(),
-                    roles: admin.roles.iter().map(|r| RoleSnap { id: r.id.clone(), name: r.name.clone(), permissions: r.permissions, is_everyone: r.is_everyone, color: r.color, default: r.default }).collect(),
+                    roles: admin.roles.iter().map(|r| RoleSnap { id: r.id.clone(), name: r.name.clone(), permissions: r.permissions, is_everyone: r.is_everyone, color: r.color, gradient: r.gradient.clone(), bloom: r.bloom, hoist: r.hoist, icon: r.icon.clone(), default: r.default, can_assign: r.can_assign, can_remove: r.can_remove, pure: r.pure }).collect(),
                     my_permissions: admin.my_permissions,
                     is_owner: admin.members.iter().any(|m| m.is_me && m.is_owner),
                     moved: admin.moved.clone(),
                     invites: admin.invites.iter().map(|i| InviteSnap { id: i.id.clone(), created_by: i.created_by.clone(), link: i.link.clone(), expires_at: i.expires_at, max_uses: i.max_uses, uses: i.uses, can_revoke: i.can_revoke }).collect(),
                     webhooks: admin.webhooks.iter().map(|w| WebhookSnap { id: w.id.clone(), name: w.name.clone(), channel: w.channel.clone(), created_by: w.created_by.clone(), url: w.url.clone(), can_revoke: w.can_revoke }).collect(),
                     warning: admin.warning.clone(),
-                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage, bitrate_kbps: l.bitrate_kbps, lossless: l.lossless, overwrites: l.overwrites.clone() }).collect(),
+                    layout: admin.layout.iter().map(|l| LayoutSnap { id: l.id.clone(), name: emoji::clean(&l.name), kind: match l.kind { cryptiom_client::NewChannel::Text => LayoutKind::Text, cryptiom_client::NewChannel::Voice => LayoutKind::Voice, cryptiom_client::NewChannel::Category => LayoutKind::Category }, parent: l.parent.clone(), position: l.position, can_manage: l.can_manage, bitrate_kbps: l.bitrate_kbps, lossless: l.lossless, expire_secs: l.expire_secs, overwrites: l.overwrites.clone() }).collect(),
                     id: hex(g.id.as_bytes()),
                     name: emoji::clean(&g.name),
                     pings: c.ping_unread().get(&hex(g.id.as_bytes())).map_or(0, |p| p.total),
@@ -238,6 +238,7 @@ pub fn snapshot(c: &Client) -> Snapshot {
                             keyed: ch.keyed.map(|k| KeyedSnap { keyed: k.keyed, waiting: k.waiting, unexpected: k.unexpected, unverified_devices: k.unverified_devices }),
                             participants: ch.participants.into_iter().map(|p| ParticipantSnap { account: p.account, name: p.name, muted: p.muted, deafened: p.deafened, server_muted: p.server_muted, server_deafened: p.server_deafened, priority: p.priority, live: p.live, camera: p.camera }).collect(),
                             messages,
+                            older: ch.older,
                             thread_messages,
                             threads,
                             pings: c.ping_unread().get(&hex(gid.as_bytes())).and_then(|p| p.channels.get(&hex(ch.id.as_bytes()))).copied().unwrap_or(0),

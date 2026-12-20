@@ -1,3 +1,6 @@
+// On Windows, no console window opens behind the app (build with `--features console` to have one).
+#![cfg_attr(all(windows, not(feature = "console")), windows_subsystem = "windows")]
+
 mod accounts;
 mod controller;
 mod logging;

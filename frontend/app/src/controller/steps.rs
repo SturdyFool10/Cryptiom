@@ -53,11 +53,12 @@ pub(super) async fn messages_step(ctx: std::sync::Arc<Ctx>) {
     let mut last_call_tick = std::time::Instant::now();
     let mut last_call_event = std::time::Instant::now();
     loop {
-        let (in_call, testing) = {
+        let (in_call, testing, pictures, pace) = {
             let core = ctx.core.lock().await;
-            (core.client.as_ref().is_some_and(|c| c.call().is_some()), core.client.as_ref().is_some_and(|c| c.camera_testing()))
+            (core.client.as_ref().is_some_and(|c| c.call().is_some()), core.client.as_ref().is_some_and(|c| c.camera_testing()), !core.shown_faces.is_empty(), core.client.as_ref().map(|c| c.picture_pace()))
         };
-        sturdy::time::sleep(if testing { Duration::from_millis(8) } else if in_call { Duration::from_millis(120) } else { POLL_EVERY }).await;
+        // Pictures of cameras (the test's, or people in a call) are looked for in step with the rate the camera is set to give; otherwise they would arrive at the pace of the call's own beat.
+        sturdy::time::sleep(if testing || pictures { pace.unwrap_or(Duration::from_millis(8)) } else if in_call { Duration::from_millis(120) } else { POLL_EVERY }).await;
         if ctx.is_closed() {
             return;
         }
@@ -101,7 +102,7 @@ pub(super) async fn messages_step(ctx: std::sync::Arc<Ctx>) {
                 }
             }
             // Cheap and frequent: who is speaking. The heavier check for new messages runs at the normal pace.
-            if !testing || last_call_event.elapsed() >= Duration::from_millis(120) {
+            if last_call_event.elapsed() >= Duration::from_millis(120) {
                 last_call_event = std::time::Instant::now();
                 ctx.send(Event::Call(call_snap(c)));
             }

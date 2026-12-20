@@ -78,10 +78,10 @@ pub(super) fn now_micros() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
-/// The background of a message row: the hover color, or the accent fading out for a message that was just jumped to.
-/// The yellow of a message that pings you (and of warnings).
-pub(super) const PING_YELLOW: Rgba = [0.98, 0.80, 0.18, 1.0];
+/// How strong the warning color is over a message that pings you: a quarter.
+pub(super) const PING_TINT: f32 = 0.25;
 
+/// The background of a message row: the hover color, or the accent fading out for a message that was just jumped to.
 pub(super) fn flash_color(t: &Theme, flash: &Option<(String, std::time::Instant)>, id: &str, hot: bool) -> Rgba {
     if let Some((flashed, at)) = flash
         && flashed == id

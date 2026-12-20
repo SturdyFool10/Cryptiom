@@ -101,7 +101,7 @@ impl ClientView {
         }
         let dx = position.x - r.start_x;
         match r.panel {
-            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(PANEL_MIN.max(self.call_min_width()), PANEL_MAX),
+            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(SIDEBAR_MIN_W.max(self.call_min_width()), PANEL_MAX),
             Panel::Members => self.members_w = (r.start_w - dx).clamp(PANEL_MIN, PANEL_MAX),
         }
     }

@@ -19,6 +19,18 @@ pub(super) struct FaceTexture {
     gone: bool,
 }
 
+impl FaceTexture {
+    /// The size of the picture on the texture, when there is one.
+    pub(super) fn texture_size(&self) -> Option<(f32, f32)> {
+        self.texture.as_ref().filter(|_| !self.gone).map(|x| (x.width as f32, x.height as f32))
+    }
+
+    /// The texture and its size, when there is a picture.
+    pub(super) fn texture_handle(&self) -> Option<(RendererTextureHandle, f32, f32)> {
+        self.texture.as_ref().filter(|_| !self.gone).map(|x| (x.handle, x.width as f32, x.height as f32))
+    }
+}
+
 /// How wide a tile is next to the width it is drawn at, at the most: a tall tile would push the call buttons off the sidebar.
 const TILE_MAX_HEIGHT: f32 = 170.0;
 
@@ -105,9 +117,16 @@ impl ClientView {
         }
     }
 
-    /// The pictures of the call, one under the other, each with its person's name. Nothing is drawn when nobody has a camera on.
+    /// Whether a picture of a call (a camera's, called by the account, or a stream's, with `stream.` before it) is of this device's own person.
+    fn is_my_face(&self, face: &str) -> bool {
+        let account = face.strip_prefix(super::call_screen::STREAM_PREFIX).unwrap_or(face);
+        account == "me" || self.find_member(account).is_some_and(|m| m.is_me)
+    }
+
+    /// The pictures of the call controls: only what comes from this device (its own camera, and its own stream), one under the other, each with its person's name. Other people's
+    /// are on the voice screen and in the call's tiles, not in the controls. Nothing is drawn when this device sends none.
     pub(super) fn call_pictures(&mut self, ui: &mut Ui<'_>, t: &Theme, width: f32) {
-        let accounts: Vec<String> = self.faces.iter().filter(|(a, f)| a.as_str() != TEST_CAMERA_FACE && f.texture.is_some() && !f.gone).map(|(a, _)| a.clone()).collect();
+        let accounts: Vec<String> = self.faces.iter().filter(|(a, f)| a.as_str() != TEST_CAMERA_FACE && f.texture.is_some() && !f.gone && self.is_my_face(a)).map(|(a, _)| a.clone()).collect();
         for account in accounts {
             let Some((handle, w, h)) = self.faces.get(&account).and_then(|f| f.texture.as_ref()).map(|x| (x.handle, x.width as f32, x.height as f32)) else { continue };
             let k = (width / w).min(TILE_MAX_HEIGHT / h);
@@ -116,6 +135,8 @@ impl ClientView {
             let _tile = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2).align(ChildAlignment::new(AlignX::Center, AlignY::Top)));
             ui.image(&ElementDesc::new().id(format!("{id}.picture")).width(Sizing::Fixed((w * k).max(1.0))).height(Sizing::Fixed((h * k).max(1.0))).corner_radius(CornerRadius::all(6.0)), handle);
             ui.text(&name, &text(t, 11, true));
+            // The picture changes on its own: the window is drawn again soon.
+            ui.engine().request_redraw_after(self.camera_settings.picture_pace());
         }
     }
 
@@ -308,7 +329,7 @@ impl ClientView {
         let size = if fw > 0 { format!("{fw}\u{d7}{fh}") } else { "...".to_owned() };
         ui.text(&format!("Set: {}. Showing {size} at {} fps.", self.camera_settings.mode_wide().label_or_plain(&self.camera_settings), self.camera_test_arrivals.len()), &text(t, 12, true));
         // The picture changes on its own: the window is drawn again soon.
-        ui.engine().request_redraw_after(std::time::Duration::from_millis(8));
+        ui.engine().request_redraw_after(self.camera_settings.picture_pace());
     }
 }
 

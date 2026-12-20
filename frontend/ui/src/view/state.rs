@@ -49,6 +49,8 @@ pub(super) enum Form {
     DeleteAccount,
     /// Pointing a guild whose server is gone at the server it went to: the guild.
     Reconnect(String),
+    /// How long a channel's messages live before the server deletes them: guild, channel.
+    Expiry { guild: String, channel: String },
 }
 
 /// Adding another computer to this account, seen from the computer that already has it.
@@ -211,6 +213,11 @@ pub struct ClientView {
     pub(super) anim_scheduled: bool,
     /// Seconds the last frame took (at most a quarter), for things that wait on the pointer.
     pub(super) frame_seconds: f32,
+    /// Seconds since the window opened (what a moving gradient runs on).
+    pub(super) anim_clock: f32,
+    /// The effect of the gradient designer's bar, with the colors and places it was made for.
+    pub(super) designer_bar: Option<((Vec<u32>, Vec<u8>), sturdy::ui_effects::UiEffect)>,
+    pub(super) name_gradients: HashMap<super::nameplate::GradientKey, sturdy::ui_effects::UiEffect>,
     /// Where the pointer has rested on each (i) beside a setting, by its id.
     pub(super) info_tips: HashMap<String, f32>,
     /// What the next dropdown drawn is to say about itself (see `describe`).
@@ -257,6 +264,11 @@ pub struct ClientView {
     pub(super) duress_set: bool,
     /// Minutes without interaction before the app locks (0: never), when the last interaction was, and whether the lock was already asked for.
     pub(super) autolock_minutes: u32,
+    /// Which way the crowns in the member list face.
+    /// The last call and camera problems that were posted as notifications, so each is said once, not every frame.
+    pub(super) last_call_error: Option<String>,
+    pub(super) last_camera_error: Option<String>,
+    pub(super) crown_facing: cryptiom_client_model::app::CrownFacing,
     pub(super) last_input: std::time::Instant,
     pub(super) lock_asked: bool,
     /// What the identity-server team page is typing: code days and uses, role name, who.
@@ -330,6 +342,8 @@ pub struct ClientView {
     /// The text state of each reply line shown, by message.
     pub(super) reply_lines: HashMap<String, (TextEditState, ScrollAreaState)>,
     /// Messages drawn with colored mentions (see `mentionrich`).
+    /// Where the mentions that are drawn as name plates sit in each message's text (see `mentionrich.rs`).
+    pub(super) mention_plates: HashMap<String, super::mentionrich::PlateSpots>,
     pub(super) rich_msgs: HashMap<String, (TextEditState, ScrollAreaState)>,
     pub(super) watch_sent: Option<Vec<String>>,
     pub(super) seen_asked: Option<(String, String, std::time::Instant)>,
@@ -394,6 +408,20 @@ pub struct ClientView {
     /// Decoded images by file id, and the bytes waiting for the engine to decode them.
     pub(super) images: HashMap<String, AnimatedImage>,
     pub(super) pending_files: Vec<(String, Vec<u8>)>,
+    /// Older messages have been asked for: the channel, the id of its first message then, and when. Until the first message changes (they arrived) or a few seconds go by, no more are asked for.
+    pub(super) older_asked: Option<(String, String, std::time::Instant)>,
+    /// The message that was at the top of the list when older ones were asked for, and how far below the list's top edge: it is put back there when they arrive, so the list does
+    /// not jump. The number is how many more frames it is put back for (the new rows are laid out over a frame or two).
+    pub(super) older_anchor: Option<(String, f32, u8)>,
+    /// The console page: which levels are shown and which stacked groups are open (by the id of their first line).
+    pub(super) console_levels: [bool; 5],
+    pub(super) console_open: HashSet<u64>,
+    /// The average color of each avatar picture by file id: what a person with no camera on has behind their picture on the voice screen.
+    pub(super) avatar_tints: HashMap<String, [f32; 3]>,
+    /// The voice screen is open on this (guild, channel).
+    pub(super) voice_screen: Option<(String, String)>,
+    /// The Members page of a server's moderation group is open in the place of its channel.
+    pub(super) member_admin: Option<super::member_admin::MemberAdmin>,
     pub(super) requested: HashSet<String>,
     /// Big pictures the person asked to see (they are not previewed by themselves).
     pub(super) asked_preview: HashSet<String>,
@@ -516,6 +544,9 @@ impl ClientView {
             anim_last: std::time::Instant::now(),
             anim_scheduled: false,
             frame_seconds: 0.016,
+            anim_clock: 0.0,
+            designer_bar: None,
+            name_gradients: HashMap::new(),
             info_tips: HashMap::new(),
             info_next: None,
             better_blur: Default::default(),
@@ -550,6 +581,9 @@ impl ClientView {
             owner_welcome: false,
             duress_set: false,
             autolock_minutes: 0,
+            last_call_error: None,
+            last_camera_error: None,
+            crown_facing: cryptiom_client_model::app::CrownFacing::default(),
             last_input: std::time::Instant::now(),
             lock_asked: false,
             team_edit: TeamEdit::default(),
@@ -593,6 +627,7 @@ impl ClientView {
             reply_ping: true,
             reply_ping_off: Vec::new(),
             reply_lines: HashMap::new(),
+            mention_plates: HashMap::new(),
             rich_msgs: HashMap::new(),
             watch_sent: None,
             seen_asked: None,
@@ -631,6 +666,13 @@ impl ClientView {
             msgs_snap: 3,
             images: HashMap::new(),
             pending_files: Vec::new(),
+            older_asked: None,
+            older_anchor: None,
+            console_levels: [false, false, true, true, true],
+            console_open: HashSet::new(),
+            avatar_tints: HashMap::new(),
+            voice_screen: None,
+            member_admin: None,
             requested: HashSet::new(),
             asked_preview: HashSet::new(),
             fields: HashMap::new(),
@@ -693,7 +735,7 @@ impl ClientView {
         let typing_hidden = std::mem::take(&mut self.typing_hidden);
         let reply_ping_off = std::mem::take(&mut self.reply_ping_off);
         let (censor_level, censor_gore, blur_quality) = (self.censor_level, self.censor_gore, self.blur_quality);
-        let (duress_set, autolock_minutes, zone) = (self.duress_set, self.autolock_minutes, self.zone);
+        let (duress_set, autolock_minutes, zone, crown_facing) = (self.duress_set, self.autolock_minutes, self.zone, self.crown_facing);
         let (displayed_time, audio, video, graphics, themes) = (self.displayed_time.clone(), self.audio.clone(), self.camera_settings.clone(), self.graphics.clone(), std::mem::take(&mut self.themes));
         *self = Self::blank(commands, events, theme, custom_chrome, settings);
         self.typing_hidden = typing_hidden;
@@ -703,6 +745,7 @@ impl ClientView {
         self.blur_quality = blur_quality;
         self.duress_set = duress_set;
         self.autolock_minutes = autolock_minutes;
+        self.crown_facing = crown_facing;
         self.zone = zone;
         self.displayed_time = displayed_time;
         self.audio = audio;
@@ -756,6 +799,7 @@ impl ClientView {
         self.audio.isolation = self.audio.isolation.upgraded();
         self.graphics = saved.graphics.clamped();
         self.autolock_minutes = saved.autolock_minutes;
+        self.crown_facing = cryptiom_client_model::app::CrownFacing::from_key(&saved.crown_facing);
         self.send_censor();
     }
 }

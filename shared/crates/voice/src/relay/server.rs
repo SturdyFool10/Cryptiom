@@ -9,20 +9,27 @@ pub struct Outgoing {
     pub bytes: Vec<u8>,
 }
 
+/// The default allowance of one participant. It once was 400 a second (burst 800), which is sound and a small picture: a camera at 1080p and 60 frames a second sends
+/// 8 100 kbit/s, over a thousand pieces a second, so the relay dropped about half of them as soon as the burst was spent (a couple of seconds in), the pictures went
+/// incomplete and the other side lost them. This is the most the client sends with a margin of half again, and a burst for the key frames a picture starts with.
+pub const DEFAULT_RATE_PER_SEC: u32 = 2_400;
+pub const DEFAULT_BURST: u32 = 4_800;
+
 #[derive(Clone, Debug)]
 pub struct RelayConfig {
     pub max_participants_per_room: usize,
     pub max_sessions: usize,
     /// A session with no authenticated packet for this long is dropped.
     pub idle_micros: i64,
-    /// Packets per second per participant once the burst is spent.
+    /// Packets per second per participant once the burst is spent. Sound and video share it: a camera at the most the client allows (12 000 kbit/s, 1 000 byte pieces) is about
+    /// 1 500 of them a second, and a person talking about 50.
     pub rate_per_sec: u32,
     pub burst: u32,
 }
 
 impl Default for RelayConfig {
     fn default() -> Self {
-        Self { max_participants_per_room: 1000, max_sessions: 100_000, idle_micros: 30_000_000, rate_per_sec: 400, burst: 800 }
+        Self { max_participants_per_room: 1000, max_sessions: 100_000, idle_micros: 30_000_000, rate_per_sec: DEFAULT_RATE_PER_SEC, burst: DEFAULT_BURST }
     }
 }
 

@@ -163,7 +163,7 @@ fn installation_certificate() {
 #[test]
 fn guild_events_of_every_shape() {
     let (k, a) = (SigningKey::generate().unwrap(), acct());
-    let ch = Channel { id: ChannelId::from_bytes([4; 16]), meta: vec![1, 2], kind: ChannelKind::Voice, overwrites: vec![], history: HistoryPolicy::Bounded { days: 9 }, slow_mode_secs: 5, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None };
+    let ch = Channel { id: ChannelId::from_bytes([4; 16]), meta: vec![1, 2], kind: ChannelKind::Voice, overwrites: vec![], history: HistoryPolicy::Bounded { days: 9 }, slow_mode_secs: 5, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     let (inv, _) = Invite::create(&k, NewInvite { guild_id: GuildId::from_bytes([5; 16]), issuer: a, roles: vec![[6; 16]], max_uses: 2, expires_at: t(99), requires_approval: true, server_installation: InstallationId::from_bytes([7; 16]), address: "h:1".into() }).unwrap();
     fuzz("invite", &inv.encode(), &|b| Invite::decode(b).ok().map(|i| i.encode()));
     let bodies = vec![

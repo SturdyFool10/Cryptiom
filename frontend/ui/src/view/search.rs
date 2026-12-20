@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The panel is twice as solid as the others when the interface is made see-through (it has text to read over whatever is behind it).
+fn more_opaque(mut color: Rgba) -> Rgba {
+    color[3] = (color[3] * 2.0).min(1.0);
+    color
+}
+
 impl ClientView {
     /// The one-stop search. It covers the rail and the sidebar below its own box, hiding them.
     pub(super) fn search_dropover(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -15,12 +21,17 @@ impl ClientView {
                 .width(Sizing::Fixed(RAIL_W + SIDEBAR_W))
                 .height(Sizing::Grow)
                 .direction(Direction::TopToBottom)
-                .background(c(t.sidebar))
+                .background(c(more_opaque(t.sidebar)))
                 .padding(Padding::all(12))
                 .child_gap(8)
                 .floating(Some(floating)),
         );
-        // The way out, at the top left of the panel (Escape and a click elsewhere also close it).
+        let (tags, suggestions, results, cursor) = {
+            let Some(s) = self.shell.search.as_ref() else { return };
+            (s.composer.tags.clone(), s.suggestions.clone(), s.results.clone(), s.cursor)
+        };
+        // One line: the way out at the top left (Escape and a click elsewhere also close it), the chips, then the field.
+        let top = ui.element(&ElementDesc::new().id("search.top".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
         {
             let hot = ui.hovered("search.close");
             {
@@ -32,23 +43,15 @@ impl ClientView {
                 return;
             }
         }
-        // Chips, then the field.
-        let (tags, suggestions, results, cursor) = {
-            let Some(s) = self.shell.search.as_ref() else { return };
-            (s.composer.tags.clone(), s.suggestions.clone(), s.results.clone(), s.cursor)
-        };
-        {
-            let _row = ui.element(&ElementDesc::new().id("search.chips".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).padding(Padding::symmetric(0, 0)));
-            for (i, tag) in tags.iter().enumerate() {
-                let id = format!("search.chip.{i}");
-                {
-                    let _chip = ui.element(&ElementDesc::new().id(id.clone()).height(Sizing::Fixed(24.0)).padding(Padding::symmetric(8, 0)).background(c(t.accent)).corner_radius(CornerRadius::all(12.0)).align(ChildAlignment::center()));
-                    ui.text(&format!("{}  x", tag.label()), &TextStyle { color: c(t.accent_text), font_size: 13, ..TextStyle::default() });
-                }
-                if ui.clicked(&id) {
-                    self.act(Action::SearchRemoveChip(i));
-                    return;
-                }
+        for (i, tag) in tags.iter().enumerate() {
+            let id = format!("search.chip.{i}");
+            {
+                let _chip = ui.element(&ElementDesc::new().id(id.clone()).height(Sizing::Fixed(24.0)).padding(Padding::symmetric(8, 0)).background(c(t.accent)).corner_radius(CornerRadius::all(12.0)).align(ChildAlignment::center()));
+                ui.text(&format!("{}  x", tag.label()), &TextStyle { color: c(t.accent_text), font_size: 13, ..TextStyle::default() });
+            }
+            if ui.clicked(&id) {
+                self.act(Action::SearchRemoveChip(i));
+                return;
             }
         }
         let input = self.input.get_or_insert_with(|| {
@@ -58,6 +61,7 @@ impl ClientView {
         });
         let style = TextInputStyle { idle: c(t.raised), hovered: c(t.raised), focused: c(t.raised), text_color: c(t.text), placeholder_color: c(t.text_muted), border_idle: c(t.divider), border_focused: c(t.accent), caret_color: c(t.text), ..TextInputStyle::default() };
         let res = ui.text_field(&ElementDesc::new().id("search.input".into()).width(Sizing::Grow).height(Sizing::Fixed(36.0)).padding(Padding::symmetric(10, 8)), &style, input, "Search messages and servers   (# channels, @ people)", true);
+        drop(top);
         let typed = input.text();
         let empty_before = typed.is_empty();
         if res.changed {

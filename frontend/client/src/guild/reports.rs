@@ -19,8 +19,11 @@ impl<T: Transport> GuildServer<T> {
     }
 
     /// Files a sealed report bundle with the guild's moderators. The server cannot read it.
-    pub fn submit_report(&mut self, s: &GuildSession, guild: &GuildId, sealed: &[u8]) -> Result<()> {
-        let body = cbor::to_bytes(&Obj::new().put(0, 0u64).put(1, [0u8; 32]).put(2, sealed).build());
+    ///
+    /// `about` is the channel and the id of the message it is about, told to the server in the open (the report is sealed): in a channel whose messages expire, that
+    /// starts the message's timer over and doubles its life.
+    pub fn submit_report(&mut self, s: &GuildSession, guild: &GuildId, sealed: &[u8], about: Option<(&ChannelId, &[u8; 16])>) -> Result<()> {
+        let body = cbor::to_bytes(&Obj::new().put(0, 0u64).put(1, [0u8; 32]).put(2, sealed).put_opt(3, about.map(|(c, _)| c.as_bytes().to_vec())).put_opt(4, about.map(|(_, m)| m.to_vec())).build());
         check(self.call("POST", &format!("/v1/guilds/{}/reports", hex(guild.as_bytes())), Some(&s.token), &body)?, &[201]).map(|_| ())
     }
 

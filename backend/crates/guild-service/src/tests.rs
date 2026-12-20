@@ -105,7 +105,7 @@ fn with_guild() -> Guild {
     w.svc.create_guild(&owner.session, &create).unwrap();
     let channel = ChannelId::new_v7();
     let g = Guild { w, id, owner, channel };
-    let ch = Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None };
+    let ch = Channel { id: channel, meta: vec![], kind: ChannelKind::Text, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 0, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     g.submit(&g.owner_ref(), EventBody::ChannelUpsert { channel: ch }).unwrap();
     g.w.svc.epochs().set_initial(id, channel, 1);
     g
@@ -585,7 +585,7 @@ fn after_a_removal_nothing_is_accepted_under_the_old_epoch_until_a_new_one_is_pu
 
 fn call_channel(g: &Guild, kind: ChannelKind, user_limit: u32) -> ChannelId {
     let id = ChannelId::new_v7();
-    let ch = Channel { id, meta: vec![], kind, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 1, user_limit, nsfw: false, attached_to: None };
+    let ch = Channel { id, meta: vec![], kind, overwrites: vec![], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 1, user_limit, nsfw: false, attached_to: None, expire_secs: 0 };
     g.submit(&g.owner_ref(), EventBody::ChannelUpsert { channel: ch }).unwrap();
     id
 }
@@ -894,7 +894,7 @@ fn a_camera_goes_on_only_where_the_channel_allows_video_and_is_shown_as_the_pers
     let open = call_channel(&g, ChannelKind::Voice, 0);
     // A second channel where everyone is refused cameras.
     let no_cameras = ChannelId::new_v7();
-    let ch = Channel { id: no_cameras, meta: vec![], kind: ChannelKind::Voice, overwrites: vec![cryptiom_guild_state::Overwrite { target: cryptiom_guild_state::OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::VIDEO }], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 2, user_limit: 0, nsfw: false, attached_to: None };
+    let ch = Channel { id: no_cameras, meta: vec![], kind: ChannelKind::Voice, overwrites: vec![cryptiom_guild_state::Overwrite { target: cryptiom_guild_state::OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::VIDEO }], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 2, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     g.submit(&g.owner_ref(), EventBody::ChannelUpsert { channel: ch }).unwrap();
 
     g.w.svc.voice_join(&alice.session, &g.id, &open, &call_join(&g, &alice, open)).unwrap();
@@ -911,3 +911,4 @@ fn a_camera_goes_on_only_where_the_channel_allows_video_and_is_shown_as_the_pers
 }
 
 mod moving_tests;
+mod expiry_tests;

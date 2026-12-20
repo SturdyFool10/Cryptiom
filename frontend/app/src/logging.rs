@@ -46,6 +46,43 @@ impl Visit for Parts {
     }
 }
 
+impl Parts {
+    /// Where the line was logged from: the engine's C++ file and line when it said, else the Rust file and line.
+    fn place(&self, meta: &tracing::Metadata<'_>) -> String {
+        match (self.file.as_deref(), self.line) {
+            (Some(file), Some(line)) => format!("{file}:{line}"),
+            (Some(file), None) => file.to_owned(),
+            _ => match (meta.file(), meta.line()) {
+                (Some(file), Some(line)) => format!("{file}:{line}"),
+                _ => meta.target().to_owned(),
+            },
+        }
+    }
+}
+
+/// Everything logged also goes to the console that the settings page shows (see `cryptiom-console`).
+struct ToConsole;
+
+impl<S: Subscriber> tracing_subscriber::Layer<S> for ToConsole {
+    fn on_event(&self, event: &Event<'_>, _ctx: tracing_subscriber::layer::Context<'_, S>) {
+        let meta = event.metadata();
+        let mut parts = Parts::default();
+        event.record(&mut parts);
+        let level = match *meta.level() {
+            tracing::Level::TRACE => cryptiom_console::Level::Trace,
+            tracing::Level::DEBUG => cryptiom_console::Level::Debug,
+            tracing::Level::INFO => cryptiom_console::Level::Info,
+            tracing::Level::WARN => cryptiom_console::Level::Warn,
+            tracing::Level::ERROR => cryptiom_console::Level::Error,
+        };
+        let mut message = std::mem::take(&mut parts.message);
+        for (name, value) in &parts.rest {
+            message.push_str(&format!(" {name}={value}"));
+        }
+        cryptiom_console::log(level, parts.place(meta), message);
+    }
+}
+
 /// `[LEVEL][time][place]: message`, then any other fields. The place is where the line was logged from: for the engine's messages the C++ file and line it reported
 /// for ours the Rust file and line. (The function the engine reports is left out: it is more than a line needs.)
 struct Line;
@@ -74,14 +111,7 @@ where
             write!(writer, "[{level}][")?;
         }
         SystemTime.format_time(&mut writer)?;
-        let place = match (parts.file.as_deref(), parts.line) {
-            (Some(file), Some(line)) => format!("{file}:{line}"),
-            (Some(file), None) => file.to_owned(),
-            _ => match (meta.file(), meta.line()) {
-                (Some(file), Some(line)) => format!("{file}:{line}"),
-                _ => meta.target().to_owned(),
-            },
-        };
+        let place = parts.place(meta);
         write!(writer, "][{place}]: {}", parts.message)?;
         for (name, value) in &parts.rest {
             write!(writer, " {name}={value}")?;
@@ -95,14 +125,12 @@ where
 pub fn init() -> LogSinkHandle {
     // Colour only for a terminal that is not asked to go without (NO_COLOR): a log piped to a file or another program is plain text.
     let colour = std::io::IsTerminal::is_terminal(&std::io::stdout()) && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
-    tracing_subscriber::fmt()
-        .with_ansi(colour)
-        .event_format(Line)
-        .with_env_filter(
-            EnvFilter::builder()
-                .with_default_directive(LevelFilter::INFO.into())
-                .from_env_lossy(),
-        )
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    tracing_subscriber::registry()
+        .with(EnvFilter::builder().with_default_directive(LevelFilter::INFO.into()).from_env_lossy())
+        .with(tracing_subscriber::fmt::layer().with_ansi(colour).event_format(Line))
+        .with(ToConsole)
         .init();
 
     // Nothing in this program panics on purpose, so a panic is a bug: make sure it is never silent.

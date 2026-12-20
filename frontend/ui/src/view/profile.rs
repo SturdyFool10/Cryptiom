@@ -18,7 +18,21 @@ impl ClientView {
     /// The color a person's name is drawn in: that of their highest colored role in the server being looked at, else the
     /// one they chose for their profile, else one made from their account.
     pub(super) fn person_color(&self, account: &str) -> Rgba {
-        let role = self.selected.as_ref().and_then(|(g, _)| self.snapshot.guild(g)).and_then(|g| g.members.iter().find(|m| m.account == account)).map_or(0, |m| m.color);
+        self.person_color_in(self.guild_in_view().as_deref().unwrap_or(""), account)
+    }
+
+    /// The server whose people are on screen: the one open, and none on the home pages, in settings or in a direct conversation (where nobody has a role).
+    pub(super) fn guild_in_view(&self) -> Option<String> {
+        match &self.shell.here {
+            Destination::Server(id) | Destination::Channel { server: id, .. } => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// The color a person's name is drawn in within server `gid` (none: no server, so no role): that of their highest colored role there, else the one they chose for their
+    /// profile, else one made from their account.
+    pub(super) fn person_color_in(&self, gid: &str, account: &str) -> Rgba {
+        let role = self.snapshot.guild(gid).and_then(|g| g.members.iter().find(|m| m.account == account)).map_or(0, |m| m.color);
         if role != 0 {
             return rgb(role);
         }
@@ -57,7 +71,7 @@ impl ClientView {
         if !self.card_loaded && !self.snapshot.handle.is_empty() {
             self.card_loaded = true;
             self.card_accent = card.accent;
-            for (id, value) in [("card.name", card.display_name.clone()), ("card.status", card.status_text.clone()), ("card.about", card.about.clone())] {
+            for (id, value) in [("card.name", card.display_name.clone()), ("card.status", card.status_text.clone()), ("card.about", card.about.clone()), ("card.clan", card.clan_tag.clone())] {
                 self.fields.entry(id.to_owned()).or_default().set_text(&value);
             }
         }
@@ -80,6 +94,11 @@ impl ClientView {
         self.field(ui, t, "card.name", "Display name (shown instead of your username)", false);
         self.field(ui, t, "card.status", "Status line, like \"working on the map\"", false);
         self.field(ui, t, "card.about", "About me", false);
+        self.field(ui, t, "card.clan", "Clan tag: up to 6 letters or digits, shown in a box after your name", false);
+        let tag = self.value("card.clan");
+        if !tag.is_empty() && !valid_clan_tag(&tag) {
+            ui.text("A clan tag is at most 6 letters or digits, with no spaces.", &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
+        }
         ui.text("Profile color", &text(t, 13, false));
         {
             let _row = ui.element(&ElementDesc::new().id("card.color.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(12).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -99,17 +118,17 @@ impl ClientView {
             if button(ui, t, "card.save", "Save profile", true) && self.busy.is_none() {
                 self.error = None;
                 let avatar_path = self.value("card.avatar");
-                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, avatar_path, clear_avatar: false });
+                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan"), avatar_path, clear_avatar: false });
                 self.clear("card.avatar");
             }
             if card.avatar.is_some() && button(ui, t, "card.avatar.clear", "Remove my picture", false) && self.busy.is_none() {
-                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, avatar_path: String::new(), clear_avatar: true });
+                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan"), avatar_path: String::new(), clear_avatar: true });
             }
         }
         if let Some(guild) = self.profile_guild.clone() {
             let _row = ui.element(&ElementDesc::new().id("persona.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if button(ui, t, "persona.save", "Save persona for this server", true) && self.busy.is_none() {
-                self.cmd(Command::SaveGuildPersona { guild, display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent });
+                self.cmd(Command::SaveGuildPersona { guild, display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan") });
             }
             if guild_persona.is_some() && button(ui, t, "persona.clear", "Remove server persona", false) && self.busy.is_none() {
                 self.cmd(Command::ClearGuildPersona { guild: self.profile_guild.clone().unwrap_or_default() });
@@ -123,7 +142,7 @@ impl ClientView {
         let Some(dialog) = self.color_dialog.as_mut() else { return };
         let target = dialog.target;
         let alpha = matches!(target, super::typography::ColorTarget::Text(slot) if slot.has_alpha());
-        ui.text(match target { super::typography::ColorTarget::Profile => "Profile color".to_owned(), super::typography::ColorTarget::Text(slot) => slot.label().to_owned(), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Seed(i)) => format!("Theme color {}", i + 1), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Slot(slot)) => slot.label().to_owned() }.as_str(), &text(t, 18, false));
+        ui.text(match target { super::typography::ColorTarget::Profile => "Profile color".to_owned(), super::typography::ColorTarget::Text(slot) => slot.label().to_owned(), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Seed(i)) => format!("Theme color {}", i + 1), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Slot(slot)) => slot.label().to_owned(), super::typography::ColorTarget::Role(_) => "Role color".to_owned() }.as_str(), &text(t, 18, false));
         let config = sturdy::widgets::ColorPickerConfig { show_color_space_dropdown: false, show_alpha: alpha, show_preview: true, ..Default::default() };
         let result = ui.color_picker("color.picker", &ElementDesc::new().id("color.picker.box".into()).width(Sizing::Grow), &config, &sturdy::widgets::ColorPickerStyle::default(), &mut dialog.state, dialog.color, None, true);
         dialog.color = result.color;
@@ -138,7 +157,7 @@ impl ClientView {
                 // For a profile color 0 means "pick for me", so a chosen pure black is nudged to the nearest value that is not 0.
                 done = Some(Some(if matches!(target, super::typography::ColorTarget::Profile) { ((channel(chosen.x) << 16) | (channel(chosen.y) << 8) | channel(chosen.z)).max(1) } else { super::typography::pack(chosen) }));
             }
-            if !matches!(target, super::typography::ColorTarget::Theme(_)) && button(ui, t, "color.auto", if matches!(target, super::typography::ColorTarget::Profile) { "Automatic" } else { "Theme default" }, false) {
+            if !matches!(target, super::typography::ColorTarget::Theme(_) | super::typography::ColorTarget::Role(_)) && button(ui, t, "color.auto", if matches!(target, super::typography::ColorTarget::Profile) { "Automatic" } else { "Theme default" }, false) {
                 done = Some(Some(0));
                 theme_default = true;
             }
@@ -155,6 +174,12 @@ impl ClientView {
                         self.save_settings();
                     }
                     super::typography::ColorTarget::Theme(which) => self.apply_theme_color(which, cryptiom_client_model::theme::Color { r: (v >> 24) as u8, g: (v >> 16) as u8, b: (v >> 8) as u8, a: 255 }),
+                    // The picked color is red, green, blue and alpha, from the top.
+                    super::typography::ColorTarget::Role(i) => {
+                        if let Some(edit) = self.role_edit.as_mut() {
+                            edit.set_color(i, v >> 8);
+                        }
+                    }
                 }
             }
             self.color_dialog = None;
@@ -176,11 +201,14 @@ impl ClientView {
             self.avatar_with_status(ui, t, "profilecard.avatar", &who.account, &who.name, Some(&who.card), 64.0, who.status, t.raised, 32.0, 1450);
         }
         let _body = ui.element(&ElementDesc::new().id("profilecard.body".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding { left: 16, right: 16, top: 44, bottom: 14 }).child_gap(6));
-        let mut name_style = text(t, 20, false);
-        if who.account != "me" {
-            name_style.color = c(self.person_color(&who.account));
+        // In a server their name is as the server draws it (their role's color or moving gradient and glow, the role's icon, the clan tag); elsewhere it is plain.
+        match self.guild_in_view().filter(|g| who.account != "me" && self.snapshot.guild(g).is_some_and(|g| g.members.iter().any(|m| m.account == who.account))) {
+            Some(gid) => {
+                let look = self.name_look(&who.account, &gid, t.text);
+                self.name_plate(ui, t, "profilecard.plate", &gid, &who.name, 20, &look);
+            }
+            None => ui.text(&who.name, &text(t, 20, false)),
         }
-        ui.text(&who.name, &name_style);
         if let Some(handle) = &who.handle {
             ui.text(&format!("@{handle}"), &text(t, 13, true));
         }
@@ -245,8 +273,8 @@ impl ClientView {
             let left = until.filter(|u| *u > now).map(|u| (u - now) / 1_000_000);
             ui.text(&match left { Some(s) => format!("Timed out for another {}", cryptiom_client_model::app::duration_words(s)), None => "Timeout: no sending, reacting or speaking for".to_owned() }, &text(t, 12, true));
             let _row = ui.element(&ElementDesc::new().id(format!("member.timeout.{account}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
-            for (label, secs) in [("1 min", 60u64), ("10 min", 600), ("1 hour", 3600), ("1 day", 86_400), ("1 week", 604_800)] {
-                if button(ui, t, &format!("member.timeout.{account}.{secs}"), label, false) {
+            for (label, secs) in [("1m", 60u64), ("10m", 600), ("1h", 3600), ("1d", 86_400), ("1w", 604_800)] {
+                if chip_button(ui, t, &format!("member.timeout.{account}.{secs}"), label, false) {
                     self.cmd(Command::Timeout { guild: g.id.clone(), member: account.to_owned(), secs });
                 }
             }
@@ -254,9 +282,14 @@ impl ClientView {
                 self.cmd(Command::EndTimeout { guild: g.id.clone(), member: account.to_owned() });
             }
         }
-        if g.can(perm::MANAGE_ROLES) {
+        let member = g.members.iter().find(|m| m.account == account);
+        if g.can(perm::MANAGE_ROLES) && let Some(member) = member {
             for r in g.roles.iter().filter(|r| !r.is_everyone) {
                 let has = roles.contains(&r.name);
+                // Only the roles you could give or take away (below your own highest role).
+                if !(if has { r.may_take(member) } else { r.may_give(member) }) {
+                    continue;
+                }
                 if button(ui, t, &format!("member.role.{account}.{}", r.id), &format!("{} {}", if has { "Remove role" } else { "Give role" }, r.name), has) {
                     self.cmd(Command::SetRole { guild: g.id.clone(), member: account.to_owned(), role: r.id.clone(), assign: !has });
                 }
@@ -452,4 +485,9 @@ impl CardInfo {
     pub(super) fn new(account: &str, name: &str, member: Option<&MemberSnap>) -> Self {
         Self { account: account.to_owned(), name: name.to_owned(), handle: None, card: member.and_then(|m| m.card.clone()).unwrap_or_default(), status: member.and_then(|m| m.status), roles: member.map(|m| m.roles.clone()).unwrap_or_default(), owner: member.is_some_and(|m| m.is_owner) }
     }
+}
+
+/// Whether a clan tag can be kept: nothing, or up to six letters or digits.
+pub(super) fn valid_clan_tag(tag: &str) -> bool {
+    tag.chars().count() <= cryptiom_constants::frontend::client::card::MAX_CLAN_TAG && tag.chars().all(char::is_alphanumeric)
 }

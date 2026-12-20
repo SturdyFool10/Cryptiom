@@ -40,11 +40,18 @@ impl ClientView {
         if !guild_name.is_empty() {
             ui.text(&guild_name, &text(t, 12, true));
         }
-        if let Some(e) = &call.error {
-            ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
+        // What went wrong with the call is a notification, said once when it appears: a line of text here would make the controls as wide as the sentence.
+        if call.error != self.last_call_error {
+            if let Some(e) = &call.error {
+                self.notify(cryptiom_notify::Severity::Warn, e.clone());
+            }
+            self.last_call_error = call.error.clone();
         }
         // The pictures of the people who have a camera on (this device's own included).
-        self.call_pictures(ui, t, (self.sidebar_width() - 44.0).max(40.0));
+        // Not while the voice screen of this very call is in front of the person: the pictures are there, larger.
+        if !self.looking_at_call_screen() {
+            self.call_pictures(ui, t, (self.sidebar_width() - 44.0).max(40.0));
+        }
         // Who is in the call is shown under its channel in the channel list, so the controls do not list them again.
         // The buttons share the width the panel gives them, so a narrow panel makes them smaller instead of pushing the last one out.
         // Two rows of up to three: mute, deafen and camera; then priority speaking (for those who may use it), go live and leave.
@@ -61,8 +68,12 @@ impl ClientView {
                 self.set_camera(!call.camera);
             }
         }
-        if let Some(e) = call.camera_error.as_ref().filter(|_| !call.camera) {
-            ui.text(e, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
+        let camera_error = call.camera_error.clone().filter(|_| !call.camera);
+        if camera_error != self.last_camera_error {
+            if let Some(e) = &camera_error {
+                self.notify(cryptiom_notify::Severity::Warn, e.clone());
+            }
+            self.last_camera_error = camera_error;
         }
         {
             let _row = ui.element(&ElementDesc::new().id("callbar.buttons2".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -137,7 +148,9 @@ impl ClientView {
             {
                 let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
                 let color: Rgba = std::array::from_fn(|i| t.text[i] + (t.text_muted[i] - t.text[i]) * quiet);
-                ui.text(&name, &TextStyle { color: c(color), font_size: 13, ..TextStyle::default() });
+                let gid = self.call.as_ref().map(|k| k.guild.clone()).unwrap_or_default();
+                let look = self.name_look(&p.account, &gid, color);
+                self.name_plate(ui, t, &format!("{id}.plate"), &gid, &name, 13, &look);
             }
             if !reasons.is_empty() {
                 let _icon = ui.element(&ElementDesc::new().id(warn.clone()).width(Sizing::Fixed(18.0)).height(Sizing::Fixed(18.0)).align(ChildAlignment::center()).cursor(sturdy::ui::Cursor::Default));

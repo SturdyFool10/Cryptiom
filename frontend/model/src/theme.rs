@@ -64,6 +64,10 @@ pub struct Theme {
     pub selector_checked: Rgba,
     pub selector_dot: Rgba,
     pub selector_tick: Rgba,
+    /// Gold, silver and copper: the owner's crown, people with admin rights, and people with elevated rights that are not admin rights.
+    pub gold: Rgba,
+    pub silver: Rgba,
+    pub copper: Rgba,
     /// A gradient behind the window, shown through `rail`, `sidebar` and `surface`, which are see-through when there is one.
     pub gradient: Option<Gradient>,
 }
@@ -100,6 +104,9 @@ impl Theme {
             selector_checked: f(p.selector_checked),
             selector_dot: f(p.selector_dot),
             selector_tick: f(p.selector_tick),
+            gold: f(p.gold),
+            silver: f(p.silver),
+            copper: f(p.copper),
             gradient: None,
         }
     }

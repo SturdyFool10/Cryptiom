@@ -3,7 +3,7 @@ use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, IssuerId, 
 use cryptiom_crypto_suite::hash::sha256;
 use cryptiom_guild_state::GuildEvent;
 use cryptiom_messaging::Receipt;
-use cryptiom_storage::{AcceptOutcome, GuildStore, MAX_DELIVERY_ATTEMPTS, MessageStore, NewMessage, Outbox, OutboxItem, ReceiptDraft, Result, StoredMessage, StoreError};
+use cryptiom_storage::{AcceptOutcome, GuildStore, MAX_DELIVERY_ATTEMPTS, MessageLife, MessageStore, NewMessage, Outbox, OutboxItem, ReceiptDraft, Result, StoredMessage, StoreError};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::{SqliteStore, be};
@@ -14,6 +14,32 @@ fn corrupt(what: &str, e: impl std::fmt::Display) -> StoreError {
 
 fn arr<const N: usize>(b: Vec<u8>, what: &str) -> Result<[u8; N]> {
     b.try_into().map_err(|_| StoreError::Corrupt(format!("{what} has the wrong length")))
+}
+
+impl SqliteStore {
+    /// Runs one of the queries that list messages (`?3` is the position it starts from, `?4` how many) and reads the rows.
+    fn message_rows(&self, query: &str, scope: &GuildScope, channel: &ChannelId, from_seq: u64, limit: usize) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(query).map_err(be)?; // sql-static: only ever one of the `cryptiom-sql` message queries
+        let rows = stmt
+            .query_map(params![scope.guild_id().as_bytes(), channel.as_bytes(), from_seq as i64, limit as i64], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, Option<Vec<u8>>>(4)?, r.get::<_, Vec<u8>>(5)?, r.get::<_, Vec<u8>>(6)?, r.get::<_, i64>(7)?))
+            })
+            .map_err(be)?;
+        rows.map(|row| {
+            let (seq, id, iss, sub, env, eh, receipt, pinned) = row.map_err(be)?;
+            Ok(StoredMessage {
+                channel_seq: seq as u64,
+                message_id: MessageId::from_bytes(arr(id, "message_id")?),
+                sender: AccountRef::new(IssuerId::from_bytes(arr(iss, "issuer")?), SubjectId::from_bytes(arr(sub, "subject")?)),
+                envelope: env,
+                envelope_hash: arr(eh, "envelope_hash")?,
+                receipt: Receipt::decode(&receipt).map_err(|e| corrupt("receipt", e))?,
+                pinned: pinned != 0,
+            })
+        })
+        .collect()
+    }
 }
 
 impl GuildStore for SqliteStore {
@@ -126,28 +152,68 @@ impl MessageStore for SqliteStore {
     }
 
     fn messages(&self, scope: &GuildScope, channel: &ChannelId, after_seq: u64, limit: usize) -> Result<Vec<StoredMessage>> {
+        self.message_rows(sql::guild::MESSAGES, scope, channel, after_seq, limit)
+    }
+
+    fn messages_before(&self, scope: &GuildScope, channel: &ChannelId, before_seq: u64, limit: usize) -> Result<Vec<StoredMessage>> {
+        self.message_rows(sql::guild::MESSAGES_BEFORE, scope, channel, before_seq, limit)
+    }
+
+    fn live_messages(&self, scope: &GuildScope, channel: &ChannelId, after_seq: u64, limit: usize) -> Result<Vec<MessageLife>> {
         let conn = self.lock();
-        let mut stmt = conn
-            .prepare(
-                sql::guild::MESSAGES,
-            )
-            .map_err(be)?;
+        let mut stmt = conn.prepare(sql::guild::LIVE_MESSAGES).map_err(be)?;
         let rows = stmt
-            .query_map(params![scope.guild_id().as_bytes(), channel.as_bytes(), after_seq as i64, limit as i64], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, Option<Vec<u8>>>(4)?, r.get::<_, Vec<u8>>(5)?, r.get::<_, Vec<u8>>(6)?, r.get::<_, i64>(7)?))
-            })
+            .query_map(params![scope.guild_id().as_bytes(), channel.as_bytes(), after_seq as i64, limit as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, i64>(3)?, r.get::<_, Option<i64>>(4)?, r.get::<_, Option<i64>>(5)?)))
             .map_err(be)?;
         rows.map(|row| {
-            let (seq, id, iss, sub, env, eh, receipt, pinned) = row.map_err(be)?;
-            Ok(StoredMessage {
+            let (seq, id, receipt, pinned, started, factor) = row.map_err(be)?;
+            Ok(MessageLife {
                 channel_seq: seq as u64,
                 message_id: MessageId::from_bytes(arr(id, "message_id")?),
-                sender: AccountRef::new(IssuerId::from_bytes(arr(iss, "issuer")?), SubjectId::from_bytes(arr(sub, "subject")?)),
-                envelope: env,
-                envelope_hash: arr(eh, "envelope_hash")?,
-                receipt: Receipt::decode(&receipt).map_err(|e| corrupt("receipt", e))?,
+                accepted_at: Receipt::decode(&receipt).map_err(|e| corrupt("receipt", e))?.server_accepted_at,
                 pinned: pinned != 0,
+                restarted_at: started.map(cryptiom_core::UtcMicros::from_unix_micros),
+                factor: factor.map_or(1, |f| u32::try_from(f).unwrap_or(1)),
             })
+        })
+        .collect()
+    }
+
+    fn restart_life(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16], now: cryptiom_core::UtcMicros) -> Result<u32> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(be)?;
+        let gid = scope.guild_id();
+        let there: Option<i64> = tx.query_row(sql::guild::RESTART_LIFE_EXISTS, params![gid.as_bytes(), channel.as_bytes(), id], |r| r.get(0)).optional().map_err(be)?;
+        if there.is_none() {
+            return Ok(0);
+        }
+        // Only the first report counts: a message that has a clock already keeps it.
+        tx.execute(sql::guild::RESTART_LIFE, params![gid.as_bytes(), id, now.as_unix_micros()]).map_err(be)?;
+        let factor: i64 = tx.query_row(sql::guild::RESTART_LIFE_FACTOR, params![gid.as_bytes(), id], |r| r.get(0)).map_err(be)?;
+        tx.commit().map_err(be)?;
+        Ok(u32::try_from(factor).unwrap_or(1))
+    }
+
+    fn expire(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16]) -> Result<bool> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(be)?;
+        let gid = scope.guild_id();
+        if tx.execute(sql::guild::TOMBSTONE, params![gid.as_bytes(), id]).map_err(be)? == 0 {
+            return Ok(false);
+        }
+        let n: i64 = tx.query_row(sql::guild::EXPIRE_NEXT, params![gid.as_bytes(), channel.as_bytes()], |r| r.get(0)).map_err(be)?;
+        tx.execute(sql::guild::EXPIRE_RECORD, params![gid.as_bytes(), channel.as_bytes(), n, id]).map_err(be)?;
+        tx.commit().map_err(be)?;
+        Ok(true)
+    }
+
+    fn expired_since(&self, scope: &GuildScope, channel: &ChannelId, after_n: u64, limit: usize) -> Result<Vec<(u64, MessageId)>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(sql::guild::EXPIRED_SINCE).map_err(be)?;
+        let rows = stmt.query_map(params![scope.guild_id().as_bytes(), channel.as_bytes(), after_n as i64, limit as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))).map_err(be)?;
+        rows.map(|row| {
+            let (n, id) = row.map_err(be)?;
+            Ok((n as u64, MessageId::from_bytes(arr(id, "message_id")?)))
         })
         .collect()
     }

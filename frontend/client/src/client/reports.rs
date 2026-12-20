@@ -227,7 +227,8 @@ impl Client {
                     return Err(local("could not find the moderators' devices to seal the report for"));
                 }
                 let sealed = crate::restricted::seal(guild, &no_channel(), &recipients, &Value::Bytes(report.encode()))?;
-                conn.submit_report(session, guild, &sealed)
+                let about: Option<[u8; 16]> = unhex::<16>(message).ok();
+                conn.submit_report(session, guild, &sealed, about.as_ref().map(|m| (channel, m)))
             })
         })?;
         let sent = StoredReport {

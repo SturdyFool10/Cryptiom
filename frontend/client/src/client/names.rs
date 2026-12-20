@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn a_name_is_sealed_opened_and_bound_to_what_it_names() {
         let r = ring(&[1, 2]);
-        let plain = role_meta("Insiders", 0x3BA55D);
+        let plain = role_meta("Insiders", &RoleLook { color: 0x3BA55D, ..Default::default() });
         let sealed = r.seal_meta(&plain, Kind::Role, 2).unwrap();
         assert!(!sealed.windows(8).any(|w| w == b"Insiders"), "the name is not in what is sent");
         assert_eq!(meta_color(&sealed), 0x3BA55D, "the colour stays readable to anything that reads it");

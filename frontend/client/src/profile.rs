@@ -174,6 +174,45 @@ impl StoredMessage {
     }
 }
 
+/// What kind of change a message made to another one.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ModKind {
+    #[default]
+    Edit,
+    Reaction,
+    Vote,
+    Delete,
+}
+
+/// A change to a message (an edit, a reaction, a vote or a delete) that arrived before the message it is about was loaded: a channel is read from its newest messages
+/// backwards, so what is said about older ones is read first. It waits here, and is applied when the message arrives.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoredMod {
+    pub kind: ModKind,
+    /// Hex id of the message it is about.
+    pub target: String,
+    /// Hex of who made the change.
+    pub sender: String,
+    /// The new text (an edit).
+    #[serde(default)]
+    pub text: String,
+    /// The reaction (a reaction).
+    #[serde(default)]
+    pub emoji: String,
+    /// Whether the reaction was added (else taken away).
+    #[serde(default)]
+    pub add: bool,
+    /// What was chosen (a vote).
+    #[serde(default)]
+    pub choices: Vec<u32>,
+    /// When it was accepted, in Unix microseconds.
+    #[serde(default)]
+    pub at: i64,
+    /// A delete from the server itself, or from someone who may manage messages: it takes the message whoever wrote it.
+    #[serde(default)]
+    pub overrides: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChannelEntry {
     /// Hex.
@@ -182,6 +221,9 @@ pub struct ChannelEntry {
     #[serde(with = "b64")]
     pub snapshot: Vec<u8>,
     pub history: Vec<StoredMessage>,
+    /// Changes to messages not loaded yet.
+    #[serde(default)]
+    pub deferred: Vec<StoredMod>,
     /// A voice or stage channel (no message history).
     #[serde(default)]
     pub voice: bool,
@@ -378,7 +420,7 @@ mod tests {
             mls_state: vec![9; 1000],
             dms: vec![DmEntry { peer: "dd".into(), name: "dan".into(), accepted: true, history: vec![] }],
             dm_cursor: 7, verified: vec![("aa".into(), "1".into())], card: Default::default(), sent_reports: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), password_verifier: None,
-            guilds: vec![GuildEntry { last_ok_micros: 5, server: "s".into(), guild: "aa".into(), name: "Rust".into(), invite_links: vec![("01".into(), "cryptiom://share/x".into())], webhook_urls: vec![], log: vec![], name_keys: vec![], channels: vec![ChannelEntry { id: "bb".into(), name: "general".into(), snapshot: vec![5; 10], history: vec![StoredMessage { seq: 1, id: String::new(), sender: "cc".into(), name: "carol".into(), text: "hello".into(), at: 5, readable: true, ..Default::default() }], voice: false }] }],
+            guilds: vec![GuildEntry { last_ok_micros: 5, server: "s".into(), guild: "aa".into(), name: "Rust".into(), invite_links: vec![("01".into(), "cryptiom://share/x".into())], webhook_urls: vec![], log: vec![], name_keys: vec![], channels: vec![ChannelEntry { id: "bb".into(), name: "general".into(), snapshot: vec![5; 10], history: vec![StoredMessage { seq: 1, id: String::new(), sender: "cc".into(), name: "carol".into(), text: "hello".into(), at: 5, readable: true, ..Default::default() }], deferred: vec![], voice: false }] }],
         }
     }
 

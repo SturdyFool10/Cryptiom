@@ -62,16 +62,20 @@ impl GuildState {
             EventBody::RoleAssign { target, role_id } => {
                 self.require(&author, Permissions::MANAGE_ROLES)?;
                 let role = self.roles.get(role_id).ok_or(GuildError::NotFound("role"))?;
-                self.check_grantable_role(&author, role)?;
+                self.check_assignable_role(&author, role)?;
+                // Whose roles are changed: someone at or below the author (the owner only by the owner). A pure role, one that grants nothing, may go on anyone: it cannot
+                // raise anyone above the author, and the role itself is not above the author, so it cannot be turned into more than the author could make it.
+                if !role.permissions.is_empty() {
+                    self.check_not_above(&author, target)?;
+                }
                 self.members.get_mut(target).ok_or(GuildError::TargetNotMember)?.insert(*role_id);
             }
 
             EventBody::RoleUnassign { target, role_id } => {
                 self.require(&author, Permissions::MANAGE_ROLES)?;
-                let role = self.roles.get(role_id).ok_or(GuildError::NotFound("role"))?;
-                if (role.position as u64) >= self.rank(&author) {
-                    return Err(GuildError::Hierarchy("role does not rank below the author's highest role"));
-                }
+                self.roles.get(role_id).ok_or(GuildError::NotFound("role"))?;
+                // Anything a person holds may be taken from them if they are at or below the author (what they hold ranks no higher than they do).
+                self.check_not_above(&author, target)?;
                 self.members.get_mut(target).ok_or(GuildError::TargetNotMember)?.remove(role_id);
             }
 

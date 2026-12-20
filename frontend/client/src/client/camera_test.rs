@@ -104,6 +104,11 @@ impl Client {
         self.camera_test = Some(CameraTest::start(open, self.video.clone()));
     }
 
+    /// How often a window should look for pictures of cameras, from the rate the camera is set to give.
+    pub fn picture_pace(&self) -> std::time::Duration {
+        self.video.picture_pace()
+    }
+
     pub fn camera_testing(&self) -> bool {
         self.camera_test.is_some()
     }

@@ -99,11 +99,23 @@ impl Client {
                 g.warning.clone(),
             )
         };
+        let my_perms = state.base_permissions(&me);
+        let can_roles = my_perms.contains(Permissions::MANAGE_ROLES);
         let view = |c: &Self, a: &AccountRef| {
             let persona = state.persona(a).and_then(crate::card::Card::decode_persona);
             let account = Self::peer_hex(a);
             let nickname = state.nickname(a).map(str::to_owned);
             let name = nickname.clone().or_else(|| persona.as_ref().filter(|(card, _)| !card.display_name.is_empty()).map(|(card, _)| card.display_name.clone())).unwrap_or_else(|| c.display_name(&account));
+            // What colors their name: the look of their highest role that has a color or a gradient.
+            let top: Option<RoleLook> = state
+                .member_roles(a)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| state.role(r))
+                .filter(|r| r.id != *state.guild_id().as_bytes())
+                .filter(|r| meta_color(&r.meta) != 0)
+                .max_by_key(|r| r.position)
+                .map(|r| meta_look(&r.meta));
             MemberView {
             account,
             name,
@@ -121,20 +133,38 @@ impl Client {
                         .collect()
                 })
                 .unwrap_or_default(),
-            color: state
+            color: top.as_ref().map_or(0, |l| l.color),
+            gradient: top.as_ref().map(|l| l.gradient.clone()).unwrap_or_default(),
+            bloom: top.as_ref().map_or(0, |l| l.bloom),
+            // Listed under the highest role they hold that is shown apart.
+            hoisted: state
                 .member_roles(a)
                 .into_iter()
                 .flatten()
                 .filter_map(|r| state.role(r))
                 .filter(|r| r.id != *state.guild_id().as_bytes())
-                .filter(|r| meta_color(&r.meta) != 0)
+                .filter(|r| meta_look(&r.meta).hoist)
                 .max_by_key(|r| r.position)
-                .map_or(0, |r| meta_color(&r.meta)),
+                .map(|r| hex(&r.id))
+                .unwrap_or_default(),
+            icon: state
+                .member_roles(a)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| state.role(r))
+                .filter(|r| r.id != *state.guild_id().as_bytes())
+                .filter(|r| !meta_look(&r.meta).icon.is_empty())
+                .max_by_key(|r| r.position)
+                .map(|r| meta_look(&r.meta).icon)
+                .unwrap_or_default(),
+            joined_at: state.admissions().iter().rev().find(|r| r.account == *a).map_or(0, |r| r.at.as_unix_micros()),
+            rank: standing_rank(&state, a),
             timed_out_until: state.timed_out_until(a).map(|t| t.as_unix_micros()),
             status: presence.get(&Self::peer_hex(a)).copied(),
             card: persona.map(|(card, avatar)| crate::card::CardView { card, avatar: avatar.map(|h| hex(&h)).or_else(|| c.avatar_id_of(&Self::peer_hex(a))) }).or_else(|| {
                 self.cards.seen.get(&Self::peer_hex(a)).map(|(v, _)| v.clone())
             }),
+            can_edit_roles: can_roles && (*a == me || (state.owner() != a && state.rank(a) <= my_rank)),
             can_moderate: *a != me
                 && state.owner() != a
                 && state.rank(a) < my_rank
@@ -159,7 +189,14 @@ impl Client {
                 position: r.position,
                 is_everyone: r.id == *state.guild_id().as_bytes(),
                 color: meta_color(&r.meta),
+                gradient: meta_look(&r.meta).gradient,
+                bloom: meta_look(&r.meta).bloom,
+                hoist: meta_look(&r.meta).hoist,
+                icon: meta_look(&r.meta).icon,
                 default: r.is_default(),
+                can_assign: can_roles && r.id != *state.guild_id().as_bytes() && u64::from(r.position) <= my_rank && my_perms.contains(r.permissions),
+                can_remove: can_roles && r.id != *state.guild_id().as_bytes(),
+                pure: r.permissions.is_empty(),
             })
             .collect();
         roles.sort_by_key(|r| std::cmp::Reverse(r.position));
@@ -228,6 +265,7 @@ impl Client {
                     .contains(Permissions::MANAGE_CHANNELS),
                 bitrate_kbps: if ch.kind.is_voice() { meta_bitrate(&ch.meta) } else { 0 },
                 lossless: ch.kind.is_voice() && meta_lossless(&ch.meta),
+                expire_secs: ch.expire_secs,
                 overwrites: overwrite_snaps(&ch.overwrites),
             })
             .collect();
@@ -310,4 +348,32 @@ impl Client {
     pub(super) fn account_from_hex(s: &str) -> Result<AccountRef> {
         Self::peer_from_hex(s)
     }
+}
+
+/// What a person holds in a guild, as the member list marks it: 3 the owner, 2 admin rights, 1 rights to manage or moderate (short of admin rights), 0 neither.
+pub(super) fn standing_rank(state: &GuildState, who: &AccountRef) -> u8 {
+    if state.owner() == who {
+        return 3;
+    }
+    let held = state.base_permissions(who);
+    if held.contains(Permissions::ADMINISTRATOR) {
+        return 2;
+    }
+    let elevated = Permissions::MANAGE_MESSAGES
+        | Permissions::KICK
+        | Permissions::BAN
+        | Permissions::MANAGE_CHANNELS
+        | Permissions::MANAGE_ROLES
+        | Permissions::MODERATE_REPORTS
+        | Permissions::MANAGE_GUILD
+        | Permissions::MANAGE_WEBHOOKS
+        | Permissions::MODERATE_MEMBERS
+        | Permissions::MANAGE_THREADS
+        | Permissions::MANAGE_EXPRESSIONS
+        | Permissions::MANAGE_NICKNAMES
+        | Permissions::MUTE_MEMBERS
+        | Permissions::DEAFEN_MEMBERS
+        | Permissions::MOVE_MEMBERS
+        | Permissions::MANAGE_EVENTS;
+    u8::from(held.intersects(elevated))
 }

@@ -8,6 +8,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Test helpers that a production server must not have (forgetting the rate limits).
+test-support = []
+
 [dependencies]
 cryptiom-constants = { workspace = true }
 cryptiom-account-keys = { workspace = true }

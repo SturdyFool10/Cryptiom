@@ -392,17 +392,23 @@ impl ClientView {
         if was_focused {
             spans = raw_at_caret(spans, caret_before, md.mono_font);
         }
+        let mut edit_mentions: Vec<super::mentionrich::EditMention> = Vec::new();
+        let mut edit_state = None;
         if let Some(g) = guild.and_then(|g| self.snapshot.guild(g)) {
             let roster = super::mentions::roster(g);
             // Each mention in the color the person has in the chat; the roster is told apart, so a name two people share is not a mention until
             // it is the one that names a single person.
             let found = cryptiom_client_model::members::find_mentions(&text_before, &roster, &super::mentions::roles(g), g.can(perm::MENTION_EVERYONE));
-            let ranges: Vec<(usize, usize, Vec4)> = found
+            let g = g.clone();
+            edit_mentions = found
                 .iter()
                 .filter(|f| !matches!(f.target, cryptiom_client_model::members::Target::Account(_)) || cryptiom_client_model::members::accounts_named(&roster, &f.label).len() == 1)
-                .filter_map(|f| Some((text_before.get(..f.start)?.chars().count(), text_before.get(..f.end)?.chars().count(), self.mention_color(md.link, g, &f.target))))
+                .filter_map(|f| Some(super::mentionrich::EditMention { from: text_before.get(..f.start)?.chars().count(), to: text_before.get(..f.end)?.chars().count(), target: f.target.clone() }))
                 .collect();
+            // A gradient or a glow is drawn as a name plate laid over the mention once its place is known, a letter at a time until then.
+            let (ranges, looks, plated, sig) = self.edit_mention_colors(ui, &g, &format!("{id}.mentions"), id, &text_before, md.link, &edit_mentions);
             spans = color_ranges(spans, &ranges);
+            edit_state = Some((g, looks, plated, sig));
         }
 
         let line = if md.line_height > 0 { md.line_height } else { (f32::from(md.font_size) * 1.4).round() as u16 };
@@ -431,6 +437,12 @@ impl ClientView {
         let scroll = self.scrolls.entry(id.to_owned()).or_default();
         let state = self.fields.entry(id.to_owned()).or_default();
         let result = ui.rich_text_edit(&desc, &style, &ScrollbarStyle::default(), state, scroll, &spans, placeholder, true);
+        if let Some((g, looks, plated, sig)) = edit_state {
+            let chars: Vec<char> = text_before.chars().collect();
+            let label = |k: usize| edit_mentions.get(k).map(|m| chars[m.from.min(chars.len())..m.to.min(chars.len())].iter().collect::<String>()).unwrap_or_default();
+            let _ = &g;
+            self.edit_mention_plates(ui, &format!("{id}.mentions"), id, sig, &edit_mentions, &looks, &plated, &label, &style, &spans, Vec2::new(PAD_X as f32, PAD_Y as f32));
+        }
 
         // Enter sends; Shift+Enter is a new line. The area has already put its own new line in; that is taken out again.
         let (enter, shift) = {

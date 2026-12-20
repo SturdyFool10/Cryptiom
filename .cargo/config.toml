@@ -6,3 +6,8 @@ jobs = -2
 # Tests: the harness has no "all but two" setting, so this runs each test binary through a script that works it out.
 [target.'cfg(all())']
 runner = "scripts/leave-two-threads.sh"
+
+# `cargo clean-engine [--dry-run]`: removes every SturdyEngine cache (checkouts, engine build trees, build script outputs) that does not belong to the revision pinned in Cargo.toml.
+# The build does the same by itself whenever the pin changes.
+[alias]
+clean-engine = "run -q -p cryptiom-engine-cache --"

@@ -7,7 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
-/// A unit of time, from a nanosecond to a week.
+/// A unit of time, from a nanosecond to a month.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DurationUnit {
     Nanoseconds,
@@ -18,6 +18,8 @@ pub enum DurationUnit {
     Hours,
     Days,
     Weeks,
+    /// A month counted as 30 days.
+    Months,
 }
 
 impl DurationUnit {
@@ -31,6 +33,7 @@ impl DurationUnit {
             Self::Hours => 3_600 * 1_000_000_000,
             Self::Days => 86_400 * 1_000_000_000,
             Self::Weeks => 604_800 * 1_000_000_000,
+            Self::Months => 30 * 86_400 * 1_000_000_000,
         }
     }
 
@@ -47,6 +50,7 @@ impl DurationUnit {
             "h" | "hr" | "hrs" | "hour" | "hours" => Self::Hours,
             "d" | "day" | "days" => Self::Days,
             "w" | "wk" | "wks" | "week" | "weeks" => Self::Weeks,
+            "mo" | "mos" | "mon" | "month" | "months" => Self::Months,
             _ => return None,
         })
     }
@@ -333,6 +337,9 @@ mod tests {
         assert_eq!(secs("an hour and 5 minutes"), Duration::from_secs(3900));
         assert_eq!(secs("2 days"), Duration::from_secs(172_800));
         assert_eq!(secs("1 week"), Duration::from_secs(604_800));
+        assert_eq!(secs("5 months"), Duration::from_secs(5 * 30 * 86_400), "a month is 30 days");
+        assert_eq!(secs("1mo 2d"), Duration::from_secs(32 * 86_400));
+        assert_eq!(secs("1 min"), Duration::from_secs(60), "min is still minutes");
         assert!(matches!(parse_duration("1h30", DurationUnit::Seconds), Err(TimeError::MissingUnit(_))), "a bare number after another amount has no unit to take");
     }
 

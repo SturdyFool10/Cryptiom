@@ -25,6 +25,14 @@ impl ClientView {
     }
 
     pub(super) fn act(&mut self, a: Action) {
+        // Going anywhere else leaves the voice screen.
+        if matches!(a, Action::Go(_)) {
+            self.voice_screen = None;
+        }
+        // So does going anywhere (or to a search result) leave the moderation pages.
+        if matches!(a, Action::Go(_) | Action::SearchPick(_)) {
+            self.member_admin = None;
+        }
         let e = self.shell.update(a, &self.dir, &self.snapshot);
         match e {
             Some(Effect::StartAdd(AddChoice::CreateServer)) => self.form = Some(Form::CreateGuild),
@@ -175,6 +183,11 @@ impl ClientView {
                 }
                 Event::Call(c) => {
                     self.busy = None;
+                    // A call that ends closes its voice screen (joining one does not open it).
+                    match (&c, &self.call) {
+                        (None, _) => self.voice_screen = None,
+                        _ => {}
+                    }
                     if c.is_none() {
                         self.pref_priority = false;
                         self.pref_live = false;
@@ -302,6 +315,7 @@ impl ClientView {
         let seconds = now.duration_since(self.anim_last).as_secs_f64().min(0.25);
         self.anim_last = now;
         self.frame_seconds = seconds as f32;
+        self.anim_clock = (self.anim_clock + seconds as f32) % 3600.0;
         let seen = std::mem::take(&mut self.anim_seen);
         let mut next: Option<std::time::Duration> = None;
         let mut engine = ui.engine();
@@ -402,6 +416,11 @@ impl ClientView {
             }
         }
         for (id, bytes) in std::mem::take(&mut self.pending_files) {
+            if id.starts_with("avatar.")
+                && let Some(tint) = call_screen::avatar_tint(&bytes)
+            {
+                self.avatar_tints.insert(id.clone(), tint);
+            }
             match AnimatedImage::new(&mut ui.engine(), &bytes, &id) {
                 Ok(img) => {
                     self.images.insert(id, img);
