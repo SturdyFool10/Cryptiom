@@ -22,8 +22,8 @@ pub mod perm {
     pub const ALL: u64 = (1 << 5) - 1;
 }
 
-pub use cryptiom_constants::backend::identity_service::team::MAX_ROLES;
-use cryptiom_constants::backend::identity_service::team::MAX_ROLE_NAME;
+pub use constants::backend::identity_service::team::MAX_ROLES;
+use constants::backend::identity_service::team::MAX_ROLE_NAME;
 
 /// What someone may do on this server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,7 +188,7 @@ impl<S: IdentityStore> IdentityService<S> {
             return Err(perr(ErrorCode::Forbidden, "a code lasts up to 365 days and has up to 10000 uses, or none of those limits"));
         }
         let raw: [u8; 12] = random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;
-        let code = cryptiom_core::hex::encode(&raw);
+        let code = shared_core::hex::encode(&raw);
         let expires = if days == 0 { UtcMicros::from_unix_micros(i64::MAX) } else { UtcMicros::from_unix_micros(self.now().as_unix_micros().saturating_add(i64::from(days) * 86_400_000_000)) };
         self.create_realm_invite(code.as_bytes(), expires, if uses == 0 { registration::UNLIMITED_USES } else { uses })?;
         Ok(code)

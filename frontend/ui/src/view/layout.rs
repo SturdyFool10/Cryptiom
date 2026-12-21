@@ -1,14 +1,14 @@
 //! The frame around the content: the top bar, resizable side panels, animated rail buttons, status badges and the home tabs.
 
 
-use cryptiom_client_model::app::{CardSnap, MemberSnap, Status};
+use client_model::app::{CardSnap, MemberSnap, Status};
 
 use super::*;
 
-pub(super) use cryptiom_constants::frontend::ui::view::layout::HANDLE_W;
-pub(super) use cryptiom_constants::frontend::ui::view::layout::TOP_BAR_H;
-pub(super) use cryptiom_constants::frontend::ui::view::layout::PANEL_MIN;
-pub(super) use cryptiom_constants::frontend::ui::view::layout::PANEL_MAX;
+pub(super) use constants::frontend::ui::view::layout::HANDLE_W;
+pub(super) use constants::frontend::ui::view::layout::TOP_BAR_H;
+pub(super) use constants::frontend::ui::view::layout::PANEL_MIN;
+pub(super) use constants::frontend::ui::view::layout::PANEL_MAX;
 
 /// Which side panel a drag is resizing.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub(super) enum HomeTab {
     Friends,
 }
 
-pub(super) use cryptiom_constants::frontend::ui::view::layout::GLIDE_SECONDS;
+pub(super) use constants::frontend::ui::view::layout::GLIDE_SECONDS;
 
 /// The value of the glide `id` this frame, moving toward `target`. The engine keeps the state; the first call returns `target` itself.
 pub(super) fn glide(ui: &Ui<'_>, id: &str, target: f32) -> f32 {
@@ -78,8 +78,8 @@ impl ClientView {
             return;
         }
         let _bar = ui.element(&ElementDesc::new().id("topbar".into()).width(Sizing::Grow).height(Sizing::Fixed(TOP_BAR_H)).direction(Direction::LeftToRight).padding(Padding::symmetric(8, 1)).child_gap(4).background(c(t.surface)).border(Border { color: c(t.divider), bottom: 1, ..Border::default() }).align(ChildAlignment::new(AlignX::Right, AlignY::Center)));
-        if bar_button(ui, t, &mut self.icons, "topbar.members", Icon::User, self.show_members) {
-            self.show_members = !self.show_members;
+        if bar_button(ui, t, &mut self.icons, "topbar.members", Icon::User, self.panels.show_members) {
+            self.panels.show_members = !self.panels.show_members;
         }
     }
 
@@ -87,28 +87,28 @@ impl ClientView {
     pub(super) fn resize_logic(&mut self, ui: &mut Ui<'_>) {
         let (down, position) = (ui.pointer_down(), ui.pointer_position());
         let pressed = ui.pointer_state().pressed_this_frame;
-        if pressed && self.resizing.is_none() {
+        if pressed && self.panels.resizing.is_none() {
             if ui.hovered("resize.sidebar") {
-                self.resizing = Some(Resize { panel: Panel::Sidebar, start_x: position.x, start_w: self.sidebar_width() });
+                self.panels.resizing = Some(Resize { panel: Panel::Sidebar, start_x: position.x, start_w: self.sidebar_width() });
             } else if ui.hovered("resize.members") {
-                self.resizing = Some(Resize { panel: Panel::Members, start_x: position.x, start_w: self.members_w });
+                self.panels.resizing = Some(Resize { panel: Panel::Members, start_x: position.x, start_w: self.panels.members_w });
             }
         }
-        let Some(r) = &self.resizing else { return };
+        let Some(r) = &self.panels.resizing else { return };
         if !down {
-            self.resizing = None;
+            self.panels.resizing = None;
             return;
         }
         let dx = position.x - r.start_x;
         match r.panel {
-            Panel::Sidebar => self.sidebar_w = (r.start_w + dx).clamp(SIDEBAR_MIN_W.max(self.call_min_width()), PANEL_MAX),
-            Panel::Members => self.members_w = (r.start_w - dx).clamp(PANEL_MIN, PANEL_MAX),
+            Panel::Sidebar => self.panels.sidebar_w = (r.start_w + dx).clamp(SIDEBAR_MIN_W.max(self.call_min_width()), PANEL_MAX),
+            Panel::Members => self.panels.members_w = (r.start_w - dx).clamp(PANEL_MIN, PANEL_MAX),
         }
     }
 
     /// The thin strip between panels that can be dragged.
     pub(super) fn resize_handle(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str) {
-        let active = self.resizing.as_ref().is_some_and(|r| (id == "resize.sidebar") == (r.panel == Panel::Sidebar));
+        let active = self.panels.resizing.as_ref().is_some_and(|r| (id == "resize.sidebar") == (r.panel == Panel::Sidebar));
         let hot = ui.hovered(id) || active;
         let _h = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fixed(HANDLE_W)).height(Sizing::Grow).background(c(if hot { t.accent } else { Rgba::default() })).cursor(sturdy::ui::Cursor::ResizeHorizontal));
     }
@@ -131,6 +131,11 @@ impl ClientView {
 
     /// The person in the member lists with this account, from any server you share (for a name, picture and status in
     /// places that only know an account).
+    /// Whether this account is the person at this window ("me" is how some places name them).
+    pub(super) fn is_me(&self, account: &str) -> bool {
+        account == "me" || self.find_member(account).is_some_and(|m| m.is_me)
+    }
+
     pub(super) fn find_member(&self, account: &str) -> Option<&MemberSnap> {
         self.snapshot.guilds.iter().flat_map(|g| &g.members).find(|m| m.account == account)
     }
@@ -139,14 +144,14 @@ impl ClientView {
     pub(super) fn home_tabs(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let _row = ui.element(&ElementDesc::new().id("home.tabs".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
         for (tab, id, label) in [(HomeTab::Dms, "home.tab.dms", "DMs"), (HomeTab::Friends, "home.tab.friends", "Friends")] {
-            let active = self.home_tab == tab;
+            let active = self.panels.home_tab == tab;
             let hot = ui.hovered(id);
             {
                 let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(32.0)).background(c(if active { t.accent } else if hot { t.hover } else { t.raised })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
                 ui.text(label, &TextStyle { color: c(if active { t.accent_text } else { t.text }), font_size: 14, ..TextStyle::default() });
             }
             if ui.clicked(id) {
-                self.home_tab = tab;
+                self.panels.home_tab = tab;
             }
         }
     }
@@ -177,7 +182,7 @@ impl ClientView {
         {
             let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(40.0)).direction(Direction::LeftToRight).padding(Padding::symmetric(6, 4)).child_gap(10).background(c(if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
             let status = member.as_ref().and_then(|m| m.status);
-            self.avatar_with_status(ui, t, &format!("{id}.avatar"), account, &shown, member.as_ref().and_then(|m| m.card.as_ref()), 30.0, status, if hot { t.hover } else { t.sidebar }, 15.0, 50);
+            self.avatar_with_status(ui, t, &format!("{id}.avatar"), account, &shown, member.as_ref().and_then(|m| m.card.as_deref()), 30.0, status, if hot { t.hover } else { t.sidebar }, 15.0, 50);
             let _col = ui.element(&ElementDesc::new().id(format!("{id}.text")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).clip(Clip::horizontal()));
             ui.text(&shown, &text(t, 14, false));
             let sub = if !friend { "Wants to message you".to_owned() } else { member.as_ref().and_then(|m| m.card.as_ref()).map(|c| c.status_text.clone()).filter(|s| !s.is_empty()).or_else(|| status.map(|s| s.label().to_owned())).unwrap_or_else(|| "Offline".into()) };
@@ -340,17 +345,17 @@ pub(super) const TOUCH_TARGET: f32 = 44.0;
 impl ClientView {
     /// Once a frame: a finger dragging inside a scroll area scrolls it (with momentum), and whether a finger or a mouse is in use decides how big controls are.
     pub(super) fn touch_tend(&mut self, ui: &mut Ui<'_>) {
-        if !self.touch_scroll_on {
+        if !self.inputs.touch_scroll_on {
             let mut scroll = ui.scroll_settings();
             scroll.touch_drag_scroll = true;
             ui.set_scroll_settings(&scroll);
-            self.touch_scroll_on = true;
+            self.inputs.touch_scroll_on = true;
         }
-        self.touch = ui.pointer_is_touch();
+        self.inputs.touch = ui.pointer_is_touch();
     }
 
     /// How tall a control is that is `mouse` tall with a mouse: at least a fingertip when a finger is in use.
     pub(super) fn tap_height(&self, mouse: f32) -> f32 {
-        if self.touch { mouse.max(TOUCH_TARGET) } else { mouse }
+        if self.inputs.touch { mouse.max(TOUCH_TARGET) } else { mouse }
     }
 }

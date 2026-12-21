@@ -6,25 +6,21 @@
 pub mod admin;
 pub mod backup_cli;
 pub mod relay;
+mod start;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, bail};
-use cryptiom_adapter_local_eventing::LocalBus;
-use cryptiom_adapter_sqlite::SqliteStore;
-use cryptiom_configuration::{Config, GuildSection, IdentitySection, RealmTrust, Registration, Tls, secrets};
-use cryptiom_core::{AccountRef, IssuerId, UtcMicros};
-use cryptiom_crypto_suite::passphrase::Argon2Params;
-use cryptiom_crypto_suite::sign::{SigningKey, VerifyingKey};
-use cryptiom_delivery::{DeliveryError, DeliveryWorker, Dispatcher};
-use cryptiom_gateway::{GatewayState, HttpFederation, HttpLogSource, IdentityState, PinnedPeer, PolicyInfo, identity_router, policy_document, serve, serve_router};
-use cryptiom_guild_service::{DeviceDirectory, GuildService, GuildServiceConfig, LogSource, RealmPolicy};
-use cryptiom_identity_service::{IdentityConfig, IdentityService, RegistrationPolicy};
-use cryptiom_server_pki::{PrivateCa, SwappableCert, load_public_leaf, server_config_swappable};
-use cryptiom_server_trust::{InstallationKey, fingerprint};
-use cryptiom_storage::{Outbox, OutboxItem};
-use tokio::net::TcpListener;
+use adapter_sqlite::SqliteStore;
+use configuration::{Config, GuildSection, IdentitySection, RealmTrust, secrets};
+use shared_core::{AccountRef, IssuerId};
+use crypto_suite::passphrase::Argon2Params;
+use crypto_suite::sign::VerifyingKey;
+use delivery::{DeliveryError, Dispatcher};
+use gateway::{HttpLogSource, PinnedPeer};
+use guild_service::{DeviceDirectory, LogSource, RealmPolicy};
+use identity_service::IdentityService;
+use storage::OutboxItem;
 use tokio::sync::watch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,11 +51,11 @@ struct RealmPings {
     remote: Arc<HttpLogSource>,
 }
 
-impl cryptiom_guild_service::PingSink for RealmPings {
-    fn deliver(&self, deliveries: Vec<cryptiom_guild_service::Delivery>) {
-        let mut by_realm: std::collections::HashMap<IssuerId, Vec<cryptiom_pings::Parcel>> = std::collections::HashMap::new();
+impl guild_service::PingSink for RealmPings {
+    fn deliver(&self, deliveries: Vec<guild_service::Delivery>) {
+        let mut by_realm: std::collections::HashMap<IssuerId, Vec<shared_pings::Parcel>> = std::collections::HashMap::new();
         for d in deliveries {
-            by_realm.entry(d.account.issuer).or_default().push(cryptiom_pings::Parcel { subject: d.account.subject, token: d.token, ping: d.ping });
+            by_realm.entry(d.account.issuer).or_default().push(shared_pings::Parcel { subject: d.account.subject, token: d.token, ping: d.ping });
         }
         for (issuer, parcels) in by_realm {
             match &self.own {
@@ -81,15 +77,15 @@ struct PullOnly;
 
 impl Dispatcher for PullOnly {
     fn deliver(&self, _item: &OutboxItem, _recipients: &[AccountRef]) -> Result<(), DeliveryError> {
-        cryptiom_observability::counters::delivery("pull_only");
+        observability::counters::delivery("pull_only");
         Ok(())
     }
 }
 
-fn backup_key(cfg: &Config) -> anyhow::Result<Option<cryptiom_crypto_suite::hpke::HpkePublicKey>> {
+fn backup_key(cfg: &Config) -> anyhow::Result<Option<crypto_suite::hpke::HpkePublicKey>> {
     let Some(h) = &cfg.backup_public_key else { return Ok(None) };
     let raw: [u8; 32] = hex32(h).and_then(|v| v.try_into().ok()).context("backup_public_key is not 64 hex characters")?;
-    Ok(Some(cryptiom_crypto_suite::hpke::HpkePublicKey::from_bytes(&raw).context("backup_public_key is not a valid key")?))
+    Ok(Some(crypto_suite::hpke::HpkePublicKey::from_bytes(&raw).context("backup_public_key is not a valid key")?))
 }
 
 /// The realm address used when the operator names none: the first access name with this server's port.
@@ -98,7 +94,7 @@ fn default_realm_address(host: &str, port: u16) -> String {
 }
 
 fn hex32(s: &str) -> Option<Vec<u8>> {
-    cryptiom_core::hex::decode(s)
+    shared_core::hex::decode(s)
 }
 
 fn realm_policy(g: &GuildSection, own: Option<(IssuerId, VerifyingKey)>) -> anyhow::Result<RealmPolicy> {
@@ -132,7 +128,7 @@ fn realm_policy(g: &GuildSection, own: Option<(IssuerId, VerifyingKey)>) -> anyh
 }
 
 /// Pins each configured Identity Server: address, root certificate and installation key.
-fn pinned_peers(sources: &[cryptiom_configuration::IdentitySource]) -> anyhow::Result<std::collections::HashMap<IssuerId, PinnedPeer>> {
+fn pinned_peers(sources: &[configuration::IdentitySource]) -> anyhow::Result<std::collections::HashMap<IssuerId, PinnedPeer>> {
     let mut peers = std::collections::HashMap::new();
     for s in sources {
         let issuer = IssuerId::from_address(&s.realm_address).map_err(|e| anyhow::anyhow!("identity source {:?}: {e}", s.realm_address))?;
@@ -144,7 +140,7 @@ fn pinned_peers(sources: &[cryptiom_configuration::IdentitySource]) -> anyhow::R
             .context("identity source address resolves to nothing")?;
         let host = s.address.rsplit_once(':').map_or(s.address.as_str(), |(h, _)| h).trim_matches(['[', ']']).to_owned();
         let server_name = rustls::pki_types::ServerName::try_from(host).context("identity source host is not a valid DNS name or IP")?;
-        let tls = cryptiom_server_pki::client_config(&rustls::pki_types::CertificateDer::from(root))?;
+        let tls = server_pki::client_config(&rustls::pki_types::CertificateDer::from(root))?;
         peers.insert(issuer, PinnedPeer { addr, server_name, tls, installation_key: VerifyingKey::from_bytes(&key).context("installation public key")? });
     }
     Ok(peers)
@@ -180,7 +176,7 @@ fn http_sources(g: &GuildSection) -> anyhow::Result<HttpLogSource> {
     Ok(HttpLogSource::new(pinned_peers(&g.identity_sources)?, tokio::runtime::Handle::current()))
 }
 
-use cryptiom_constants::backend::server_runtime::BACKUP_USAGE;
+use constants::backend::server_runtime::BACKUP_USAGE;
 
 /// Shared `main`: `binary [config.toml]` runs the server; `binary admin <command...>` talks to a
 /// running one through its admin socket (config path from `CRYPTIOM_CONFIG`, default `cryptiom.toml`).
@@ -205,17 +201,19 @@ pub async fn main_entry(role: Role) -> anyhow::Result<()> {
     run(cfg, role).await
 }
 
-pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
+/// Does what every server does before its parts start: its data folder, its logging, and the key its databases are encrypted under.
+fn prepare_process(cfg: &Config) -> anyhow::Result<()> {
     std::fs::create_dir_all(&cfg.data_dir).context("creating data_dir")?;
-    cryptiom_observability::init_logging(&cfg.logging.level);
+    observability::init_logging(&cfg.logging.level);
     // Database files encrypted under the operator's key, when there is one: and never carried on without it in a build that cannot (see `adapter-sqlite::encryption`).
     if let Some(key) = secrets::database_key_from_env().context("reading the database key")? {
-        cryptiom_adapter_sqlite::set_database_key(&key).map_err(|e| anyhow::anyhow!("{e}"))?;
+        adapter_sqlite::set_database_key(&key).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
-    if matches!(role, Role::Relay) {
-        return relay::run(cfg).await;
-    }
-    let tls_cfg = cfg.tls.clone();
+    Ok(())
+}
+
+/// The parts of the configuration this role runs: its identity section and/or its guild section, which must be there.
+fn sections_for(cfg: &Config, role: Role) -> anyhow::Result<(Option<IdentitySection>, Option<GuildSection>)> {
     let want_identity = matches!(role, Role::Identity | Role::Both);
     let want_guild = matches!(role, Role::Guild | Role::Both);
     let identity_cfg = cfg.identity.clone().filter(|_| want_identity);
@@ -223,304 +221,28 @@ pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
     if (want_identity && identity_cfg.is_none()) || (want_guild && guild_cfg.is_none()) {
         bail!("this binary needs its section ([identity] and/or [guild]) in the config");
     }
+    Ok((identity_cfg, guild_cfg))
+}
 
-    // One Installation Key per installation; the CA root is derived from it, so a restart keeps every pin valid.
-    let key_bytes = secrets::load_or_create(&cfg.installation_key_file())?;
-    let installation = InstallationKey::from_bytes(&key_bytes);
-    let ca = PrivateCa::new(&installation)?;
-    // One certificate for both servers, swapped in place on renewal so nothing restarts.
-    let cert = match &tls_cfg {
-        Tls::Private { hosts } => {
-            let refs: Vec<&str> = hosts.iter().map(String::as_str).collect();
-            SwappableCert::new(ca.issue_leaf(&refs, 30)?)?
-        }
-        Tls::Public { cert_file, key_file, .. } => SwappableCert::new(load_public_leaf(cert_file, key_file)?)?,
-    };
-    let tls = server_config_swappable(cert.clone())?;
+pub async fn run(cfg: Config, role: Role) -> anyhow::Result<()> {
+    prepare_process(&cfg)?;
+    if matches!(role, Role::Relay) {
+        return relay::run(cfg).await;
+    }
+    let (identity_cfg, guild_cfg) = sections_for(&cfg, role)?;
+    let inst = start::Installation::prepare(&cfg)?;
     let (stop_tx, stop_rx) = watch::channel(false);
-    let ip_secret: [u8; 32] = cryptiom_crypto_suite::random::array()?;
-    if matches!(&cfg.tls, Tls::Private { .. }) {
-        std::fs::write(cfg.data_dir.join("root.der"), ca.root_der().as_ref())?;
-    }
-    println!("installation id : {}", installation.installation_id());
-    println!("fingerprint     : {}", fingerprint(&installation.public()));
-    match &cfg.tls {
-        Tls::Private { .. } => println!("pin this root   : {}", cfg.data_dir.join("root.der").display()),
-        Tls::Public { .. } => println!("TLS trust       : public certificate and operating-system trust roots"),
-    }
-    // Every name the certificate covers is advertised, in the order listed: put the local address first and the public
-    // one after it, and a person on the home network and a person outside both get in with the same link.
-    let enroll_hosts: Vec<String> = match &cfg.tls {
-        Tls::Private { hosts } | Tls::Public { hosts, .. } if !hosts.is_empty() => hosts.clone(),
-        _ => vec!["localhost".into()],
-    };
-    let with_port = |port: u16| enroll_hosts.iter().map(|h| if h.contains(':') && !h.starts_with('[') { format!("[{h}]:{port}") } else { format!("{h}:{port}") }).collect::<Vec<_>>().join(",");
-    let enroll = |addr: std::net::SocketAddr| cryptiom_pinned_tls::enroll::Enrollment {
-        address: with_port(addr.port()),
-        installation_key: installation.public().to_bytes(),
-        root_der: if matches!(&cfg.tls, Tls::Public { .. }) { vec![] } else { ca.root_der().as_ref().to_vec() },
-    }.to_link();
-
-    let mut tasks = tokio::task::JoinSet::new();
+    let mut tasks = start::Tasks::new();
+    let mut backups: start::Backups = vec![];
     let mut identity_svc = None;
-    let mut backups: Vec<(&'static str, Arc<dyn cryptiom_storage::Backup>)> = vec![];
     let mut directory: Option<Arc<DeviceDirectory>> = None;
-
-    if let Some(IdentitySection { listen, realm_address, registration, peers, passkeys }) = identity_cfg {
-        let realm_key = SigningKey::from_bytes(&secrets::load_or_create(&cfg.realm_key_file())?);
-        let policy = match registration {
-            Registration::InviteOnly => RegistrationPolicy::InviteOnly,
-            Registration::Open { pow_bits, per_prefix_per_day } => RegistrationPolicy::Open { pow_bits, pow_params: POW_PARAMS, per_prefix_per_day },
-            Registration::Approval { pow_bits, per_prefix_per_day, max_pending } => RegistrationPolicy::Approval { pow_bits, pow_params: POW_PARAMS, per_prefix_per_day, max_pending },
-        };
-        let registration_info = match &policy {
-            RegistrationPolicy::InviteOnly => cryptiom_gateway::RegistrationInfo { mode: "invite-only", pow_bits: 0, pow_memory_kib: 0, pow_iterations: 0, pow_parallelism: 0 },
-            RegistrationPolicy::Open { pow_bits, pow_params, .. } => cryptiom_gateway::RegistrationInfo { mode: "open", pow_bits: *pow_bits, pow_memory_kib: pow_params.memory_kib, pow_iterations: pow_params.iterations, pow_parallelism: pow_params.parallelism },
-            RegistrationPolicy::Approval { pow_bits, pow_params, .. } => cryptiom_gateway::RegistrationInfo { mode: "approval", pow_bits: *pow_bits, pow_memory_kib: pow_params.memory_kib, pow_iterations: pow_params.iterations, pow_parallelism: pow_params.parallelism },
-        };
-        let identity_store = Arc::new(SqliteStore::open_identity(&cfg.identity_db())?);
-        backups.push(("identity", identity_store.clone()));
-        let svc = Arc::new(IdentityService::new(
-            identity_store,
-            IdentityConfig { password: Default::default(), realm_address: realm_address.unwrap_or_else(|| default_realm_address(enroll_hosts.first().map_or("localhost", String::as_str), listen.port())), realm_key, installation: installation.installation_id(), policy },
-            Arc::new(UtcMicros::now),
-        ).map_err(|e| anyhow::anyhow!("{e}"))?);
-        // Every identity console says who runs the server, and a brand-new server hands out its one-time setup code.
-        println!("admin           : the first user to register on this identity server is given admin rights over it");
-        match svc.arm_setup_code().map_err(|e| anyhow::anyhow!("{e}"))? {
-            Some(code) => {
-                println!("setup code      : {code}");
-                println!("                  (give this to the person who will run the server; it is needed to make the first account, and stops working once");
-                println!("                  that account exists. After that, only codes the admin makes let anyone else register on an invite-only server.)");
-            }
-            None => println!("setup code      : not needed (this server already has accounts)"),
-        }
-        println!("realm address   : {} (the name this realm is known by; accounts are numbers @ this address)", svc.realm_address());
-        println!("realm issuer    : {}", svc.issuer());
-        println!("realm public key: {}", svc.realm_public_key().to_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>());
-        let listener = TcpListener::bind(listen).await.with_context(|| format!("binding identity listener {listen}"))?;
-        println!("identity server : https://{}", listener.local_addr()?);
-        println!("port forward    : tcp {} (identity)", listener.local_addr()?.port());
-        println!("enroll (identity): {}", enroll(listener.local_addr()?));
-        // Everything a standalone Guild Server needs to trust this realm, ready to copy (public values only).
-        let guild_conf = format!(
-            "# Generated by the Identity Server at {data}.\n# A Guild Server for the people of this realm, on this machine or any machine that can reach it. Copy this file to\n# that machine, adjust the two marked values, and start `guild-server guild-server.toml`. The link below carries the\n# realm's addresses, key and certificate, so nothing else needs copying, and the two servers can start in any order.\nprofile = \"{profile}\"\ndata_dir = \"./guild-data\"   # ADJUST: where the guild server keeps its data (a different folder from this realm's)\n\n[tls]\nmode = \"private\"\n# ADJUST: the names or IPs people use to reach the guild server, the local one first. On this same machine these\n# are the same as the realm's.\nhosts = [{hosts}]\n\n[guild]\nlisten = \"0.0.0.0:7443\"\n# Every realm is welcome except the ones listed here (by realm address).\nrealms = {{ policy = \"open\", denied = [] }}\n# This realm, learned by the link its Identity Server prints. Add other realms you want known from the start.\nrealm_links = [\"{link}\"]\n",
-            data = cfg.data_dir.display(),
-            profile = match cfg.profile { cryptiom_configuration::Profile::Personal => "personal", _ => "small-community" },
-            hosts = enroll_hosts.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(", "),
-            link = enroll(listener.local_addr()?),
-        );
-        std::fs::write(cfg.data_dir.join("guild-server.toml"), guild_conf).context("writing guild-server.toml")?;
-        println!("guild setup     : {} (copy it and root.der to the guild server)", cfg.data_dir.join("guild-server.toml").display());
-        let state = Arc::new(IdentityState::new(svc.clone(), InstallationKey::from_bytes(&key_bytes), Arc::new(policy_document(&PolicyInfo { log_ip_prefixes: cfg.logging.log_ip_prefixes, registration: Some(registration_info), ..Default::default() }))));
-        tasks.spawn(serve_router(listener, tls.clone(), identity_router(state), Arc::new(InstallationKey::from_bytes(&key_bytes)), ip_secret, Arc::new(|_| {}), stop_rx.clone()));
-        // What the team chose in Settings last time wins over the file; until they choose, the file stands.
-        svc.init_passkeys(passkeys.map(|p| cryptiom_auth_passkey::RelyingParty { rp_id: p.rp_id, origins: p.origins })).map_err(|e| anyhow::anyhow!("{e}"))?;
-        match svc.passkey_relying_party() {
-            Some(rp) => println!("passkeys        : on, for {} (the admin can change this in Settings, Identity Server)", rp.rp_id),
-            None => println!("passkeys        : off (the admin can turn them on in Settings, Identity Server, or with [identity.passkeys] in the configuration file)"),
-        }
-        // Direct messages to and from other realms.
-        if !peers.is_empty() {
-            let fed = Arc::new(HttpFederation::new(pinned_peers(&peers)?, tokio::runtime::Handle::current()));
-            svc.enable_federation(cryptiom_identity_service::dm::Federation { installation_key: InstallationKey::from_bytes(&key_bytes), peers: fed.clone(), out: fed });
-            println!("dm federation  : {} peer realm(s)", peers.len());
-        }
-        // Relay retries every few seconds; expired mail is swept hourly.
-        {
-            let (svc, mut stop) = (svc.clone(), stop_rx.clone());
-            tasks.spawn(async move {
-                let mut sweeps = 0u32;
-                loop {
-                    tokio::select! {
-                        _ = stop.changed() => return Ok(()),
-                        _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                            let s = svc.clone();
-                            if let Ok(stats) = tokio::task::spawn_blocking(move || s.pump_outbound()).await
-                                && stats.dead > 0
-                            {
-                                tracing::error!(dead = stats.dead, "direct messages could not be relayed and were parked");
-                            }
-                            sweeps += 1;
-                            if sweeps.is_multiple_of(720) {
-                                let s = svc.clone();
-                                let _ = tokio::task::spawn_blocking(move || s.dm_sweep()).await;
-                            }
-                        }
-                    }
-                }
-            });
-        }
-        identity_svc = Some(svc);
+    if let Some(section) = identity_cfg {
+        identity_svc = Some(start::identity::start(&cfg, &inst, section, &mut tasks, &stop_rx, &mut backups).await?);
     }
-
-    if let Some(g) = guild_cfg {
-        let dir = Arc::new(DeviceDirectory::new(realm_policy(&g, identity_svc.as_ref().map(|i| (i.issuer(), i.realm_public_key())))?, Arc::new(UtcMicros::now)));
-        let store = Arc::new(SqliteStore::open_guild(&cfg.guild_db())?);
-        backups.push(("guild", store.clone()));
-        let bus = LocalBus::new(1024);
-        let bus_for_ws = bus.clone();
-        let svc = Arc::new(GuildService::new(store.clone(), Arc::new(bus), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&key_bytes) }));
-        // Anyone in a call who has stopped sending heartbeats (a closed or crashed app) is dropped from it, and everyone watching is told.
-        {
-            let (svc, mut stop) = (svc.clone(), stop_rx.clone());
-            tasks.spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = stop.changed() => return Ok(()),
-                        _ = tokio::time::sleep(Duration::from_secs(cryptiom_constants::backend::guild_service::voice::SWEEP_SECS)) => {
-                            let s = svc.clone();
-                            if let Ok(dropped) = tokio::task::spawn_blocking(move || s.sweep_voice()).await
-                                && dropped > 0
-                            {
-                                tracing::info!(dropped, "people with no heartbeat were taken out of their calls");
-                            }
-                        }
-                    }
-                }
-            });
-        }
-        // Messages in channels that expire are looked for, now and then (see `GuildService::sweep_expired`: it decides which channels are due, so this only has to ask).
-        {
-            let (svc, mut stop) = (svc.clone(), stop_rx.clone());
-            tasks.spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = stop.changed() => return Ok(()),
-                        _ = tokio::time::sleep(Duration::from_secs(cryptiom_constants::backend::guild_service::expiry::TICK_SECS)) => {
-                            let s = svc.clone();
-                            if let Ok(removed) = tokio::task::spawn_blocking(move || s.sweep_expired()).await
-                                && removed > 0
-                            {
-                                tracing::info!(removed, "messages expired and were deleted");
-                            }
-                        }
-                    }
-                }
-            });
-        }
-        if g.recovery_minutes > 0 {
-            svc.enter_recovery(std::time::Duration::from_secs(u64::from(g.recovery_minutes) * 60));
-            println!("recovery        : accepting only events signed before now, and no new messages, for {} minutes (restored from a backup)", g.recovery_minutes);
-        }
-        if let Some(m) = &g.media_relay {
-            let raw: [u8; 32] = hex32(&m.public_key).and_then(|v| v.try_into().ok()).context("guild.media_relay.public_key is not 64 hex characters")?;
-            let public_key = cryptiom_crypto_suite::hpke::HpkePublicKey::from_bytes(&raw).context("guild.media_relay.public_key is not a valid key")?;
-            svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: m.address.clone(), public_key });
-        }
-        // One process, one config: run the media relay here too, and point this server at it.
-        if g.media_relay.is_none() && cfg.relay.is_some() {
-            let own = InstallationKey::from_bytes(&key_bytes).public();
-            let (relay_core, listen) = relay::build_with(&cfg, &[own])?;
-            let socket = tokio::net::UdpSocket::bind(listen).await.with_context(|| format!("binding relay socket {listen}"))?;
-            let port = socket.local_addr()?.port();
-            svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: with_port(port), public_key: relay_core.public_key() });
-            println!("voice relay     : udp://{} (in this process)", socket.local_addr()?);
-            println!("port forward    : udp {port} (voice)");
-            let mut stop = stop_rx.clone();
-            tasks.spawn(async move { relay::serve(socket, relay_core, async move { let _ = stop.changed().await; }).await.map_err(std::io::Error::other) });
-        }
-        let mut state = GatewayState::new(svc.clone(), InstallationKey::from_bytes(&key_bytes)).with_events(Arc::new(move || bus_for_ws.subscribe()));
-        let open_realms = match &g.realms {
-            RealmTrust::Open { allow_private_addresses, .. } => Some(allow_private_addresses.unwrap_or_else(|| enroll_hosts.iter().all(|h| is_local_name(h)))),
-            RealmTrust::Allowlist { .. } => None,
-        };
-        let remote = Arc::new(http_sources(&g)?.allow_private_addresses(open_realms == Some(true)));
-        if open_realms == Some(true) {
-            println!("realms          : this server will also learn realms on private networks");
-        }
-        for link in g.realm_links.clone() {
-            let (source, dir, mut stop) = (remote.clone(), svc.directory_arc(), stop_rx.clone());
-            // Detached: it ends when it succeeds, and a finished task in `tasks` would stop the whole server.
-            tokio::spawn(async move {
-                loop {
-                    let (s, d, l) = (source.clone(), dir.clone(), link.clone());
-                    match tokio::task::spawn_blocking(move || s.introduce(&l, |address, key| d.introduce_realm(address, key).is_ok())).await {
-                        Ok(Ok(issuer)) => {
-                            tracing::info!(realm = %issuer, "learned a realm from its link");
-                            return;
-                        }
-                        Ok(Err(e)) => tracing::warn!(error = %e, "could not learn a realm from its link yet; retrying"),
-                        Err(_) => {}
-                    }
-                    tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs(5)) => {}
-                        _ = stop.changed() => return,
-                    }
-                }
-            });
-        }
-        svc.set_ping_sink(Arc::new(RealmPings { own: identity_svc.clone(), remote: remote.clone() }));
-        match &identity_svc {
-            // The co-located realm answers in process; any other realm over the network.
-            Some(i) if open_realms.is_some() => state = state.with_log_source(Arc::new(InProcessThenRemote { own: InProcessLogs(i.clone()), remote: remote.clone() })),
-            Some(i) => state = state.with_log_source(Arc::new(InProcessLogs(i.clone()))),
-            None => state = state.with_log_source(remote.clone()),
-        }
-        if open_realms.is_some() {
-            state = state.with_introductions(remote);
-        }
-        let realm_kind = if matches!(g.realms, RealmTrust::Open { .. }) { "open" } else { "allowlist" };
-        state = state.with_policy(policy_document(&PolicyInfo { log_ip_prefixes: cfg.logging.log_ip_prefixes, realm_policy: realm_kind, ..Default::default() }));
-        directory = Some(svc.directory_arc());
-        let listener = TcpListener::bind(g.listen).await.with_context(|| format!("binding guild listener {}", g.listen))?;
-        println!("guild server    : https://{}", listener.local_addr()?);
-        println!("port forward    : tcp {} (guild)", listener.local_addr()?.port());
-        let own_key: String = installation.public().to_bytes().iter().map(|x| format!("{x:02x}")).collect();
-        println!("guild public key: {own_key}   (a standalone voice relay lists this in trusted_guilds)");
-        let relay_conf = format!(
-            "# Generated by the Guild Server at {data}.\n# A standalone voice relay for this guild server: copy to the relay host, adjust, and start `voice-relay relay.toml`.\nprofile = \"personal\"\ndata_dir = \"./relay-data\"   # ADJUST\n\n[tls]\nmode = \"private\"\nhosts = [\"RELAY-HOST\"]   # ADJUST (unused by the relay itself, required by the config format)\n\n[relay]\nlisten = \"0.0.0.0:7444\"   # UDP\ntrusted_guilds = [\"{own_key}\"]\n",
-            data = cfg.data_dir.display(),
-        );
-        std::fs::write(cfg.data_dir.join("relay.toml"), relay_conf).context("writing relay.toml")?;
-        println!("enroll (guild)   : {}", enroll(listener.local_addr()?));
-        tasks.spawn(serve(listener, tls.clone(), Arc::new(state), Arc::new(InstallationKey::from_bytes(&key_bytes)), ip_secret, stop_rx.clone()));
-
-        // Delivery worker: claims outbox items, rechecks who may read, and retries or dead-letters failures.
-        let mut stop = stop_rx.clone();
-        tasks.spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = stop.changed() => return Ok(()),
-                    _ = tokio::time::sleep(Duration::from_millis(500)) => {
-                        let (store, svc) = (store.clone(), svc.clone());
-                        let report = tokio::task::spawn_blocking(move || {
-                            DeliveryWorker { outbox: &*store as &dyn Outbox, audience: &*svc, dispatcher: &PullOnly, lease_secs: 30 }.run_once(UtcMicros::now().as_unix_micros(), 100)
-                        })
-                        .await;
-                        if let Ok(Ok(r)) = report
-                            && r.dead_lettered > 0
-                        {
-                            tracing::error!(dead_lettered = r.dead_lettered, "messages were dead-lettered");
-                        }
-                    }
-                }
-            }
-        });
+    if let Some(section) = guild_cfg {
+        directory = Some(start::guild::start(&cfg, &inst, section, &identity_svc, &mut tasks, &stop_rx, &mut backups).await?);
     }
-
-    // Certificate renewal: private leaves are reissued daily (they live 30 days); public certificates are re-read hourly.
-    {
-        let (cert, tls_cfg, mut stop) = (cert.clone(), tls_cfg.clone(), stop_rx.clone());
-        tasks.spawn(async move {
-            let period = if matches!(tls_cfg, Tls::Private { .. }) { Duration::from_secs(24 * 3600) } else { Duration::from_secs(3600) };
-            loop {
-                tokio::select! {
-                    _ = stop.changed() => return Ok(()),
-                    _ = tokio::time::sleep(period) => {
-                        let leaf = match &tls_cfg {
-                            Tls::Private { hosts } => ca.issue_leaf(&hosts.iter().map(String::as_str).collect::<Vec<_>>(), 30),
-                            Tls::Public { cert_file, key_file, .. } => load_public_leaf(cert_file, key_file),
-                        };
-                        match leaf.and_then(|l| cert.replace(l)) {
-                            Ok(()) => tracing::info!("TLS certificate renewed"),
-                            Err(e) => tracing::error!(error = %e, "TLS certificate renewal failed; keeping the current one"),
-                        }
-                    }
-                }
-            }
-        });
-    }
+    start::renew_certificate(&mut tasks, &stop_rx, &inst);
     // The operator's admin socket.
     {
         let ctx = Arc::new(admin::AdminCtx { identity: identity_svc.clone(), directory, backups, backup_key: backup_key(&cfg)? });

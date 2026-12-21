@@ -135,9 +135,9 @@ impl Client {
                 };
                 // A channel made in a category starts with the category's permissions (all but what its maker may not grant); the category is its template.
                 let held = state.base_permissions(&c.me.account);
-                let inherited: Vec<cryptiom_guild_state::Overwrite> = parent
+                let inherited: Vec<guild_state::Overwrite> = parent
                     .and_then(|p| state.channel(&p))
-                    .map(|p| p.overwrites.iter().map(|o| cryptiom_guild_state::Overwrite { allow: o.allow & held, ..*o }).collect())
+                    .map(|p| p.overwrites.iter().map(|o| guild_state::Overwrite { allow: o.allow & held, ..*o }).collect())
                     .unwrap_or_default();
                 let ch = Channel {
                     id: channel,
@@ -168,7 +168,7 @@ impl Client {
                 }
                 // A voice channel's text chat is made by the guild state machine; someone has to start that channel's keys too.
                 let state = conn.state(session, guild, &mut c.ident, &mut c.peers)?;
-                let companion = cryptiom_guild_state::companion_id(&channel);
+                let companion = guild_state::companion_id(&channel);
                 let chat = conn.open_channel(session, &c.me, &c.dev, &state, companion)?;
                 Ok(Some((first, Some((chat, companion)))))
             })
@@ -212,7 +212,7 @@ impl Client {
         let moves = moves
             .iter()
             .map(|(id, parent, position)| {
-                Ok(cryptiom_guild_state::ChannelMove {
+                Ok(guild_state::ChannelMove {
                     channel_id: ChannelId::from_bytes(unhex(id)?),
                     parent: parent
                         .as_deref()
@@ -227,7 +227,7 @@ impl Client {
     }
 
     /// Replaces what a channel or category allows and denies each party. The attached text channel of a voice channel follows it.
-    pub fn set_channel_permissions(&mut self, guild: &GuildId, channel: &str, overwrites: &[cryptiom_client_model::app::OverwriteSnap]) -> Result<()> {
+    pub fn set_channel_permissions(&mut self, guild: &GuildId, channel: &str, overwrites: &[client_model::app::OverwriteSnap]) -> Result<()> {
         let id = ChannelId::from_bytes(unhex(channel)?);
         let list = overwrites_from(overwrites)?;
         self.change_channel(guild, id, move |ch, _| {
@@ -250,7 +250,7 @@ impl Client {
     /// Sets how long a channel's messages live before its server deletes them: 0 for ever, else at least a minute and less than six months. Needs permission to manage the
     /// channel. (A voice channel's setting is its chat's.)
     pub fn set_message_expiry(&mut self, guild: &GuildId, channel: &ChannelId, secs: u32) -> Result<()> {
-        use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+        use constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
         if secs != 0 && !(EXPIRE_MIN_SECS..EXPIRE_LIMIT_SECS).contains(&secs) {
             return Err(local("messages can live for at least a minute and for less than six months"));
         }
@@ -291,7 +291,7 @@ impl Client {
         self.guild_event(guild, EventBody::ChannelDelete { channel_id: id })?;
         live_mut!(self, gi)
             .channels
-            .retain(|c| c.id != id && c.id != cryptiom_guild_state::companion_id(&id));
+            .retain(|c| c.id != id && c.id != guild_state::companion_id(&id));
         self.save()
     }
 
@@ -306,7 +306,7 @@ impl Client {
                 // The guild's name goes in the invite sealed under the code, so the page that shows the invite can say where it leads without the server being able to read it.
                 let ring = c.name_ring(gi);
                 let preview = cbor::to_bytes(&Obj::new().put(0, ring.name(state.meta(), Kind::Guild)).put(1, ring.to_value()).build());
-                let home = Some((home.address.clone(), cryptiom_core::InstallationId::from_installation_key(&home.installation_key)));
+                let home = Some((home.address.clone(), shared_core::InstallationId::from_installation_key(&home.installation_key)));
                 conn.create_invite(session, &c.me, &state, &server.address, settings, preview, home)
             })
         })?;

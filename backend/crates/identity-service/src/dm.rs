@@ -14,23 +14,23 @@
 
 use std::sync::Arc;
 
-use cryptiom_core::{AccountRef, ErrorCode, IssuerId, ProtocolError, UtcMicros};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_dm::{DmEnvelope, RelayFrame};
-use cryptiom_rate_limit::Limit;
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_sessions::{SessionInfo, Token};
-use cryptiom_storage::{AccountStatus, DmItem, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm};
+use shared_core::{AccountRef, ErrorCode, IssuerId, ProtocolError, UtcMicros};
+use crypto_suite::hash::sha256;
+use crypto_suite::sign::VerifyingKey;
+use shared_dm::{DmEnvelope, RelayFrame};
+use rate_limit::Limit;
+use server_trust::InstallationKey;
+use sessions::{SessionInfo, Token};
+use storage::{AccountStatus, DmItem, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm};
 
 use crate::{IdentityService, perr, store_err};
 
-pub use cryptiom_constants::backend::identity_service::dm::RETENTION_MICROS;
-pub use cryptiom_constants::backend::identity_service::dm::MAX_RELAY_ATTEMPTS;
+pub use constants::backend::identity_service::dm::RETENTION_MICROS;
+pub use constants::backend::identity_service::dm::MAX_RELAY_ATTEMPTS;
 pub const LIMITS: DmLimits = DmLimits { max_items: 10_000, max_requests_per_sender: 5, max_request_senders: 50 };
 
-use cryptiom_constants::backend::identity_service::dm::OP_SEND;
-use cryptiom_constants::backend::identity_service::dm::OP_INCOMING;
+use constants::backend::identity_service::dm::OP_SEND;
+use constants::backend::identity_service::dm::OP_INCOMING;
 
 /// Which other realms this server talks to, and the installation key each is pinned to.
 pub trait PeerDirectory: Send + Sync {
@@ -106,7 +106,7 @@ impl<S: IdentityStore> IdentityService<S> {
             return Err(perr(ErrorCode::Forbidden, "the envelope names another sender or device"));
         }
         env.check_fresh(now).map_err(|_| perr(ErrorCode::ClockSkew, "the envelope is stale or from the future"))?;
-        self.rate(OP_SEND, cryptiom_core::prefix(&sha256(&[info.account.issuer.as_bytes().as_slice(), info.account.subject.as_bytes().as_slice()].concat())), Limit::new(60, 60, 30))?;
+        self.rate(OP_SEND, shared_core::prefix(&sha256(&[info.account.issuer.as_bytes().as_slice(), info.account.subject.as_bytes().as_slice()].concat())), Limit::new(60, 60, 30))?;
         let key = self.load_log(&info.account)?.active_device(&info.device, now).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?.verifying_key().map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?;
         env.verify(&key).map_err(|_| perr(ErrorCode::InvalidSignature, "the envelope signature does not verify"))?;
 
@@ -197,7 +197,7 @@ impl<S: IdentityStore> IdentityService<S> {
             false
         } else {
             // Bound what one remote account can push at one server, whatever the recipient's settings.
-            let sender_key: [u8; 16] = cryptiom_core::prefix(&sha256(&[env.sender.issuer.as_bytes().as_slice(), env.sender.subject.as_bytes().as_slice()].concat()));
+            let sender_key: [u8; 16] = shared_core::prefix(&sha256(&[env.sender.issuer.as_bytes().as_slice(), env.sender.subject.as_bytes().as_slice()].concat()));
             self.rate(OP_INCOMING, sender_key, Limit::new(120, 60, 60))?;
             match self.store.dm_relation(&env.recipient, &env.sender).map_err(store_err)? {
                 Some(DmRelation::Blocked) => return Err(perr(ErrorCode::Forbidden, "this person has blocked you, so your message was not delivered")),
@@ -229,7 +229,7 @@ impl<S: IdentityStore> IdentityService<S> {
     /// session and is rate limited, so it cannot be used to enumerate the realm.
     pub fn lookup_handle(&self, access: &Token, handle: &str) -> Result<AccountRef, ProtocolError> {
         let info = self.session(access)?;
-        self.rate(9, *info.account.subject.as_bytes(), cryptiom_rate_limit::Limit::new(30, 60, 30))?;
+        self.rate(9, *info.account.subject.as_bytes(), rate_limit::Limit::new(30, 60, 30))?;
         match self.store.account_by_handle(&info.account.issuer, &handle.trim().to_lowercase()).map_err(store_err)? {
             Some(a) if a.status == AccountStatus::Active => Ok(AccountRef::new(info.account.issuer, a.subject)),
             // Pending, suspended and deleted accounts look the same as missing ones.
@@ -240,7 +240,7 @@ impl<S: IdentityStore> IdentityService<S> {
     /// The username of an account of this realm, for showing member lists. Needs a session; rate limited.
     pub fn handle_of(&self, access: &Token, account: &AccountRef) -> Result<String, ProtocolError> {
         let info = self.session(access)?;
-        self.rate(10, *info.account.subject.as_bytes(), cryptiom_rate_limit::Limit::new(240, 60, 240))?;
+        self.rate(10, *info.account.subject.as_bytes(), rate_limit::Limit::new(240, 60, 240))?;
         match self.store.account(&account.issuer, &account.subject).map_err(store_err)? {
             Some(a) if a.status == AccountStatus::Active && account.issuer == info.account.issuer => Ok(a.handle),
             _ => Err(perr(ErrorCode::NotFound, "no such account")),

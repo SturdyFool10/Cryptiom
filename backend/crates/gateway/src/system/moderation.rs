@@ -4,9 +4,9 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops_sending_until_it_ends() {
-    use cryptiom_client::{Client, RoleSpec};
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, RoleSpec};
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -75,7 +75,7 @@ async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops
         alice.set_nickname(&gid, &carol_id, "").unwrap();
 
         // The server's profile: its owner sets it, a member who may not cannot, and members who have not chosen start from its default.
-        use cryptiom_client::ServerProfile;
+        use frontend_client::ServerProfile;
         let about = ServerProfile { name: "Cozy Corner".into(), description: "  A small place to talk about games.  ".into(), traits: vec!["Friendly".into(), "  Night   owls ".into(), String::new(), "x".repeat(60)], default_notify: Some(2) };
         assert!(bob.set_server_profile(&gid, &about).is_err(), "bob may not manage the server");
         assert!(alice.set_server_profile(&gid, &ServerProfile { name: "x".into(), ..about.clone() }).is_err(), "a name needs 2 characters");
@@ -86,9 +86,9 @@ async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops
         assert_eq!(seen.description, "A small place to talk about games.");
         assert_eq!(seen.traits, vec!["Friendly".to_string(), "Night owls".to_string(), "x".repeat(24)], "cleaned, and cut to fit");
         assert_eq!(bob.guilds()[0].name, "Cozy Corner", "the new name shows");
-        assert_eq!(bob.ping_level(&gid), cryptiom_pings::Level::All, "bob has not chosen, so the server's default applies");
-        bob.set_ping_level(&gid, cryptiom_pings::Level::Nothing).unwrap();
-        assert_eq!(bob.ping_level(&gid), cryptiom_pings::Level::Nothing, "what he chose wins");
+        assert_eq!(bob.ping_level(&gid), shared_pings::Level::All, "bob has not chosen, so the server's default applies");
+        bob.set_ping_level(&gid, shared_pings::Level::Nothing).unwrap();
+        assert_eq!(bob.ping_level(&gid), shared_pings::Level::Nothing, "what he chose wins");
 
         // A timeout: carol is told to be quiet for a while. She can no longer send; alice, the owner, can still reach her.
         bob.poll().unwrap();
@@ -110,9 +110,9 @@ async fn newcomers_get_the_default_role_a_role_can_be_edited_and_a_timeout_stops
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn roles_kicks_and_bans_work_and_a_removed_member_loses_the_keys() {
-    use cryptiom_client::Client;
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -193,8 +193,8 @@ async fn roles_kicks_and_bans_work_and_a_removed_member_loses_the_keys() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_can_leave_a_guild_but_the_owner_cannot_and_the_rest_keep_talking() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -241,8 +241,8 @@ async fn a_member_can_leave_a_guild_but_the_owner_cannot_and_the_rest_keep_talki
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_kick_rotates_every_key_first_cuts_access_last_and_the_kicked_device_destroys_everything() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -258,7 +258,7 @@ async fn a_kick_rotates_every_key_first_cuts_access_last_and_the_kicked_device_d
         bob.join(&invite).unwrap();
         carol.join(&invite).unwrap();
         alice.poll().unwrap();
-        let ids = |c: &Client| -> Vec<cryptiom_core::ChannelId> { c.guilds()[0].channels.iter().map(|ch| ch.id).collect() };
+        let ids = |c: &Client| -> Vec<shared_core::ChannelId> { c.guilds()[0].channels.iter().map(|ch| ch.id).collect() };
         let all_channels = ids(&bob);
         assert!(all_channels.len() >= 3, "text, voice and the voice chat");
         bob.send(&gid, &general, "bob's secret history").unwrap();
@@ -303,8 +303,8 @@ async fn a_kick_rotates_every_key_first_cuts_access_last_and_the_kicked_device_d
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_rotated_out_by_an_interrupted_removal_gets_back_in_and_nobody_is_half_removed() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -340,8 +340,8 @@ async fn a_member_rotated_out_by_an_interrupted_removal_gets_back_in_and_nobody_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_posts_plain_unverified_text_until_it_is_revoked() {
-    use cryptiom_client::{Client, InviteSettings};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, InviteSettings};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -406,8 +406,8 @@ async fn a_webhook_posts_plain_unverified_text_until_it_is_revoked() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_channel_shows_exactly_who_holds_its_keys_and_it_changes_when_someone_is_removed() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -451,8 +451,8 @@ async fn a_channel_shows_exactly_who_holds_its_keys_and_it_changes_when_someone_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_restored_from_an_older_backup_is_noticed_and_repaired_by_the_people_who_signed() {
-    use cryptiom_client::{Client, InviteSettings};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, InviteSettings};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -502,7 +502,7 @@ async fn a_server_restored_from_an_older_backup_is_noticed_and_repaired_by_the_p
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_refuses_channel_changes_from_people_without_the_permission_and_orders_the_list() {
-    use cryptiom_client::{Client, NewChannel};
+    use frontend_client::{Client, NewChannel};
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -514,7 +514,7 @@ async fn the_server_refuses_channel_changes_from_people_without_the_permission_a
         bob.join(&alice.invite(&gid).unwrap()).unwrap();
 
         let info = alice.create_channel(&gid, "Info", NewChannel::Category, None).unwrap();
-        let (info_hex, id_hex) = (hex_of(&info), |c: &cryptiom_core::ChannelId| hex_of(c));
+        let (info_hex, id_hex) = (hex_of(&info), |c: &shared_core::ChannelId| hex_of(c));
         let rules = alice.create_channel(&gid, "rules", NewChannel::Text, Some(&info_hex)).unwrap();
         let lounge = alice.create_channel(&gid, "lounge", NewChannel::Voice, Some(&info_hex)).unwrap();
         let names = |c: &Client| c.admin(&gid).unwrap().layout.iter().map(|l| (l.name.clone(), l.parent.clone())).collect::<Vec<_>>();
@@ -552,10 +552,10 @@ async fn the_server_refuses_channel_changes_from_people_without_the_permission_a
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_role_can_have_a_moving_gradient_a_glow_and_an_icon_and_a_card_a_clan_tag() {
-    use cryptiom_client::card::Card;
-    use cryptiom_client::{Client, RoleSpec};
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::card::Card;
+    use frontend_client::{Client, RoleSpec};
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -566,7 +566,7 @@ async fn a_role_can_have_a_moving_gradient_a_glow_and_an_icon_and_a_card_a_clan_
         let (mut alice, mut bob) = (mk("alice"), mk("bob"));
         let gid = alice.create_guild(&guild_link, "Looks").unwrap();
         let icon = "ab".repeat(32);
-        use cryptiom_client_model::app::{Motion, NameGradient};
+        use client_model::app::{Motion, NameGradient};
         let flow = NameGradient { colors: vec![0xFF0000, 0x00FF00, 0x0000FF], positions: vec![0, 30, 100], angle: 135, motion: Motion::Backward, speed: 60, ..Default::default() };
         // Not a gradient (one color), a gradient that is too long (cut), an icon that is not a hash (dropped): the look is kept to what can be drawn.
         alice.create_role_with(&gid, &RoleSpec { name: "Glowing".into(), color: 0x111111, gradient: flow.clone(), bloom: 100, hoist: true, icon: icon.clone(), permissions: Permissions::DEFAULT_EVERYONE.bits(), default: true }).unwrap();

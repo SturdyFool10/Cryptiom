@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-client"
+name = "frontend-client"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,47 +10,42 @@ workspace = true
 
 [features]
 # DeepFilterNet3's low-latency model (10 ms of delay instead of 30) in place of the standard one.
-low-latency-isolation = ["cryptiom-isolation/low-latency"]
+low-latency-isolation = ["frontend-isolation/low-latency"]
 
 [dependencies]
 tungstenite = { workspace = true }
-cryptiom-isolation = { workspace = true }
-cryptiom-constants = { workspace = true }
-flacenc = { workspace = true }
-claxon = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-account-vault = { workspace = true }
-cryptiom-attachments = { workspace = true }
-cryptiom-client-model = { workspace = true }
-cryptiom-webcam = { workspace = true }
+frontend-isolation = { workspace = true }
+constants = { workspace = true }
+client-base = { workspace = true }
+client-media = { workspace = true }
+account-keys = { workspace = true }
+account-vault = { workspace = true }
+shared-attachments = { workspace = true }
+client-model = { workspace = true }
+webcam = { workspace = true }
 zeroize = { workspace = true }
-cryptiom-auth-native = { workspace = true }
-cryptiom-auth-recovery = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-eula = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-dm = { workspace = true }
-cryptiom-group-keys = { workspace = true }
-cryptiom-invites = { workspace = true }
-cryptiom-guild-state = { workspace = true }
-cryptiom-messaging = { workspace = true }
+auth-recovery = { workspace = true }
+shared-core = { workspace = true }
+eula = { workspace = true }
+crypto-suite = { workspace = true }
+shared-dm = { workspace = true }
+group-keys = { workspace = true }
+shared-invites = { workspace = true }
+guild-state = { workspace = true }
+messaging = { workspace = true }
 tempfile = { workspace = true }
-cryptiom-moderation = { workspace = true }
-cryptiom-pings = { workspace = true }
-cryptiom-pinned-tls = { workspace = true }
-cryptiom-server-trust = { workspace = true }
-cryptiom-sessions = { workspace = true }
+shared-moderation = { workspace = true }
+shared-pings = { workspace = true }
+pinned-tls = { workspace = true }
+server-trust = { workspace = true }
+sessions = { workspace = true }
 base64 = { workspace = true }
-sturdy = { workspace = true }
 opus = { workspace = true }
-symphonia = { workspace = true }
-cryptiom-voice = { workspace = true }
-cryptiom-wire = { workspace = true }
-rustls = { workspace = true }
+shared-voice = { workspace = true }
+wire = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
+crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }

@@ -6,7 +6,7 @@
 //! from the connection itself, bound to the installation the invite names.
 
 use super::*;
-use cryptiom_invites::{Invite, InviteCode, ParsedLink, parse_short_link};
+use shared_invites::{Invite, InviteCode, ParsedLink, parse_short_link};
 
 /// What a link says, with the server it names verified.
 pub(crate) struct Resolved {
@@ -47,7 +47,7 @@ pub(crate) fn resolve_invite(link: &str, want_home: bool) -> Result<Resolved> {
         return Ok(Resolved { parsed, server, home, name: None, name_keys: Vec::new(), coded: None, long: Some(link.to_owned()) });
     }
     let short = parse_short_link(link).map_err(|e| match e {
-        cryptiom_invites::InviteError::BadCode(why) => local(format!("that is not an invite: {why}")),
+        shared_invites::InviteError::BadCode(why) => local(format!("that is not an invite: {why}")),
         _ => local("that is not an invite link (it looks like chat.example.org/XXXXXXX-XXXXXXX-XXXXXXX)"),
     })?;
     let mut conn = GuildServer::open_offered(transport(&unrooted(&short.address))?)?;

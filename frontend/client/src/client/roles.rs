@@ -12,7 +12,7 @@ impl Client {
     pub fn create_role_with(&mut self, guild: &GuildId, spec: &RoleSpec) -> Result<()> {
         let gi = self.index(guild)?;
         let position = live_mut!(self, gi).admin.roles.iter().filter(|r| !r.is_everyone).map(|r| r.position).max().unwrap_or(0) + 1;
-        let id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(local)?;
+        let id: [u8; 16] = crypto_suite::random::array().map_err(local)?;
         self.upsert_role(guild, id, position, spec)
     }
 

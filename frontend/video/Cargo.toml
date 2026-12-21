@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-video"
+name = "frontend-video"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -21,7 +21,7 @@ indexing_slicing = "deny"
 string_slice = "deny"
 
 [dependencies]
-cryptiom-constants = { workspace = true }
+constants = { workspace = true }
 sturdy = { workspace = true }
 ffmpeg-next = { workspace = true }
 ffmpeg-sys-next = { workspace = true }

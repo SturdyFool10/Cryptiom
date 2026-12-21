@@ -7,7 +7,7 @@ use super::*;
 pub(super) static LAST_GOOD: std::sync::Mutex<std::collections::BTreeMap<[u8; 32], String>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-use cryptiom_constants::frontend::client::client::PROBE;
+use constants::frontend::client::client::PROBE;
 
 pub(super) fn candidates(e: &Enrollment) -> Vec<String> {
     let mut all: Vec<String> = e.addresses().into_iter().map(str::to_owned).collect();
@@ -99,7 +99,7 @@ pub(crate) fn sign_in(
 pub(crate) fn sign_in_as(
     ident: &mut IdentityServer<PinnedTls>,
     handle: &str,
-    device: &cryptiom_core::DeviceId,
+    device: &shared_core::DeviceId,
     verifier: &[u8; 32],
     enroll: Option<&VerifyingKey>,
     passkeys: Option<&mut (dyn crate::passkeys::PasskeyProvider + 'static)>,
@@ -132,17 +132,4 @@ pub(crate) fn sign_in_as(
 pub(crate) fn pinned(e: &Enrollment) -> Result<VerifyingKey> {
     VerifyingKey::from_bytes(&e.installation_key)
         .map_err(|_| local("the server link has an invalid key"))
-}
-
-impl ClientError {
-    pub(super) fn needs_reconnect(&self) -> bool {
-        matches!(
-            self,
-            Self::Network(_)
-                | Self::Server {
-                    code: ErrorCode::Unauthenticated | ErrorCode::InvalidSession,
-                    ..
-                }
-        )
-    }
 }

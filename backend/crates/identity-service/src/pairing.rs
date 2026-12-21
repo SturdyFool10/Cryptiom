@@ -5,14 +5,14 @@
 //! payloads or add a device. Each pairing session lives ten minutes and allows one attempt: every
 //! `(role, kind)` slot can be written once, and a failed confirmation burns the session.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, UtcMicros};
+use shared_core::{AccountRef, UtcMicros};
 
-pub use cryptiom_constants::backend::identity_service::pairing::PAIRING_TTL_MICROS;
-use cryptiom_constants::backend::identity_service::pairing::MAX_SLOT_BYTES;
+pub use constants::backend::identity_service::pairing::PAIRING_TTL_MICROS;
+use constants::backend::identity_service::pairing::MAX_SLOT_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
@@ -105,7 +105,7 @@ impl PairingRelay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     fn at(s: i64) -> UtcMicros {
         UtcMicros::from_unix_micros(s * 1_000_000)

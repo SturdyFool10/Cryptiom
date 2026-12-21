@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-core` (shared/crates/core), by the module they were in.
+//! Constants of `shared-core` (shared/crates/core), by the module they were in.
 
 pub mod time {
     pub const SECOND: i64 = 1_000_000;

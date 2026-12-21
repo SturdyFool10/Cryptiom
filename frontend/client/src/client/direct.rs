@@ -183,7 +183,7 @@ impl Client {
             ));
         };
         let number =
-            cryptiom_account_keys::safety_number(&mine.genesis_hash(), &theirs.genesis_hash())
+            account_keys::safety_number(&mine.genesis_hash(), &theirs.genesis_hash())
                 .map_err(|e| local(format!("computing the safety number: {e}")))?;
         let status = match self.profile.verified.iter().find(|(p, _)| p == peer) {
             None => SafetyStatus::Unverified,
@@ -215,7 +215,7 @@ impl Client {
             })
     }
 
-    pub(super) fn peers_log(&self, who: &AccountRef) -> Result<cryptiom_account_keys::AccountKeyLog> {
+    pub(super) fn peers_log(&self, who: &AccountRef) -> Result<account_keys::AccountKeyLog> {
         self.peers
             .log_of(who)
             .ok_or_else(|| local("could not find that person's keys"))
@@ -224,21 +224,21 @@ impl Client {
     /// Whom `text` names, for the mentions declared in the message's header: members by name, roles by name, `@everyone` and `@online`.
     /// The last three need the permission to mention everyone; without it they are only text. `@online` is left to the server, which knows
     /// who is online when it accepts the message.
-    pub(super) fn prepare_mentions(&self, gi: usize, state: &GuildState, channel: &ChannelId, text: &str) -> Result<cryptiom_messaging::Mentions> {
-        use cryptiom_client_model::members::{Target, accounts_named, find_mentions};
+    pub(super) fn prepare_mentions(&self, gi: usize, state: &GuildState, channel: &ChannelId, text: &str) -> Result<messaging::Mentions> {
+        use client_model::members::{Target, accounts_named, find_mentions};
         let Some(g) = self.guilds.get(gi) else { return Ok(Default::default()) };
         let special = state.permissions_in(&self.me.account, channel).contains(Permissions::MENTION_EVERYONE);
         let roster: Vec<(String, String)> = g.admin.members.iter().map(|m| (m.name.clone(), m.account.clone())).collect();
         let roles: Vec<(String, String)> = g.admin.roles.iter().filter(|r| r.name != "@everyone").map(|r| (r.name.clone(), r.id.clone())).collect();
         let me = self.my_sender_id();
-        let mut out = cryptiom_messaging::Mentions::default();
+        let mut out = messaging::Mentions::default();
         let mut accounts: Vec<String> = Vec::new();
         // Mentions as they are stored (`<@account>`): exact, whatever the person is called. Only people who are in the guild count.
-        for token in cryptiom_client_model::members::find_tokens(text) {
+        for token in client_model::members::find_tokens(text) {
             match token.target {
                 Target::Account(a) => {
                     // A mention of someone who has since moved to another identity server still reaches them.
-                    let now = cryptiom_client_model::members::current_account(&g.admin.moved, &a).to_owned();
+                    let now = client_model::members::current_account(&g.admin.moved, &a).to_owned();
                     if roster.iter().any(|(_, m)| *m == now) {
                         accounts.push(now);
                     }
@@ -283,7 +283,7 @@ impl Client {
         accounts.dedup();
         out.accounts = accounts.iter().filter_map(|a| Self::peer_from_hex(a).ok()).collect();
         if !out.within_limits() {
-            return Err(local(format!("a message can name at most {} people and {} roles; use a role or @everyone for more", cryptiom_messaging::MAX_MENTIONED_ACCOUNTS, cryptiom_messaging::MAX_MENTIONED_ROLES)));
+            return Err(local(format!("a message can name at most {} people and {} roles; use a role or @everyone for more", messaging::MAX_MENTIONED_ACCOUNTS, messaging::MAX_MENTIONED_ROLES)));
         }
         Ok(out)
     }
@@ -374,7 +374,7 @@ impl Client {
             }
             return Err(e);
         }
-        let key = <PeerKeys as cryptiom_guild_state::DeviceKeys>::device_key(
+        let key = <PeerKeys as guild_state::DeviceKeys>::device_key(
             &self.peers,
             &env.sender,
             &env.sender_device,

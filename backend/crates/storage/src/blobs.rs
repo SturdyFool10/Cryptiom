@@ -1,4 +1,4 @@
-use cryptiom_core::{AccountRef, ChannelId, GuildScope, MessageId, UtcMicros};
+use shared_core::{AccountRef, ChannelId, GuildScope, MessageId, UtcMicros};
 
 use crate::Result;
 

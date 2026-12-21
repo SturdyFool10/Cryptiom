@@ -3,29 +3,29 @@
 //! The words over a picture are white with a black outline (the outline is the same words drawn eight times a pixel and a half away, in
 //! black, under the white), so they can be read over any picture.
 
-use cryptiom_client_model::censor::{BlurKind, Reason};
+use client_model::censor::{BlurKind, Reason};
 use crate::text_settings::FontSlot;
 use sturdy::ui_effects::{ColorAdjust, UiEffect};
 use sturdy::assets::RendererTextureHandle;
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::spoilers::TEXT_BLUR;
-use cryptiom_constants::frontend::ui::view::spoilers::OVERSCAN;
+use constants::frontend::ui::view::spoilers::TEXT_BLUR;
+use constants::frontend::ui::view::spoilers::OVERSCAN;
 const WARNING_YELLOW: Vec4 = Vec4::new(0.98, 0.80, 0.18, 1.0);
-use cryptiom_constants::frontend::ui::view::spoilers::OUTLINE;
-use cryptiom_constants::frontend::ui::view::spoilers::WARNING_SIZE;
-use cryptiom_constants::frontend::ui::view::spoilers::SIGN_Z;
-use cryptiom_constants::frontend::ui::view::spoilers::WORDS_Z;
+use constants::frontend::ui::view::spoilers::OUTLINE;
+use constants::frontend::ui::view::spoilers::WARNING_SIZE;
+use constants::frontend::ui::view::spoilers::SIGN_Z;
+use constants::frontend::ui::view::spoilers::WORDS_Z;
 
-use cryptiom_constants::frontend::ui::view::spoilers::MAX_HIDDEN_CHARS;
+use constants::frontend::ui::view::spoilers::MAX_HIDDEN_CHARS;
 
 impl ClientView {
     /// One spoiler in a message: a rounded shape holding the secret, blurred until it is clicked. Once opened it stays open.
     #[allow(clippy::too_many_arguments)] // a message, where it is, and which spoiler of it
     pub(super) fn spoiler_chip(&mut self, ui: &mut Ui<'_>, t: &Theme, m: &MessageSnap, ctx: Option<(&str, &str)>, key: &str, number: usize, secret: &str) {
         let id = format!("{key}.spoiler.{number}");
-        let open = self.spoilers_open.contains(&(key.to_owned(), number));
+        let open = self.text.spoilers_open.contains(&(key.to_owned(), number));
         if open {
             let _shape = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::symmetric(8, 2)).corner_radius(CornerRadius::all(8.0)).background(c(t.raised)));
             self.markdown_piece(ui, t, m, ctx, &format!("{id}.md"), secret, false);
@@ -42,7 +42,7 @@ impl ClientView {
             ui.text(&flat, &TextStyle { font_id: FontSlot::Body.font_id(), font_size: self.settings.size, color: c(t.text), wrap: sturdy::ui::TextWrap::None, ..TextStyle::default() });
         }
         if ui.clicked(&id) {
-            self.spoilers_open.insert((key.to_owned(), number));
+            self.text.spoilers_open.insert((key.to_owned(), number));
         }
     }
 
@@ -72,8 +72,8 @@ impl ClientView {
 
     /// The blurred look of a hidden picture, filling a `w` by `h` box (which clips it), at the chosen quality.
     pub(super) fn blurred_picture(&mut self, ui: &mut Ui<'_>, id: &str, texture: RendererTextureHandle, w: f32, h: f32) {
-        let quality = self.blur_quality;
-        if self.picture_blur.as_ref().is_none_or(|(q, _)| *q != quality) {
+        let quality = self.censor.blur;
+        if self.censor.picture_blur.as_ref().is_none_or(|(q, _)| *q != quality) {
             let finish = ColorAdjust { brightness: 0.88, saturation: 1.15, ..ColorAdjust::default() };
             // Outermost first: the color finish, then the blurs from the last pass to the first (the innermost, next to the picture).
             let mut effects = vec![UiEffect::color_adjust(finish).ok()];
@@ -82,9 +82,9 @@ impl ClientView {
                 // The engine's Gaussian: it samples every texel the kernel spans (a wide one runs on a coarser level of the picture's mips).
                 BlurKind::Gaussian => UiEffect::blur(*px).ok(),
             }));
-            self.picture_blur = Some((quality, effects));
+            self.censor.picture_blur = Some((quality, effects));
         }
-        let effects = self.picture_blur.as_ref().map(|(_, e)| e.clone()).unwrap_or_default();
+        let effects = self.censor.picture_blur.as_ref().map(|(_, e)| e.clone()).unwrap_or_default();
         let (bw, bh) = (w * OVERSCAN, h * OVERSCAN);
         let mut at = Floating::new(FloatTarget::Parent);
         at.element_attach_point = AttachPoint::CenterCenter;
@@ -158,18 +158,18 @@ impl ClientView {
 
     /// Why the picture of this file is hidden, if it is: the sender's mark, or what this device made of it. `None` shows it.
     /// `Err(())` while the device is still checking.
-    pub(super) fn image_reason(&self, file: &cryptiom_client_model::app::FileSnap) -> Result<Option<Reason>, ()> {
-        if self.revealed.contains(&file.id) {
+    pub(super) fn image_reason(&self, file: &client_model::app::FileSnap) -> Result<Option<Reason>, ()> {
+        if self.censor.revealed.contains(&file.id) {
             return Ok(None);
         }
         if file.spoiler {
             return Ok(Some(Reason::Sender));
         }
-        if !self.censor_level.runs_detector() && !self.censor_gore {
+        if !self.censor.level.runs_detector() && !self.censor.gore {
             return Ok(None);
         }
-        match self.scans.get(&file.id) {
-            Some(verdict) if !verdict.needs_look(self.censor_level, self.censor_gore) => Ok(Reason::of(verdict, self.censor_level, self.censor_gore)),
+        match self.censor.scans.get(&file.id) {
+            Some(verdict) if !verdict.needs_look(self.censor.level, self.censor.gore) => Ok(Reason::of(verdict, self.censor.level, self.censor.gore)),
             _ => Err(()),
         }
     }
@@ -178,7 +178,7 @@ impl ClientView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_client_model::censor::Feature;
+    use client_model::censor::Feature;
 
     #[test]
     fn a_hidden_picture_is_tall_enough_for_its_words_and_button() {

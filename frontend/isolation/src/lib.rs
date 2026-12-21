@@ -12,8 +12,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use cryptiom_client_model::isolation::{DeepFilter, HOP_SAMPLES, Isolation, MaskReduce, RnNoise};
-use cryptiom_core::MutexExt;
+use client_model::isolation::{DeepFilter, HOP_SAMPLES, Isolation, MaskReduce, RnNoise};
+use shared_core::MutexExt;
 use df::tract::{DfParams, DfTract, ReduceMask, RuntimeParams};
 use ndarray::Array2;
 use nnnoiseless::DenoiseState;
@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "makes DeepFilterNet's model ready, which is slow in a debug build: cargo test --release -p cryptiom-client -- --ignored deepfilternet"]
+    #[ignore = "makes DeepFilterNet's model ready, which is slow in a debug build: cargo test --release -p frontend-client -- --ignored deepfilternet"]
     fn deepfilternet_loads_in_its_own_job_and_then_filters_noise_down() {
         let iso = Isolator::start(1, Isolation { enabled: true, rnnoise: RnNoise::default(), deep: DeepFilter::default() });
         // White-ish noise, loud: a model that is working turns it down a lot.

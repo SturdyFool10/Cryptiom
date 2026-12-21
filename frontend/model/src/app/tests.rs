@@ -65,7 +65,7 @@ fn the_message_index_finds_every_word_anywhere_newest_first_and_skips_what_canno
     let mut gone = m("g", "borrow deleted", 8);
     gone.deleted = true;
     let s = Snapshot {
-        guilds: vec![GuildSnap { id: "s1".into(), name: "Rustaceans".into(), channels: vec![ChannelSnap { id: "c1".into(), name: "general".into(), messages: vec![m("a", "The BORROW checker is strict", 1), m("b", "borrow me a pen", 3), hidden, gone, m("e", "nothing here", 5)], ..Default::default() }], ..Default::default() }],
+        guilds: vec![std::sync::Arc::new(GuildSnap { id: "s1".into(), name: "Rustaceans".into(), channels: vec![ChannelSnap { id: "c1".into(), name: "general".into(), messages: vec![m("a", "The BORROW checker is strict", 1), m("b", "borrow me a pen", 3), hidden, gone, m("e", "nothing here", 5)], ..Default::default() }], ..Default::default() })],
         dms: vec![DmSnap { peer: "p1".into(), name: "bob".into(), accepted: true, messages: vec![m("d", "did you borrow my pen?", 2)], ..Default::default() }],
         ..Default::default()
     };
@@ -77,7 +77,7 @@ fn the_message_index_finds_every_word_anywhere_newest_first_and_skips_what_canno
     assert!(MessageIndex::search(&s, "  ", 10).is_empty());
     assert_eq!(MessageIndex::search(&s, "borrow", 1).len(), 1);
     let long = format!("{} needle {}", "x".repeat(80), "y".repeat(120));
-    let one = Snapshot { guilds: vec![GuildSnap { id: "s".into(), name: "S".into(), channels: vec![ChannelSnap { id: "c".into(), name: "c".into(), messages: vec![m("l", &long, 1)], ..Default::default() }], ..Default::default() }], ..Default::default() };
+    let one = Snapshot { guilds: vec![std::sync::Arc::new(GuildSnap { id: "s".into(), name: "S".into(), channels: vec![ChannelSnap { id: "c".into(), name: "c".into(), messages: vec![m("l", &long, 1)], ..Default::default() }], ..Default::default() })], ..Default::default() };
     let snip = &MessageIndex::search(&one, "needle", 1)[0].snippet;
     assert!(snip.starts_with('…') && snip.ends_with('…') && snip.contains("needle") && snip.chars().count() < 130, "{snip}");
 }
@@ -99,7 +99,7 @@ fn the_directory_comes_from_what_the_client_has() {
         handle: "me".into(),
         status: Status::Online,
         dms: vec![DmSnap { peer: "dd".into(), name: "dan".into(), accepted: true, messages: vec![], safety: Default::default() }, DmSnap { peer: "ee".into(), name: "eve".into(), accepted: false, messages: vec![], safety: Default::default() }],
-        guilds: vec![GuildSnap { standing: Default::default(), fallbacks: vec![], is_owner: false, pings: 0, notify: NotifyLevel::Mentions, id: "g1".into(), name: "Rust".into(), members: vec![], roles: vec![], banned: vec![], my_permissions: 0, moved: vec![], invites: vec![], webhooks: vec![], questions: vec![], applications: vec![], events: vec![], expressions: vec![], description: String::new(), traits: vec![], default_notify: None, warning: None, layout: vec![], channels: vec![ChannelSnap { older: false, thread_messages: vec![], threads: vec![], pings: 0, keyed: None, id: "c1".into(), name: "general".into(), voice: false, participants: vec![], messages: vec![msg("aaaaaaaa11", "alice"), msg("bbbbbbbb22", ""), msg("aaaaaaaa11", "alice")] }] }],
+        guilds: vec![std::sync::Arc::new(GuildSnap { standing: Default::default(), fallbacks: vec![], is_owner: false, pings: 0, notify: NotifyLevel::Mentions, id: "g1".into(), name: "Rust".into(), members: vec![], roles: vec![], banned: vec![], my_permissions: 0, moved: vec![], invites: vec![], webhooks: vec![], questions: vec![], applications: vec![], events: vec![], expressions: vec![], description: String::new(), traits: vec![], default_notify: None, warning: None, layout: vec![], channels: vec![ChannelSnap { older: false, thread_messages: vec![], threads: vec![], pings: 0, keyed: None, id: "c1".into(), name: "general".into(), voice: false, participants: vec![], messages: vec![msg("aaaaaaaa11", "alice"), msg("bbbbbbbb22", ""), msg("aaaaaaaa11", "alice")] }] })],
     };
     let d = s.directory();
     assert_eq!(d.servers[0].members, ["aaaaaaaa11", "bbbbbbbb22"]);
@@ -231,4 +231,12 @@ fn a_guild_that_does_not_answer_is_described_with_how_long_and_one_that_moved_or
     // A button to paste an address helps only where the guild is not where it was.
     assert!(!StandingSnap::Fine.can_reconnect() && !StandingSnap::Moving.can_reconnect());
     assert!(StandingSnap::Gone { last_ok: 0 }.can_reconnect() && StandingSnap::Unreachable { since: 1, last_ok: 0 }.can_reconnect());
+}
+
+/// A channel holds thousands of messages and a guild thousands of members, so what is kept for each stays small: what most of them do not have is behind a pointer.
+#[test]
+fn what_is_kept_for_each_message_and_member_stays_small() {
+    use std::mem::size_of;
+    assert!(size_of::<MessageSnap>() <= 256, "a message is {} bytes", size_of::<MessageSnap>());
+    assert!(size_of::<MemberSnap>() <= 256, "a member is {} bytes", size_of::<MemberSnap>());
 }

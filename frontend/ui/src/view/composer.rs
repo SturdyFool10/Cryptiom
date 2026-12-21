@@ -4,14 +4,13 @@
 //! caret all work on it); the box only draws it styled, hiding the markup characters. The element the caret is in (the `**bold**` it is
 //! inside, a link, a code span) is shown as plain source so it can be edited without it changing shape under the caret.
 
-use cryptiom_client_model::app::perm;
 use sturdy::glam::Vec4;
 use sturdy::markdown::live_spans;
 use sturdy::widgets::{RichSpan, ScrollbarStyle};
 
 use super::*;
 
-pub(super) use cryptiom_constants::frontend::ui::view::composer::MAX_PENDING;
+pub(super) use constants::frontend::ui::view::composer::MAX_PENDING;
 
 /// A file waiting to be sent with the next message.
 pub(super) struct PendingFile {
@@ -44,9 +43,9 @@ fn kind_of(name: &str) -> Kind {
     }
 }
 
-use cryptiom_constants::frontend::ui::view::composer::PREVIEW_READ_MAX;
-use cryptiom_constants::frontend::ui::view::composer::PREVIEW_W;
-use cryptiom_constants::frontend::ui::view::composer::PREVIEW_H;
+use constants::frontend::ui::view::composer::PREVIEW_READ_MAX;
+use constants::frontend::ui::view::composer::PREVIEW_W;
+use constants::frontend::ui::view::composer::PREVIEW_H;
 
 fn next_key() -> String {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -96,9 +95,9 @@ impl PendingFile {
     }
 }
 
-use cryptiom_constants::frontend::ui::view::composer::MAX_LINES;
-use cryptiom_constants::frontend::ui::view::composer::PAD_X;
-use cryptiom_constants::frontend::ui::view::composer::PAD_Y;
+use constants::frontend::ui::view::composer::MAX_LINES;
+use constants::frontend::ui::view::composer::PAD_X;
+use constants::frontend::ui::view::composer::PAD_Y;
 
 /// A span of `len` characters with nothing special about it.
 fn plain(start: usize, len: usize) -> RichSpan {
@@ -197,28 +196,28 @@ impl ClientView {
     /// buttons (rename, spoiler, remove). Any other file is a line, its name and size, with the buttons on the right. Files belong to the
     /// channel they were added in; in another channel they are gone.
     pub(super) fn pending_row(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str, channel: &str) {
-        if self.pending_for.as_ref() != Some(&(gid.to_owned(), channel.to_owned())) {
-            self.outgoing_files.clear();
-            self.pending_for = None;
+        if self.composer.pending_for.as_ref() != Some(&(gid.to_owned(), channel.to_owned())) {
+            self.composer.outgoing_files.clear();
+            self.composer.pending_for = None;
         }
         // Previews of files that are gone are dropped (and a rename in progress for a file that is gone ends).
-        let live: HashSet<&str> = self.outgoing_files.iter().map(|f| f.key.as_str()).collect();
-        self.pending_previews.retain(|k, _| live.contains(k.as_str()));
-        self.pending_tried.retain(|k| live.contains(k.as_str()));
-        if self.pending_renaming.is_some_and(|i| i >= self.outgoing_files.len()) {
-            self.pending_renaming = None;
+        let live: HashSet<&str> = self.composer.outgoing_files.iter().map(|f| f.key.as_str()).collect();
+        self.composer.pending_previews.retain(|k, _| live.contains(k.as_str()));
+        self.composer.pending_tried.retain(|k| live.contains(k.as_str()));
+        if self.composer.pending_renaming.is_some_and(|i| i >= self.composer.outgoing_files.len()) {
+            self.composer.pending_renaming = None;
         }
-        if self.outgoing_files.is_empty() {
+        if self.composer.outgoing_files.is_empty() {
             return;
         }
         let mut ask = None;
         let _row = ui.element(&ElementDesc::new().id("pending.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(0, 4)).child_gap(8).clip(Clip::horizontal()).align(ChildAlignment::new(AlignX::Left, AlignY::Top)));
-        for i in 0..self.outgoing_files.len() {
+        for i in 0..self.composer.outgoing_files.len() {
             self.load_pending_preview(ui, i);
-            let Some(f) = self.outgoing_files.get(i) else { continue };
+            let Some(f) = self.composer.outgoing_files.get(i) else { continue };
             let (name, size, spoiler, key) = (f.name.clone(), f.size, f.spoiler, f.key.clone());
             let kind = kind_of(&name);
-            let renaming = self.pending_renaming == Some(i);
+            let renaming = self.composer.pending_renaming == Some(i);
             if kind == Kind::Other {
                 let _line = ui.element(&ElementDesc::new().id(format!("pending.{i}")).width(Sizing::Fixed(380.0)).height(Sizing::Fixed(40.0)).direction(Direction::LeftToRight).padding(Padding::symmetric(10, 0)).child_gap(8).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
                 self.icons.draw(ui, &format!("pending.{i}.kind"), Icon::Folder, t.text_muted, 18.0);
@@ -228,7 +227,7 @@ impl ClientView {
                     }
                 } else {
                     let shown: String = if name.chars().count() > 34 { name.chars().take(33).chain(std::iter::once('\u{2026}')).collect() } else { name.clone() };
-                    ui.text(&format!("{shown} \u{b7} {}", cryptiom_client_model::app::human_size(size)), &text(t, 13, false));
+                    ui.text(&format!("{shown} \u{b7} {}", client_model::app::human_size(size)), &text(t, 13, false));
                 }
                 // The buttons go to the right.
                 {
@@ -239,7 +238,7 @@ impl ClientView {
                 }
                 continue;
             }
-            let picture = self.pending_previews.get(&key).map(|img| {
+            let picture = self.composer.pending_previews.get(&key).map(|img| {
                 let (w, h) = img.size();
                 let k = (PREVIEW_W / w.max(1) as f32).min(PREVIEW_H / h.max(1) as f32).min(1.0);
                 (img.texture(), (w as f32 * k).round().max(1.0), (h as f32 * k).round().max(1.0))
@@ -273,25 +272,25 @@ impl ClientView {
         }
         match ask {
             Some(Ask::Spoiler(i)) => {
-                if let Some(f) = self.outgoing_files.get_mut(i) {
+                if let Some(f) = self.composer.outgoing_files.get_mut(i) {
                     f.spoiler = !f.spoiler;
                 }
             }
             Some(Ask::Remove(i)) => {
-                self.outgoing_files.remove(i);
-                self.pending_renaming = None;
+                self.composer.outgoing_files.remove(i);
+                self.composer.pending_renaming = None;
             }
             Some(Ask::Rename(i)) => {
-                if self.pending_renaming == Some(i) {
+                if self.composer.pending_renaming == Some(i) {
                     // Done: the typed name is kept if anything usable is left of it.
                     let typed = self.value(&format!("pending.{i}.name"));
-                    if let (Some(name), Some(f)) = (clean_name(&typed), self.outgoing_files.get_mut(i)) {
+                    if let (Some(name), Some(f)) = (clean_name(&typed), self.composer.outgoing_files.get_mut(i)) {
                         f.name = name;
                     }
-                    self.pending_renaming = None;
-                } else if let Some(name) = self.outgoing_files.get(i).map(|f| f.name.clone()) {
+                    self.composer.pending_renaming = None;
+                } else if let Some(name) = self.composer.outgoing_files.get(i).map(|f| f.name.clone()) {
                     self.set_field(&format!("pending.{i}.name"), &name);
-                    self.pending_renaming = Some(i);
+                    self.composer.pending_renaming = Some(i);
                 }
             }
             None => {}
@@ -330,8 +329,8 @@ impl ClientView {
     /// Makes the preview picture of a waiting picture, once: from the bytes in memory, or from the file if it is not big (read off the window thread: a frame
     /// that finds the read still going leaves it and tries again later).
     fn load_pending_preview(&mut self, ui: &mut Ui<'_>, i: usize) {
-        let Some(f) = self.outgoing_files.get(i) else { return };
-        if kind_of(&f.name) != Kind::Picture || self.pending_previews.contains_key(&f.key) || self.pending_tried.contains(&f.key) {
+        let Some(f) = self.composer.outgoing_files.get(i) else { return };
+        if kind_of(&f.name) != Kind::Picture || self.composer.pending_previews.contains_key(&f.key) || self.composer.pending_tried.contains(&f.key) {
             return;
         }
         let (key, size, path, in_memory, sized) = (f.key.clone(), f.size, f.path.clone(), f.bytes.clone(), f.stat.is_none());
@@ -339,29 +338,29 @@ impl ClientView {
             Some(b) => b,
             // The size is not known yet.
             None if !sized => return,
-            None if size <= PREVIEW_READ_MAX => match self.pending_reads.remove(&key) {
+            None if size <= PREVIEW_READ_MAX => match self.media.pending_reads.remove(&key) {
                 None => {
-                    self.pending_reads.insert(key, crate::exec::job(move || std::fs::read(&path).ok()));
+                    self.media.pending_reads.insert(key, crate::exec::job(move || std::fs::read(&path).ok()));
                     return;
                 }
                 Some(job) => match job.poll() {
                     Some(Some(b)) => b,
                     Some(None) => {
-                        self.pending_tried.insert(key);
+                        self.composer.pending_tried.insert(key);
                         return;
                     }
                     None => {
-                        self.pending_reads.insert(key, job);
+                        self.media.pending_reads.insert(key, job);
                         return;
                     }
                 },
             },
             None => return,
         };
-        self.pending_tried.insert(key.clone());
+        self.composer.pending_tried.insert(key.clone());
         match AnimatedImage::new(&mut ui.engine(), &bytes, &key) {
             Ok(img) => {
-                self.pending_previews.insert(key, img);
+                self.composer.pending_previews.insert(key, img);
             }
             Err(e) => tracing::debug!(error = %e, "no preview for a waiting picture"),
         }
@@ -371,13 +370,13 @@ impl ClientView {
     /// composition). `guild` is the server it is for, so its mentions can be colored; `None` for a direct message.
     pub(super) fn composer_box(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, placeholder: &str, guild: Option<&str>) -> bool {
         // Behind a modal nothing takes typing: a box that is not part of the modal gives up the focus before it can read keys.
-        let blocked = !self.in_modal && self.modal_open();
+        let blocked = !self.overlays.in_modal && self.modal_open();
         if blocked {
             ui.clear_focus(id);
         }
         let md = self.markdown_style(t);
         let (text_before, caret_before, was_focused) = {
-            let state = self.fields.entry(id.to_owned()).or_default();
+            let state = self.inputs.fields.entry(id.to_owned()).or_default();
             if blocked {
                 state.set_focused(false);
             }
@@ -392,23 +391,10 @@ impl ClientView {
         if was_focused {
             spans = raw_at_caret(spans, caret_before, md.mono_font);
         }
-        let mut edit_mentions: Vec<super::mentionrich::EditMention> = Vec::new();
-        let mut edit_state = None;
-        if let Some(g) = guild.and_then(|g| self.snapshot.guild(g)) {
-            let roster = super::mentions::roster(g);
-            // Each mention in the color the person has in the chat; the roster is told apart, so a name two people share is not a mention until
-            // it is the one that names a single person.
-            let found = cryptiom_client_model::members::find_mentions(&text_before, &roster, &super::mentions::roles(g), g.can(perm::MENTION_EVERYONE));
-            let g = g.clone();
-            edit_mentions = found
-                .iter()
-                .filter(|f| !matches!(f.target, cryptiom_client_model::members::Target::Account(_)) || cryptiom_client_model::members::accounts_named(&roster, &f.label).len() == 1)
-                .filter_map(|f| Some(super::mentionrich::EditMention { from: text_before.get(..f.start)?.chars().count(), to: text_before.get(..f.end)?.chars().count(), target: f.target.clone() }))
-                .collect();
-            // A gradient or a glow is drawn as a name plate laid over the mention once its place is known, a letter at a time until then.
-            let (ranges, looks, plated, sig) = self.edit_mention_colors(ui, &g, &format!("{id}.mentions"), id, &text_before, md.link, &edit_mentions);
-            spans = color_ranges(spans, &ranges);
-            edit_state = Some((g, looks, plated, sig));
+        // A gradient or a glow is drawn as a name plate laid over the mention once its place is known, a letter at a time until then.
+        let typed = self.plan_typed_mentions(ui, guild, id, &text_before, md.link);
+        if let Some(typed) = &typed {
+            spans = color_ranges(spans, &typed.plan.colored);
         }
 
         let line = if md.line_height > 0 { md.line_height } else { (f32::from(md.font_size) * 1.4).round() as u16 };
@@ -435,13 +421,10 @@ impl ClientView {
         // One to three rows by what the text needs this very frame, then it scrolls inside (the engine sizes it, see `min_lines`).
         let desc = ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fit).padding(Padding::symmetric(PAD_X as u16, PAD_Y as u16));
         let scroll = self.scrolls.entry(id.to_owned()).or_default();
-        let state = self.fields.entry(id.to_owned()).or_default();
+        let state = self.inputs.fields.entry(id.to_owned()).or_default();
         let result = ui.rich_text_edit(&desc, &style, &ScrollbarStyle::default(), state, scroll, &spans, placeholder, true);
-        if let Some((g, looks, plated, sig)) = edit_state {
-            let chars: Vec<char> = text_before.chars().collect();
-            let label = |k: usize| edit_mentions.get(k).map(|m| chars[m.from.min(chars.len())..m.to.min(chars.len())].iter().collect::<String>()).unwrap_or_default();
-            let _ = &g;
-            self.edit_mention_plates(ui, &format!("{id}.mentions"), id, sig, &edit_mentions, &looks, &plated, &label, &style, &spans, Vec2::new(PAD_X as f32, PAD_Y as f32));
+        if let Some(typed) = &typed {
+            self.finish_typed_mentions(ui, id, typed, &text_before, &style, &spans);
         }
 
         // Enter sends; Shift+Enter is a new line. The area has already put its own new line in; that is taken out again.
@@ -451,7 +434,7 @@ impl ClientView {
             (input.key_just_pressed(Key::Enter) || input.key_just_pressed(Key::NumpadEnter), input.key_down(Key::LeftShift) || input.key_down(Key::RightShift))
         };
         let send = was_focused && result.focused && enter && !shift && !composing && !blocked;
-        let state = self.fields.entry(id.to_owned()).or_default();
+        let state = self.inputs.fields.entry(id.to_owned()).or_default();
         if send && state.text() != text_before {
             state.set_text(&text_before);
             state.set_caret(caret_before, false);

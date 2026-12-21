@@ -15,8 +15,8 @@ pub use cert::{DeviceCert, DeviceKind, MAX_CERT_LIFETIME_MICROS};
 pub use log::{AccountKeyLog, DeviceEntry, EventBody, LogEvent, PinCheck, check_pin};
 pub use safety::safety_number;
 
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_wire::WireError;
+use crypto_suite::CryptoError;
+use wire::WireError;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]

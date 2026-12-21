@@ -10,15 +10,15 @@ use sturdy::ui::ElementScope;
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::debug_overlay::HISTORY;
-use cryptiom_constants::frontend::ui::view::debug_overlay::BUDGET_MS;
-use cryptiom_constants::frontend::ui::view::debug_overlay::PANEL_WIDTH;
-use cryptiom_constants::frontend::ui::view::debug_overlay::MARGIN;
-use cryptiom_constants::frontend::ui::view::debug_overlay::HISTORY_HEIGHT;
-use cryptiom_constants::frontend::ui::view::debug_overlay::BAR_WIDTH;
-use cryptiom_constants::frontend::ui::view::debug_overlay::BAR_HEIGHT;
-use cryptiom_constants::frontend::ui::view::debug_overlay::MAX_ROWS;
-use cryptiom_constants::frontend::ui::view::debug_overlay::TIMINGS_REFRESH_SECONDS;
+use constants::frontend::ui::view::debug_overlay::HISTORY;
+use constants::frontend::ui::view::debug_overlay::BUDGET_MS;
+use constants::frontend::ui::view::debug_overlay::PANEL_WIDTH;
+use constants::frontend::ui::view::debug_overlay::MARGIN;
+use constants::frontend::ui::view::debug_overlay::HISTORY_HEIGHT;
+use constants::frontend::ui::view::debug_overlay::BAR_WIDTH;
+use constants::frontend::ui::view::debug_overlay::BAR_HEIGHT;
+use constants::frontend::ui::view::debug_overlay::MAX_ROWS;
+use constants::frontend::ui::view::debug_overlay::TIMINGS_REFRESH_SECONDS;
 
 pub(super) struct DebugOverlay {
     /// Milliseconds between frames, newest last.
@@ -38,7 +38,7 @@ impl Default for DebugOverlay {
 
 impl DebugOverlay {
     /// Records this frame's time and draws whichever overlays the settings ask for.
-    pub(super) fn show(&mut self, ui: &mut Ui<'_>, t: &Theme, settings: &cryptiom_client_model::graphics::GraphicsSettings) {
+    pub(super) fn show(&mut self, ui: &mut Ui<'_>, t: &Theme, settings: &client_model::graphics::GraphicsSettings) {
         let now = Instant::now();
         let delta_seconds = now.duration_since(self.last_frame).as_secs_f32().min(0.25);
         self.last_frame = now;

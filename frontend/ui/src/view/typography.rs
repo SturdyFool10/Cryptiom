@@ -9,14 +9,14 @@ use sturdy::markdown::{
     AlertColors, CodeColors, LineStyle, LinkUnderline, MarkdownEvent, MarkdownFeatures, MarkdownImage, MarkdownResources, MarkdownStyle, MathMode, NumberFormat, SoftBreak,
 };
 
-use cryptiom_client_model::spoiler;
+use client_model::spoiler;
 
 use super::*;
 use crate::text_settings::{self, ColorSlot, FEATURES, FontSlot, MathChoice, NumberStyle, TextSettings, UnderlineMode, UnderlineStyle, steppers, toggles};
 use text_settings::{HEADING_SCALE_RANGE, SIZE_RANGE};
 
 
-use cryptiom_constants::frontend::ui::view::typography::{BULLET_SETS, COLOR_GROUPS};
+use constants::frontend::ui::view::typography::{BULLET_SETS, COLOR_GROUPS};
 
 mod helpers;
 mod links;

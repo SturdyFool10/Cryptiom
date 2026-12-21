@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cryptiom_client_model::app::AccountEntry;
+use client_model::app::AccountEntry;
 
 pub struct Accounts {
     dir: PathBuf,

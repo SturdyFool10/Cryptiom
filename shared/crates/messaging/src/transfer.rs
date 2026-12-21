@@ -4,12 +4,12 @@
 //! old server already held and could read: ciphertext, the signed envelopes the members sent, the sealed files, the group keys' public parts. A page has some items and where
 //! the next one starts; a missing next place is the end.
 
-use cryptiom_core::{AccountRef, ChannelId, MessageId, UtcMicros};
-use cryptiom_wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value, cbor};
+use shared_core::{AccountRef, ChannelId, MessageId, UtcMicros};
+use wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 
 use crate::{MessagingError, Receipt};
 
-pub use cryptiom_constants::shared::messaging::transfer::MAX_PAGE_BYTES;
+pub use constants::shared::messaging::transfer::MAX_PAGE_BYTES;
 
 /// A message as it was stored: at its place in its channel, and with the receipt the old server gave it (the new server gives it its own). A deleted message has no envelope.
 #[derive(Clone, Debug, PartialEq, Eq)]

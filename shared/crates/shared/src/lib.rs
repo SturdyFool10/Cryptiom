@@ -5,19 +5,19 @@
 //! state, message keys) exists exactly once. Everything here is sans-IO: no sockets, no async runtime,
 //! no UI, so it links into the desktop client and the servers alike.
 
-pub use cryptiom_core as core;
-pub use cryptiom_wire as wire;
-pub use cryptiom_crypto_suite as crypto_suite;
-pub use cryptiom_account_keys as account_keys;
-pub use cryptiom_guild_state as guild_state;
-pub use cryptiom_group_keys as group_keys;
-pub use cryptiom_messaging as messaging;
-pub use cryptiom_invites as invites;
-pub use cryptiom_attachments as attachments;
-pub use cryptiom_voice as voice;
-pub use cryptiom_moderation as moderation;
-pub use cryptiom_auth_recovery as auth_recovery;
-pub use cryptiom_server_trust as server_trust;
-pub use cryptiom_account_vault as account_vault;
-pub use cryptiom_auth_native as auth_native;
-pub use cryptiom_history as history;
+pub use shared_core as core;
+pub use wire as wire;
+pub use crypto_suite as crypto_suite;
+pub use account_keys as account_keys;
+pub use guild_state as guild_state;
+pub use group_keys as group_keys;
+pub use messaging as messaging;
+pub use shared_invites as invites;
+pub use shared_attachments as attachments;
+pub use shared_voice as voice;
+pub use shared_moderation as moderation;
+pub use auth_recovery as auth_recovery;
+pub use server_trust as server_trust;
+pub use account_vault as account_vault;
+pub use auth_native as auth_native;
+pub use history as history;

@@ -3,7 +3,7 @@
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::info::INFO_DELAY;
+use constants::frontend::ui::view::info::INFO_DELAY;
 
 impl ClientView {
     /// A (i) that shows `words` after the pointer rests on it a moment. `id` names the setting; the icon is `{id}.info`.
@@ -15,12 +15,12 @@ impl ClientView {
             self.icons.draw(ui, &format!("{anchor}.icon"), Icon::InfoCircle, if hot { t.accent } else { t.text_muted }, 16.0);
         }
         // The hover box is the app's own (`layout::tooltip`), so it is drawn above every panel and kept inside the window like the others; this only waits out the delay.
-        let waited = self.info_tips.entry(anchor.clone()).or_insert(0.0);
+        let waited = self.pages.info_tips.entry(anchor.clone()).or_insert(0.0);
         if !hot {
             *waited = 0.0;
             return;
         }
-        *waited += self.frame_seconds;
+        *waited += self.anim.frame_seconds;
         if *waited < INFO_DELAY {
             // The app draws only when something changes: ask for the frame that shows the tip once the pointer has rested long enough.
             ui.engine().request_redraw_after(std::time::Duration::from_secs_f32((INFO_DELAY - *waited).max(0.016)));
@@ -31,6 +31,6 @@ impl ClientView {
 
     /// Says what the next setting drawn with a name (a dropdown from `choice`) does: it gets a (i) beside its name.
     pub(super) fn describe(&mut self, words: &str) {
-        self.info_next = Some(words.to_owned());
+        self.pages.info_next = Some(words.to_owned());
     }
 }

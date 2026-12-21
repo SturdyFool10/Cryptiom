@@ -5,13 +5,13 @@ use super::*;
 impl ClientView {
     /// How many seconds the call has lasted: the start the server keeps, and the time now. `None` when there is no call or the server did not say.
     pub(super) fn call_lasted(&self) -> Option<u32> {
-        let started = self.call.as_ref()?.started_micros;
+        let started = self.calls.call.as_ref()?.started_micros;
         (started > 0).then(|| u32::try_from(now_micros().saturating_sub(started).max(0) / 1_000_000).unwrap_or(u32::MAX))
     }
 
     /// The narrowest the sidebar can be while a call is on (0 when there is none): the sidebar's and the call card's padding, and every button at its smallest.
     pub(super) fn call_min_width(&self) -> f32 {
-        if self.call.is_none() {
+        if self.calls.call.is_none() {
             return 0.0;
         }
         // Three buttons a row, in two rows.
@@ -20,7 +20,7 @@ impl ClientView {
     }
 
     pub(super) fn call_bar(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(call) = self.call.clone() else { return };
+        let Some(call) = self.calls.call.clone() else { return };
         let (guild_name, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).cloned())).unwrap_or_default();
         let name = channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         let _bar = ui.element(&ElementDesc::new().id("callbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding::all(10)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).clip(Clip::horizontal()));
@@ -41,11 +41,11 @@ impl ClientView {
             ui.text(&guild_name, &text(t, 12, true));
         }
         // What went wrong with the call is a notification, said once when it appears: a line of text here would make the controls as wide as the sentence.
-        if call.error != self.last_call_error {
+        if call.error != self.calls.last_error {
             if let Some(e) = &call.error {
-                self.notify(cryptiom_notify::Severity::Warn, e.clone());
+                self.notify(notify::Severity::Warn, e.clone());
             }
-            self.last_call_error = call.error.clone();
+            self.calls.last_error = call.error.clone();
         }
         // The pictures of the people who have a camera on (this device's own included).
         // Not while the voice screen of this very call is in front of the person: the pictures are there, larger.
@@ -69,22 +69,22 @@ impl ClientView {
             }
         }
         let camera_error = call.camera_error.clone().filter(|_| !call.camera);
-        if camera_error != self.last_camera_error {
+        if camera_error != self.camera.last_error {
             if let Some(e) = &camera_error {
-                self.notify(cryptiom_notify::Severity::Warn, e.clone());
+                self.notify(notify::Severity::Warn, e.clone());
             }
-            self.last_camera_error = camera_error;
+            self.camera.last_error = camera_error;
         }
         {
             let _row = ui.element(&ElementDesc::new().id("callbar.buttons2".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(4).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             // Priority speaking turns everyone else down while you talk. It is a tool, not the default: it is offered to people who may use it, and starts off.
-            if self.snapshot.guild(&call.guild).is_some_and(|g| g.can(1 << 40)) && self.call_button(ui, t, "call.priority", Icon::VolumePriority, if self.pref_priority { "Stop priority speaking" } else { "Priority speaking" }, "Everyone else is turned down while you talk.", self.pref_priority, false) {
-                self.pref_priority = !self.pref_priority;
+            if self.snapshot.guild(&call.guild).is_some_and(|g| g.can(1 << 40)) && self.call_button(ui, t, "call.priority", Icon::VolumePriority, if self.calls.pref_priority { "Stop priority speaking" } else { "Priority speaking" }, "Everyone else is turned down while you talk.", self.calls.pref_priority, false) {
+                self.calls.pref_priority = !self.calls.pref_priority;
                 self.apply_call_prefs();
             }
             // Going live is a mark the others see.
-            if self.call_button(ui, t, "call.live", Icon::DeviceTv, if self.pref_live { "Stop going live" } else { "Go live" }, "Marks you as broadcasting in the call.", self.pref_live, false) {
-                self.pref_live = !self.pref_live;
+            if self.call_button(ui, t, "call.live", Icon::DeviceTv, if self.calls.pref_live { "Stop going live" } else { "Go live" }, "Marks you as broadcasting in the call.", self.calls.pref_live, false) {
+                self.calls.pref_live = !self.calls.pref_live;
                 self.apply_call_prefs();
             }
             if self.call_button(ui, t, "call.leave", Icon::PhoneX, "Leave the call", "", false, true) {
@@ -115,40 +115,31 @@ impl ClientView {
     /// included) in the plain text color, and on the right what they are doing: a crossed-out microphone for muted, a crossed-out headset for deafened, then a red
     /// LIVE. An icon in the quiet color is what the person chose; one in the danger color is a moderator's doing, whatever they wanted. `reasons` is why the call
     /// may not come through well for them (a warning mark with the tooltip), when there is one.
-    pub(super) fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, indent: u16, p: &cryptiom_client_model::app::ParticipantSnap, reasons: &[String], talking: bool) {
+    pub(super) fn call_person(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, indent: u16, p: &client_model::app::ParticipantSnap, reasons: &[String], talking: bool) {
         let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
         let card = self.find_member(&p.account).and_then(|m| m.card.clone());
         let warn = format!("{id}.warn");
         {
             let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(self.tap_height(30.0))).direction(Direction::LeftToRight).padding(Padding { left: indent + 3, ..Padding::default() }).child_gap(9).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-            self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_ref(), 22.0, 11.0);
+            self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &name, card.as_deref(), 22.0, 11.0);
             // Quiet: the picture is washed over with the muted text color and the name is in it. Speaking: a ring in the success color, the name in the plain text
             // color, at once; when they stop, the picture and the name fade back.
             let quiet = self.talk_fade(ui, id, talking);
             {
                 let target = format!("{id}.avatar.box");
-                let mut over = Floating::new(FloatTarget::Element(target.clone()));
-                over.element_attach_point = AttachPoint::LeftTop;
-                over.parent_attach_point = AttachPoint::LeftTop;
-                over.z_index = UiLayer::Base.z(5);
-                over.capture_pointer = false;
+                let over = overlay(FloatTarget::Element(target.clone()), AttachPoint::LeftTop, Vec2::ZERO, UiLayer::Base.z(5));
                 let mut wash = t.text_muted;
                 wash[3] *= 0.5 * quiet;
                 let _wash = ui.element(&ElementDesc::new().id(format!("{id}.wash")).width(Sizing::Fixed(22.0)).height(Sizing::Fixed(22.0)).background(c(wash)).corner_radius(CornerRadius::all(11.0)).floating(Some(over)));
             }
             if talking {
-                let mut ring = Floating::new(FloatTarget::Element(format!("{id}.avatar.box")));
-                ring.element_attach_point = AttachPoint::LeftTop;
-                ring.parent_attach_point = AttachPoint::LeftTop;
-                ring.offset = Vec2::new(-3.0, -3.0);
-                ring.z_index = UiLayer::Base.z(6);
-                ring.capture_pointer = false;
+                let ring = overlay(FloatTarget::Element(format!("{id}.avatar.box")), AttachPoint::LeftTop, Vec2::new(-3.0, -3.0), UiLayer::Base.z(6));
                 let _ring = ui.element(&ElementDesc::new().id(format!("{id}.ring")).width(Sizing::Fixed(28.0)).height(Sizing::Fixed(28.0)).border(Border::all(c(t.success), 3)).corner_radius(CornerRadius::all(14.0)).floating(Some(ring)));
             }
             {
                 let _label = ui.element(&ElementDesc::new().id(format!("{id}.name")).width(Sizing::Grow).height(Sizing::Fit).clip(Clip::horizontal()));
                 let color: Rgba = std::array::from_fn(|i| t.text[i] + (t.text_muted[i] - t.text[i]) * quiet);
-                let gid = self.call.as_ref().map(|k| k.guild.clone()).unwrap_or_default();
+                let gid = self.calls.call.as_ref().map(|k| k.guild.clone()).unwrap_or_default();
                 let look = self.name_look(&p.account, &gid, color);
                 self.name_plate(ui, t, &format!("{id}.plate"), &gid, &name, 13, &look);
             }
@@ -182,8 +173,8 @@ impl ClientView {
 
     /// How far a person in a call has faded to the not-speaking look: 0 while they speak (at once), and back up to 1 over a third of a second once they stop.
     pub(super) fn talk_fade(&mut self, ui: &mut Ui<'_>, id: &str, talking: bool) -> f32 {
-        let seconds = self.frame_seconds;
-        let fade = self.talk_fade.entry(id.to_owned()).or_insert(1.0);
+        let seconds = self.anim.frame_seconds;
+        let fade = self.sound.talk_fade.entry(id.to_owned()).or_insert(1.0);
         if talking {
             *fade = 0.0;
         } else if *fade < 1.0 {

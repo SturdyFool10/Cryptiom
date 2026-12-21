@@ -119,11 +119,11 @@ async fn every_server_publishes_the_eula_and_an_account_needs_its_acceptance() {
     let mut ic = sys.identity().await;
     let r = ic.call("GET", "/v1/eula", None, vec![]).await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.body, cryptiom_eula::TEXT.as_bytes(), "the text every server serves is the one in the client");
+    assert_eq!(r.body, eula::TEXT.as_bytes(), "the text every server serves is the one in the client");
     // The guild server serves the same words.
     let (mut gc, _) = sys.guild().await;
     let g = gc.call("GET", "/v1/eula", None, vec![]).await;
-    assert_eq!((g.status, g.body), (200, cryptiom_eula::TEXT.as_bytes().to_vec()));
+    assert_eq!((g.status, g.body), (200, eula::TEXT.as_bytes().to_vec()));
 
     // A registration that does not name the agreement, or names another version, makes no account.
     let (subject, _) = {
@@ -139,7 +139,7 @@ async fn every_server_publishes_the_eula_and_an_account_needs_its_acceptance() {
     let kit = RecoveryKit::generate().unwrap();
     let asb = AccountSecretBundle { ark_secret: ark.to_bytes(), vault_key: [5; 32], backup_key: [6; 32] };
     let verifiers: Vec<Value> = kit.verifiers().unwrap().into_iter().map(|v| Obj::new().put(0, v.lookup).put(1, v.auth_hash).put(2, v.wrapped_rk).build()).collect();
-    for version in [None, Some(0u64), Some(u64::from(cryptiom_eula::VERSION) + 1)] {
+    for version in [None, Some(0u64), Some(u64::from(eula::VERSION) + 1)] {
         let mut body = Obj::new()
             .put(0, subject.as_slice())
             .put(1, "unagreed")
@@ -158,8 +158,8 @@ async fn every_server_publishes_the_eula_and_an_account_needs_its_acceptance() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_first_person_is_told_they_own_the_server_and_can_run_it_from_the_client() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     tokio::task::spawn_blocking(move || {
@@ -231,7 +231,7 @@ async fn an_unknown_realm_cannot_log_in_to_a_guild() {
     let mut log = AccountKeyLog::create(&ark, UtcMicros::now());
     log.add_device(&ark, acct, &dev.verifying_key(), [0; 32], DeviceKind::Person, UtcMicros::now(), DAY).unwrap();
     let (mut gc, nonce) = sys.guild().await;
-    let asr = cryptiom_sessions::AccessAssertion::issue(&other_realm, acct, dev.verifying_key().device_id(), cryptiom_sessions::Assurance::A1, cryptiom_sessions::AccountStatus::Active, UtcMicros::now(), 60 * 1_000_000, nonce).unwrap();
+    let asr = sessions::AccessAssertion::issue(&other_realm, acct, dev.verifying_key().device_id(), sessions::Assurance::A1, sessions::AccountStatus::Active, UtcMicros::now(), 60 * 1_000_000, nonce).unwrap();
     let sig = sign_guild_login(&dev, &nonce, &sys.guild_id, &asr);
     let body = Obj::new().put(0, asr.encode()).put(1, sig.to_bytes()).build();
     let r = gc.call("POST", "/v1/login", None, cbor::encode(&body).unwrap()).await;
@@ -294,9 +294,9 @@ async fn policy_documents_are_public_and_say_no_email_and_no_ip_logging_by_defau
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_client_follows_the_realms_registration_rules_by_itself() {
-    use cryptiom_client::Client;
-    use cryptiom_crypto_suite::passphrase::Argon2Params;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use crypto_suite::passphrase::Argon2Params;
+    use pinned_tls::enroll::Enrollment;
     let params = Argon2Params { memory_kib: 64, iterations: 1, parallelism: 1 };
     let enroll = |s: &System| Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
 
@@ -345,9 +345,9 @@ async fn the_client_follows_the_realms_registration_rules_by_itself() {
 /// The team changes how people join while the server runs, and the client follows what the server now says.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_team_changes_how_people_join_and_the_client_follows() {
-    use cryptiom_client::{Client, ClientError};
+    use frontend_client::{Client, ClientError};
     let s = start().await;
-    let link = cryptiom_pinned_tls::enroll::Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
+    let link = pinned_tls::enroll::Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     tokio::task::spawn_blocking(move || {
         let dir = std::env::temp_dir().join(format!("cryptiom-join-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -393,8 +393,8 @@ async fn the_team_changes_how_people_join_and_the_client_follows() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_app_signs_in_with_the_password_it_saved_and_a_changed_password_keeps_working() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let id_link = Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     tokio::task::spawn_blocking(move || {
@@ -418,7 +418,7 @@ async fn the_app_signs_in_with_the_password_it_saved_and_a_changed_password_keep
 
 #[tokio::test(flavor = "multi_thread")]
 async fn usernames_ignore_capital_letters() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, _) = links(&s);
     tokio::task::spawn_blocking(move || {

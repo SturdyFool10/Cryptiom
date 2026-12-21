@@ -1,12 +1,12 @@
 //! What a server says about itself: its name, a description, up to five tags, and how much its members are pinged until they choose.
 
-use cryptiom_client_model::app::{GuildSnap, NotifyLevel};
+use client_model::app::{GuildSnap, NotifyLevel};
 
 use super::typography::OptionKind;
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::serverprofile::TRAIT_FIELDS;
-use cryptiom_constants::frontend::ui::view::serverprofile::MAX_DESCRIPTION;
+use constants::frontend::ui::view::serverprofile::TRAIT_FIELDS;
+use constants::frontend::ui::view::serverprofile::MAX_DESCRIPTION;
 
 impl ClientView {
     /// Fills the dialog's fields from the server's current profile.
@@ -16,7 +16,7 @@ impl ClientView {
         for i in 0..TRAIT_FIELDS {
             self.set_field(&format!("form.sp.trait.{i}"), g.traits.get(i).map_or("", String::as_str));
         }
-        self.profile_notify = g.default_notify;
+        self.forms.profile_notify = g.default_notify;
     }
 
     pub(super) fn server_profile_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
@@ -34,9 +34,9 @@ impl ClientView {
         ui.text("Default notifications", &text(t, 12, true));
         ui.text("What members get until they choose for themselves. Each member can still change it for this server.", &text(t, 12, true));
         for (level, label) in [(NotifyLevel::All, "All messages"), (NotifyLevel::Mentions, "Only @mentions")] {
-            let chosen = self.profile_notify.unwrap_or(NotifyLevel::Mentions) == level;
+            let chosen = self.forms.profile_notify.unwrap_or(NotifyLevel::Mentions) == level;
             if self.option_row(ui, t, &format!("sp.notify.{label}"), (label, None), chosen, OptionKind::Radio) {
-                self.profile_notify = Some(level);
+                self.forms.profile_notify = Some(level);
             }
         }
         let _ = g;
@@ -50,7 +50,7 @@ impl ClientView {
         }
         let traits: Vec<String> = (0..TRAIT_FIELDS).map(|i| self.value(&format!("form.sp.trait.{i}"))).filter(|t| !t.trim().is_empty()).collect();
         let description = self.value("form.sp.description");
-        self.cmd(Command::SaveServerProfile { guild, name, description, traits, default_notify: self.profile_notify });
+        self.cmd(Command::SaveServerProfile { guild, name, description, traits, default_notify: self.forms.profile_notify });
         true
     }
 }

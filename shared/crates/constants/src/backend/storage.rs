@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-storage` (backend/crates/storage), by the module they were in.
+//! Constants of `storage` (backend/crates/storage), by the module they were in.
 
 pub mod backup_crypt {
     pub const MAGIC: &[u8; 16] = b"CRYPTIOM-BACKUP1";

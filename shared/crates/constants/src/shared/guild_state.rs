@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-guild-state` (shared/crates/guild-state), by the module they were in.
+//! Constants of `guild-state` (shared/crates/guild-state), by the module they were in.
 
 pub mod event {
     /// Most questions an application form may ask, and the longest a question or an answer may be.

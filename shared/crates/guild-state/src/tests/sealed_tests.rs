@@ -78,7 +78,7 @@ fn sealed_answers_carry_copies_of_their_key_for_members_only_and_go_when_the_app
     w.ok(&owner, EventBody::ApplicationForm { questions: vec!["why?".into()] });
     let (inv, _) = w.new_invite(&owner, 0, true, vec![], 1000);
     let applicant = user(&mut w.keys);
-    let request = |wraps| EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: cryptiom_core::Head::new(3, [1; 32]), certs: vec![vec![1]], answers: vec!["sealed:AAAA".into()], wraps };
+    let request = |wraps| EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: shared_core::Head::new(3, [1; 32]), certs: vec![vec![1]], answers: vec!["sealed:AAAA".into()], wraps };
     assert!(w.submit(&applicant, request(vec![wrap_for(&gate, 1)])).is_err(), "a copy for someone who is not in the guild");
     w.ok(&applicant, request(vec![wrap_for(&owner, 2)]));
     assert_eq!(w.state.application_wraps(&applicant.acct).len(), 1);

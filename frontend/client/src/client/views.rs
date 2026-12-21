@@ -9,7 +9,7 @@ pub struct RoleSpec {
     /// `0xRRGGBB`, or 0 for none.
     pub color: u32,
     /// A gradient that moves along the name instead of one color (no colors for none; its first color is `color`).
-    pub gradient: cryptiom_client_model::app::NameGradient,
+    pub gradient: client_model::app::NameGradient,
     /// A glow around the name, in percent of the usual glow (0 for none; see `clean_bloom`).
     pub bloom: u8,
     /// Its members are listed apart from the others in the member list, under the role's name.
@@ -33,13 +33,13 @@ pub struct ServerProfile {
     pub default_notify: Option<u8>,
 }
 
-pub use cryptiom_constants::frontend::client::client::MAX_SERVER_DESCRIPTION;
+pub use constants::frontend::client::client::MAX_SERVER_DESCRIPTION;
 
-pub use cryptiom_constants::frontend::client::client::MAX_SERVER_TRAIT;
+pub use constants::frontend::client::client::MAX_SERVER_TRAIT;
 
-pub use cryptiom_constants::frontend::client::client::MAX_SERVER_TRAITS;
+pub use constants::frontend::client::client::MAX_SERVER_TRAITS;
 
-pub use cryptiom_constants::frontend::client::client::MAX_SERVER_NAME;
+pub use constants::frontend::client::client::MAX_SERVER_NAME;
 
 /// One member as the member list shows them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub struct MemberView {
     /// The color of their highest role that has one (`0xRRGGBB`), or 0: what their name is drawn in.
     pub color: u32,
     /// The gradient of their highest role that has a color or a gradient, when it is a gradient (then `color` is its first), and whether it glows.
-    pub gradient: cryptiom_client_model::app::NameGradient,
+    pub gradient: client_model::app::NameGradient,
     pub bloom: u8,
     /// The id (hex) of the highest role they hold that is shown separately in the member list, or empty.
     pub hoisted: String,
@@ -106,7 +106,7 @@ pub struct RoleView {
     /// `0xRRGGBB`, or 0 for none.
     pub color: u32,
     /// See [`RoleSpec::gradient`].
-    pub gradient: cryptiom_client_model::app::NameGradient,
+    pub gradient: client_model::app::NameGradient,
     pub bloom: u8,
     pub hoist: bool,
     /// See [`RoleSpec::icon`].
@@ -150,7 +150,7 @@ pub struct LayoutView {
     /// How long its messages live before the server deletes them, in seconds; 0 for ever.
     pub expire_secs: u32,
     /// What it allows and denies, per everyone, role and person.
-    pub overwrites: Vec<cryptiom_client_model::app::OverwriteSnap>,
+    pub overwrites: Vec<client_model::app::OverwriteSnap>,
 }
 
 /// What the members and roles panels show for one guild.
@@ -387,7 +387,7 @@ pub struct CallView {
     /// The MLS epoch the call's media keys come from.
     pub epoch: u64,
     /// How the connections of the call are doing.
-    pub quality: cryptiom_client_model::app::CallQuality,
+    pub quality: client_model::app::CallQuality,
     /// When the call began by this computer's clock (Unix microseconds; 0 if unknown): the server keeps the start, and this works out the length from it.
     pub started_micros: i64,
     /// This device has a camera on in the call.

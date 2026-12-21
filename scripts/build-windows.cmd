@@ -1,8 +1,8 @@
 @echo off
 rem Runs cargo on Windows with what the client's build needs on PATH, then passes every argument to cargo:
 rem
-rem     scripts\build-windows.cmd build --release -p cryptiom-app
-rem     scripts\build-windows.cmd build --release -p cryptiom-all-in-one
+rem     scripts\build-windows.cmd build --release -p app
+rem     scripts\build-windows.cmd build --release -p all-in-one
 rem
 rem FFmpeg (and dav1d before it) is built from source with MSVC, which needs:
 rem   * Visual Studio 2022 (or newer) with "Desktop development with C++"; found with vswhere.

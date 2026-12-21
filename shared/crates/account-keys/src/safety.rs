@@ -1,10 +1,10 @@
 //! Safety numbers (RFC 0001 section 7.7).
 
-use cryptiom_crypto_suite::kdf;
+use crypto_suite::kdf;
 
 /// 60 digits in 12 groups of 5, derived from both accounts' genesis event hashes. Symmetric in its
 /// arguments, and unchanged by chained ARK rotations because the genesis hash never changes.
-pub fn safety_number(genesis_a: &[u8; 32], genesis_b: &[u8; 32]) -> Result<String, cryptiom_crypto_suite::CryptoError> {
+pub fn safety_number(genesis_a: &[u8; 32], genesis_b: &[u8; 32]) -> Result<String, crypto_suite::CryptoError> {
     let (lo, hi) = if genesis_a <= genesis_b { (genesis_a, genesis_b) } else { (genesis_b, genesis_a) };
     let mut ikm = [0u8; 64];
     ikm[..32].copy_from_slice(lo);

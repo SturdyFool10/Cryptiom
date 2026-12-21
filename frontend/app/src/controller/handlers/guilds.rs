@@ -3,7 +3,7 @@
 use super::*;
 
 /// Does the command if it is one of these; hands it back if it is not.
-pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let send = env.send;
     let scanner = env.scanner;
     match cmd {
@@ -12,13 +12,13 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             c.create_guild(&server_link, name.trim())?;
         }
         Command::CreateChannel { guild, name, kind, parent } => {
-            use cryptiom_client_model::app::LayoutKind;
+            use client_model::app::LayoutKind;
             send(Event::Busy("Creating...".into()));
             let g = gid16(&guild)?;
             let kind = match kind {
-                LayoutKind::Text => cryptiom_client::NewChannel::Text,
-                LayoutKind::Voice => cryptiom_client::NewChannel::Voice,
-                LayoutKind::Category => cryptiom_client::NewChannel::Category,
+                LayoutKind::Text => frontend_client::NewChannel::Text,
+                LayoutKind::Voice => frontend_client::NewChannel::Voice,
+                LayoutKind::Category => frontend_client::NewChannel::Category,
             };
             c.create_channel(&g, &name, kind, parent.as_deref())?;
         }
@@ -35,12 +35,12 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             c.delete_channel(&gid16(&guild)?, &channel)?;
         }
         Command::CreateInvite { guild, expires_secs, max_uses, requires_approval, role } => {
-            let settings = cryptiom_client::InviteSettings { expires_in: (expires_secs > 0).then(|| std::time::Duration::from_secs(expires_secs)), max_uses, requires_approval, role: unhex16(&role) };
+            let settings = frontend_client::InviteSettings { expires_in: (expires_secs > 0).then(|| std::time::Duration::from_secs(expires_secs)), max_uses, requires_approval, role: unhex16(&role) };
             c.create_invite(&gid16(&guild)?, &settings)?;
         }
         Command::RevokeInvite { guild, invite } => c.revoke_invite(&gid16(&guild)?, &invite)?,
         Command::CreateWebhook { guild, channel, name } => {
-            let channel = cryptiom_core::ChannelId::from_bytes(unhex16(&channel).ok_or_else(|| cryptiom_client::ClientError::Local("unknown channel".into()))?);
+            let channel = shared_core::ChannelId::from_bytes(unhex16(&channel).ok_or_else(|| frontend_client::ClientError::Local("unknown channel".into()))?);
             c.create_webhook(&gid16(&guild)?, &channel, name.trim())?;
         }
         Command::RevokeWebhook { guild, webhook } => c.revoke_webhook(&gid16(&guild)?, &webhook)?,
@@ -92,7 +92,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
         Command::EventInterest { guild, id, interested } => c.event_interest(&gid16(&guild)?, &id, interested)?,
         Command::AddExpression { guild, sound, name, path } => {
             let path = PathBuf::from(path.trim().trim_matches('"'));
-            let bytes = std::fs::read(&path).map_err(|e| cryptiom_client::ClientError::Local(format!("could not read {}: {e}", path.display())))?;
+            let bytes = std::fs::read(&path).map_err(|e| frontend_client::ClientError::Local(format!("could not read {}: {e}", path.display())))?;
             let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             // With no name typed, the file's own name (without its ending) is used, made to fit.
             let name = if name.trim().is_empty() { path.file_stem().map(|n| n.to_string_lossy().chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).take(32).collect::<String>()).unwrap_or_default() } else { name };
@@ -114,7 +114,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             None => c.stop_sound(),
         },
         Command::SaveServerProfile { guild, name, description, traits, default_notify } => {
-            let profile = cryptiom_client::ServerProfile { name, description, traits, default_notify: default_notify.map(|n| match n { NotifyLevel::Nothing => 0, NotifyLevel::Mentions => 1, NotifyLevel::All => 2 }) };
+            let profile = frontend_client::ServerProfile { name, description, traits, default_notify: default_notify.map(|n| match n { NotifyLevel::Nothing => 0, NotifyLevel::Mentions => 1, NotifyLevel::All => 2 }) };
             c.set_server_profile(&gid16(&guild)?, &profile)?;
         }
         other => return Ok(Flow::Unhandled(other)),

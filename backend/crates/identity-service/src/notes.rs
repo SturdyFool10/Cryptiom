@@ -19,7 +19,7 @@ impl<S: IdentityStore> IdentityService<S> {
     /// Leaves a note for an account of this server: guild `guild` can be found at `link`. For anyone signed in (rate limited): the note is checked by whoever reads it.
     pub fn note_guild(&self, token: &Token, target: &AccountRef, guild: &[u8; 16], link: &str) -> Result<(), ProtocolError> {
         let writer = self.authenticate(token)?.account;
-        self.rate(11, cryptiom_core::prefix(&sha256(writer.subject.as_bytes())), Limit::new(120, 3600, 120))?;
+        self.rate(11, shared_core::prefix(&sha256(writer.subject.as_bytes())), Limit::new(120, 3600, 120))?;
         if target.issuer != self.issuer {
             return Err(perr(ErrorCode::Forbidden, "that account is on another server"));
         }
@@ -36,7 +36,7 @@ impl<S: IdentityStore> IdentityService<S> {
     }
 
     /// What was left for the signed-in account, newest first.
-    pub fn my_guild_notes(&self, token: &Token) -> Result<Vec<cryptiom_storage::GuildNote>, ProtocolError> {
+    pub fn my_guild_notes(&self, token: &Token) -> Result<Vec<storage::GuildNote>, ProtocolError> {
         let me = self.authenticate(token)?.account;
         let keep_after = self.now().as_unix_micros().saturating_sub(NOTE_KEPT_MICROS);
         Ok(self.store.guild_notes(&me).map_err(store_err)?.into_iter().filter(|n| n.at.as_unix_micros() >= keep_after).collect())

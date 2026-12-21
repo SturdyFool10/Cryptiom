@@ -1,7 +1,7 @@
 //! Passkey credentials.
 
-use cryptiom_auth_passkey::RelyingParty;
-use cryptiom_auth_passkey::testing::Authenticator;
+use auth_passkey::RelyingParty;
+use auth_passkey::testing::Authenticator;
 
 use super::*;
 

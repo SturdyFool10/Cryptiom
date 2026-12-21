@@ -4,7 +4,7 @@
 # A new server makes no registration code: its first account needs the one-time SETUP CODE it prints (that account becomes the admin, and makes the codes for
 # everyone else from Settings, Identity Server). Its ports are the example config's (7442-7444); deploy/test-realm.sh uses 7542-7544, so both can run.
 #
-#   deploy/all-in-one.sh [target-dir]       (build first: `cargo build --release -p cryptiom-all-in-one`)
+#   deploy/all-in-one.sh [target-dir]       (build first: `cargo build --release -p all-in-one`)
 # CRYPTIOM_PROFILE=debug runs the debug binary.
 set -euo pipefail
 B="${1:-${CARGO_TARGET_DIR:-target}}"

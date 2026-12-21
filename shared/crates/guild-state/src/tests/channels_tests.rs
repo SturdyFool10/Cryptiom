@@ -67,13 +67,13 @@ fn min_suite_cannot_be_lowered_or_repeated_and_unknown_bits_are_refused() {
     // Unknown permission bits in a role are rejected at decode time, not guessed at.
     assert!(Permissions::from_wire(1 << 60).is_none());
     let bad_role = role(1, Permissions::empty()).to_value();
-    let cryptiom_wire::Value::Map(mut e) = bad_role else { panic!("a role is a map") };
+    let wire::Value::Map(mut e) = bad_role else { panic!("a role is a map") };
     for (k, v) in e.iter_mut() {
-        if *k == cryptiom_wire::Value::Uint(2) {
-            *v = cryptiom_wire::Value::Uint(1 << 60);
+        if *k == wire::Value::Uint(2) {
+            *v = wire::Value::Uint(1 << 60);
         }
     }
-    assert!(Role::from_value(&cryptiom_wire::Value::Map(e)).is_err());
+    assert!(Role::from_value(&wire::Value::Map(e)).is_err());
 }
 
 #[test]
@@ -279,8 +279,8 @@ fn moving_channels_is_all_or_nothing_and_keeps_voice_companions_with_their_chann
 
 #[test]
 fn a_channels_messages_may_be_set_to_expire_after_a_minute_up_to_six_months_and_a_voice_channels_chat_follows() {
-    use cryptiom_wire::Value;
-    use cryptiom_constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
+    use wire::Value;
+    use constants::shared::guild_state::channel::{EXPIRE_LIMIT_SECS, EXPIRE_MIN_SECS};
     let (mut w, owner) = World::new();
     let mut text = chan(ChannelKind::Text);
     for bad in [1, EXPIRE_MIN_SECS - 1, EXPIRE_LIMIT_SECS, u32::MAX] {

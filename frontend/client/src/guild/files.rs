@@ -30,7 +30,7 @@ impl<T: Transport> GuildServer<T> {
     /// Downloads the file of an emoji or sound and checks it against the hash the guild's record names.
     pub fn download_expression(&mut self, s: &GuildSession, guild: &GuildId, hash: &[u8; 32]) -> Result<Vec<u8>> {
         let r = check(self.call("GET", &format!("/v1/guilds/{}/expressions/{}", hex(guild.as_bytes()), hex(hash)), Some(&s.token), &[])?, &[200])?;
-        if cryptiom_attachments::sign_only_digest(&r.body) != *hash {
+        if shared_attachments::sign_only_digest(&r.body) != *hash {
             return Err(ClientError::BadReply("the server sent a file that is not the one the guild's record names".into()));
         }
         Ok(r.body)
@@ -45,6 +45,6 @@ impl<T: Transport> GuildServer<T> {
     /// Downloads and decrypts a file. The server only ever holds ciphertext; the hash is checked before decrypting.
     pub fn download_attachment(&mut self, s: &GuildSession, guild: &GuildId, file: &AttachmentRef) -> Result<Vec<u8>> {
         let r = check(self.call("GET", &format!("/v1/guilds/{}/attachments/{}", hex(guild.as_bytes()), hex(&file.id)), Some(&s.token), &[])?, &[200])?;
-        cryptiom_attachments::decrypt(file, &r.body).map_err(|e| ClientError::BadReply(format!("the file is damaged: {e}")))
+        shared_attachments::decrypt(file, &r.body).map_err(|e| ClientError::BadReply(format!("the file is damaged: {e}")))
     }
 }

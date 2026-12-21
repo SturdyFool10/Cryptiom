@@ -2,13 +2,13 @@
 //!
 //! A guild may have as many as it likes, so the list is searched and shown a page at a time.
 
-use cryptiom_client_model::app::{ExpressionSnap, FileSnap, GuildSnap, perm};
+use client_model::app::{ExpressionSnap, FileSnap, GuildSnap, perm};
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::expressions::PAGE;
-use cryptiom_constants::frontend::ui::view::expressions::SMALL;
-use cryptiom_constants::frontend::ui::view::expressions::JUMBO;
+use constants::frontend::ui::view::expressions::PAGE;
+use constants::frontend::ui::view::expressions::SMALL;
+use constants::frontend::ui::view::expressions::JUMBO;
 
 /// The names of the custom emoji written in `text` as `:name:`, in order, each once.
 pub(super) fn emoji_names(text: &str) -> Vec<String> {
@@ -35,21 +35,21 @@ impl ClientView {
     /// still being checked gives `None`, and the name is shown as text instead.
     pub(super) fn emoji_picture(&mut self, gid: &str, e: &ExpressionSnap) -> Option<(RendererTextureHandle, f32, f32)> {
         let id = format!("expr.{}", e.hash);
-        let Some(img) = self.images.get(&id) else {
-            if self.requested.insert(id.clone()) {
+        let Some(img) = self.media.images.get(&id) else {
+            if self.history.requested.insert(id.clone()) {
                 self.cmd(Command::FetchExpression { guild: gid.to_owned(), hash: e.hash.clone() });
             }
             return None;
         };
         let (w, h) = img.size();
         let texture = img.texture();
-        self.anim_seen.insert(id.clone());
+        self.anim.seen.insert(id.clone());
         let file = FileSnap { id: id.clone(), media_type: e.media_type.clone(), ..Default::default() };
         match self.image_reason(&file) {
             Ok(None) => Some((texture, w as f32, h as f32)),
             // A picture shown before checking was switched on has no verdict: fetch it once more so that it gets one.
             Err(()) => {
-                if self.scan_asked.insert(id) {
+                if self.censor.scan_asked.insert(id) {
                     self.cmd(Command::FetchExpression { guild: gid.to_owned(), hash: e.hash.clone() });
                 }
                 None
@@ -131,27 +131,27 @@ impl ClientView {
     /// The dialog: every emoji and sound of the server, to add, rename, remove, and (for a sound) play into the call you are in.
     pub(super) fn expressions_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap, show: Show) {
         let may_add = g.can(perm::CREATE_EXPRESSIONS) || g.can(perm::MANAGE_EXPRESSIONS);
-        let in_call_here = self.call.as_ref().is_some_and(|c| c.guild == g.id);
+        let in_call_here = self.calls.call.as_ref().is_some_and(|c| c.guild == g.id);
         ui.text("Emoji are written :name: in a message. Sounds are played into the call you are in. There is no limit to how many a server has. The server stores the files, and every member may see them (they are not encrypted).", &text(t, 12, true));
         match show {
-            Show::Emoji => self.expr_sound = false,
-            Show::Sounds => self.expr_sound = true,
+            Show::Emoji => self.forms.expr_sound = false,
+            Show::Sounds => self.forms.expr_sound = true,
             Show::Both => {}
         }
         if may_add {
-            let editing = self.expr_edit.clone();
+            let editing = self.forms.expr_edit.clone();
             ui.text(if editing.is_some() { "Rename" } else { "Add one" }, &text(t, 15, false));
             if editing.is_none() && show == Show::Both {
                 let _row = ui.element(&ElementDesc::new().id("expr.kind".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
-                if button(ui, t, "expr.kind.emoji", "Emoji (a picture)", !self.expr_sound) {
-                    self.expr_sound = false;
+                if button(ui, t, "expr.kind.emoji", "Emoji (a picture)", !self.forms.expr_sound) {
+                    self.forms.expr_sound = false;
                 }
-                if button(ui, t, "expr.kind.sound", "Sound", self.expr_sound) {
-                    self.expr_sound = true;
+                if button(ui, t, "expr.kind.sound", "Sound", self.forms.expr_sound) {
+                    self.forms.expr_sound = true;
                 }
             }
             if editing.is_none() {
-                self.field(ui, t, "form.expr.path", if self.expr_sound { "Path to a sound file (MP3, Ogg, Opus, FLAC, WAV...), or drop one here" } else { "Path to a picture (PNG, JPEG, GIF, WebP), or drop one here" }, false);
+                self.field(ui, t, "form.expr.path", if self.forms.expr_sound { "Path to a sound file (MP3, Ogg, Opus, FLAC, WAV...), or drop one here" } else { "Path to a picture (PNG, JPEG, GIF, WebP), or drop one here" }, false);
             }
             self.field(ui, t, "form.expr.name", "Name: letters, digits, underscores (empty uses the file's name)", false);
             let _row = ui.element(&ElementDesc::new().id("expr.add.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
@@ -160,7 +160,7 @@ impl ClientView {
                 match editing {
                     Some(id) => {
                         self.cmd(Command::RenameExpression { guild: g.id.clone(), id, name });
-                        self.expr_edit = None;
+                        self.forms.expr_edit = None;
                         self.clear("form.expr.name");
                     }
                     None => {
@@ -168,15 +168,15 @@ impl ClientView {
                         if path.trim().is_empty() {
                             self.error = Some("Give the path of a file, or drop one on this window.".into());
                         } else {
-                            self.cmd(Command::AddExpression { guild: g.id.clone(), sound: self.expr_sound, name, path });
+                            self.cmd(Command::AddExpression { guild: g.id.clone(), sound: self.forms.expr_sound, name, path });
                             self.clear("form.expr.path");
                             self.clear("form.expr.name");
                         }
                     }
                 }
             }
-            if self.expr_edit.is_some() && button(ui, t, "expr.stop", "Stop", false) {
-                self.expr_edit = None;
+            if self.forms.expr_edit.is_some() && button(ui, t, "expr.stop", "Stop", false) {
+                self.forms.expr_edit = None;
                 self.clear("form.expr.name");
             }
         }
@@ -186,7 +186,7 @@ impl ClientView {
             let all: Vec<&ExpressionSnap> = g.expressions.iter().filter(|e| e.sound == sound && (query.is_empty() || e.name.to_lowercase().contains(&query))).collect();
             ui.text(&format!("{} ({})", if sound { "Sounds" } else { "Emoji" }, all.len()), &text(t, 15, false));
             let pages = all.len().div_ceil(PAGE).max(1);
-            let page = (if sound { self.expr_page.1 } else { self.expr_page.0 }).min(pages - 1);
+            let page = (if sound { self.forms.expr_page.1 } else { self.forms.expr_page.0 }).min(pages - 1);
             if pages > 1 {
                 let _nav = ui.element(&ElementDesc::new().id(format!("expr.nav.{sound}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
                 let mut next = page;
@@ -197,7 +197,7 @@ impl ClientView {
                 if page + 1 < pages && button(ui, t, &format!("expr.next.{sound}"), "Next", false) {
                     next = page + 1;
                 }
-                *(if sound { &mut self.expr_page.1 } else { &mut self.expr_page.0 }) = next;
+                *(if sound { &mut self.forms.expr_page.1 } else { &mut self.forms.expr_page.0 }) = next;
             }
             for e in all.iter().skip(page * PAGE).take(PAGE) {
                 let _row = ui.element(&ElementDesc::new().id(format!("expr.row.{}", e.id)).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -216,7 +216,7 @@ impl ClientView {
                 }
                 if e.can_edit {
                     if button(ui, t, &format!("expr.rename.{}", e.id), "Rename", false) {
-                        self.expr_edit = Some(e.id.clone());
+                        self.forms.expr_edit = Some(e.id.clone());
                         self.set_field("form.expr.name", &e.name);
                     }
                     if button(ui, t, &format!("expr.delete.{}", e.id), "Delete", false) {

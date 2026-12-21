@@ -1,13 +1,13 @@
 //! Moving a guild: the routes an Administrator's computer reads a guild out of one server with, and puts it into another with.
 
-use cryptiom_messaging::TransferPage;
+use messaging::TransferPage;
 
 use super::*;
 
 /// The biggest log taken in one request.
 const MAX_LOG_BODY: usize = 64 * 1024 * 1024;
 /// The biggest page taken in one request.
-const MAX_PAGE_BODY: usize = cryptiom_messaging::MAX_TRANSFER_PAGE_BYTES;
+const MAX_PAGE_BODY: usize = messaging::MAX_TRANSFER_PAGE_BYTES;
 
 #[derive(Deserialize)]
 struct Record {
@@ -23,7 +23,7 @@ async fn export_page<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pat
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let cursor = match c.cursor.as_deref() {
         None | Some("") => vec![],
-        Some(h) => cryptiom_core::hex::decode(h).ok_or_else(|| perr(ErrorCode::BadRequest, "malformed cursor"))?,
+        Some(h) => shared_core::hex::decode(h).ok_or_else(|| perr(ErrorCode::BadRequest, "malformed cursor"))?,
     };
     let guild = st.guild.clone();
     let page = blocking(move || guild.export_page(&session, &gid, &cursor)).await?;
@@ -83,9 +83,9 @@ async fn import_page<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pat
 async fn import_blob<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, aid)): Path<(String, String)>, Query(r): Query<Record>, headers: HeaderMap, body: axum::body::Body) -> Api<Response> {
     use futures_util::StreamExt;
     let (session, gid, aid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), id32(&aid).map_err(|_| perr(ErrorCode::NotFound, "malformed id"))?);
-    let record = cryptiom_core::hex::decode(&r.record).ok_or_else(|| perr(ErrorCode::BadRequest, "a file needs its record"))?;
+    let record = shared_core::hex::decode(&r.record).ok_or_else(|| perr(ErrorCode::BadRequest, "a file needs its record"))?;
     let item = match TransferPage::decode(&record).map_err(badreq)?.items.as_slice() {
-        [cryptiom_messaging::TransferItem::Blob(b)] if b.id == aid => b.clone(),
+        [messaging::TransferItem::Blob(b)] if b.id == aid => b.clone(),
         _ => return Err(perr(ErrorCode::BadRequest, "the record is not this file's")),
     };
     let len = item.len;

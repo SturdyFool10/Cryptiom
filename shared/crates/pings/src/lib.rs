@@ -5,8 +5,8 @@
 //! never the message: a device checks the message itself before showing anything of it, and filters pings by its own block and ignore
 //! lists before showing even that.
 
-use cryptiom_core::{AccountRef, ChannelId, GuildId, MessageId, SubjectId, UtcMicros};
-use cryptiom_wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value};
+use shared_core::{AccountRef, ChannelId, GuildId, MessageId, SubjectId, UtcMicros};
+use wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value};
 
 /// How much a person wants to hear from one guild.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ pub struct Parcel {
     pub ping: Ping,
 }
 
-pub use cryptiom_constants::shared::pings::MAX_PARCELS;
+pub use constants::shared::pings::MAX_PARCELS;
 
 /// The body of a delivery: `[{0: subject, 1: token, 2: ping}, ...]`.
 pub fn parcels_to_value(parcels: &[Parcel]) -> Value {
@@ -170,7 +170,7 @@ pub fn queued_from_value(v: &Value) -> Result<Vec<Queued>, WireError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::IssuerId;
+    use shared_core::IssuerId;
 
     fn ping() -> Ping {
         Ping {

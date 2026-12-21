@@ -41,7 +41,7 @@ impl Client {
                     Some((account, *loss))
                 })
                 .collect();
-            let quality = cryptiom_client_model::app::CallQuality {
+            let quality = client_model::app::CallQuality {
                 relay_overloaded: st.link.relay_overloaded,
                 computer_behind: st.computer_behind,
                 down_loss: st.link.down_loss_permille,
@@ -85,8 +85,8 @@ impl Client {
 
     /// The sound settings as a call in `channel` uses them: the person's own, except that the bitrate is the channel's, and that lossless voice is Opus for music
     /// unless the channel allows it.
-    pub(super) fn call_settings(&self, guild: &GuildId, channel: &ChannelId) -> cryptiom_client_model::audio::Audio {
-        use cryptiom_client_model::audio::VoiceFormat;
+    pub(super) fn call_settings(&self, guild: &GuildId, channel: &ChannelId) -> client_model::audio::Audio {
+        use client_model::audio::VoiceFormat;
         let mut settings = self.audio_settings.clone();
         settings.voice_kbps = self.channel_bitrate(guild, channel);
         if settings.voice_format.is_lossless() && !self.channel_lossless(guild, channel) {
@@ -98,7 +98,7 @@ impl Client {
     /// Sets the bitrate of a voice channel (0 for the default): the one everyone in its call sends at, from the next frame on; and whether lossless voice is
     /// allowed in it. Needs permission to manage it.
     pub fn set_voice_bitrate(&mut self, guild: &GuildId, channel: &ChannelId, kbps: u32, lossless: bool) -> Result<()> {
-        use cryptiom_client_model::audio::{MAX_KBPS, MIN_KBPS};
+        use client_model::audio::{MAX_KBPS, MIN_KBPS};
         let kbps = if kbps == 0 { 0 } else { kbps.clamp(MIN_KBPS, MAX_KBPS) };
         let gi = self.index(guild)?;
         self.with_retry(gi, |c| {
@@ -125,7 +125,7 @@ impl Client {
     }
 
     /// Takes the sound settings (the devices, and each person's volume and output); a call in progress follows them at once.
-    pub fn set_audio(&mut self, audio: cryptiom_client_model::audio::Audio) {
+    pub fn set_audio(&mut self, audio: client_model::audio::Audio) {
         self.audio_settings = audio;
         self.push_call_audio();
     }
@@ -366,13 +366,13 @@ impl Client {
         let me = self.me.device_id();
         // Who is in the call is the server's word; who may hear it is not. A call key goes only to devices that are in the channel's key group, which is made of members the guild's
         // signed log admitted and the account key logs certify, so a server cannot list someone who is not there and be sent every speaker's key.
-        let mut in_group: BTreeSet<cryptiom_core::DeviceId> = BTreeSet::new();
+        let mut in_group: BTreeSet<shared_core::DeviceId> = BTreeSet::new();
         for p in &roster {
             if live_channel_mut!(self, gi, ci).session.leaf_of(&p.device).is_some() {
                 in_group.insert(p.device);
             }
         }
-        let devices: BTreeSet<cryptiom_core::DeviceId> = roster.iter().map(|p| p.device).filter(|d| *d == me || in_group.contains(d)).collect();
+        let devices: BTreeSet<shared_core::DeviceId> = roster.iter().map(|p| p.device).filter(|d| *d == me || in_group.contains(d)).collect();
         let mut changed = call.ring.forget_absent(&devices);
 
         // A key from someone cannot be opened until this device knows their computer: a person who has only just joined, or added a computer, is not in the cache
@@ -398,12 +398,12 @@ impl Client {
         }
         for (sealed, first_seen) in waiting {
             let peers = &self.peers;
-            let opened = cryptiom_voice::CallKeyGrant::open(&sealed, &me, &self.me.device_hpke, &guild, &channel, UtcMicros::now(), &|a, d| peers.device_key_for(a, d));
+            let opened = shared_voice::CallKeyGrant::open(&sealed, &me, &self.me.device_hpke, &guild, &channel, UtcMicros::now(), &|a, d| peers.device_key_for(a, d));
             let outcome: std::result::Result<bool, (&str, bool)> = match opened {
                 // Meant for another call or computer: nothing to wait for.
-                Err(cryptiom_voice::CallKeyError::WrongTarget) => continue,
+                Err(shared_voice::CallKeyError::WrongTarget) => continue,
                 // Too old: nothing to wait for.
-                Err(cryptiom_voice::CallKeyError::Stale) => Err(("the key is too old", false)),
+                Err(shared_voice::CallKeyError::Stale) => Err(("the key is too old", false)),
                 // Does not open, or its sender's computer is not known yet: the second may be put right by the key log lookup above.
                 Err(_) => Err(("the sender's computer is not known yet, or the key is not theirs", true)),
                 Ok(grant) => {
@@ -417,7 +417,7 @@ impl Client {
             };
             match outcome {
                 Ok(newer) => changed |= newer,
-                Err((why, may_come_right)) if may_come_right && first_seen.elapsed() < cryptiom_constants::frontend::client::keyring::PENDING_FOR => {
+                Err((why, may_come_right)) if may_come_right && first_seen.elapsed() < constants::frontend::client::keyring::PENDING_FOR => {
                     if first_seen.elapsed() < std::time::Duration::from_millis(500) {
                         tracing::info!(reason = why, "a call key arrived before it could be used: waiting");
                     }
@@ -455,11 +455,11 @@ impl Client {
             else {
                 continue;
             };
-            let Ok(pk) = cryptiom_crypto_suite::hpke::HpkePublicKey::from_bytes(&cert.hpke_key)
+            let Ok(pk) = crypto_suite::hpke::HpkePublicKey::from_bytes(&cert.hpke_key)
             else {
                 continue;
             };
-            let grant = cryptiom_voice::CallKeyGrant {
+            let grant = shared_voice::CallKeyGrant {
                 guild,
                 channel,
                 sender: self.me.account,
@@ -581,7 +581,7 @@ impl Client {
         &mut self,
         gi: usize,
         ci: usize,
-        state: &cryptiom_guild_state::GuildState,
+        state: &guild_state::GuildState,
         conn: &mut GuildServer<PinnedTls>,
         session: &GuildSession,
     ) -> Result<()> {

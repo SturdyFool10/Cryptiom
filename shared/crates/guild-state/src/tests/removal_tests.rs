@@ -58,7 +58,7 @@ fn forged_and_stale_events_are_rejected_and_leave_state_untouched() {
     assert_eq!(w.state.apply(&wrong_prev, &w.keys), Err(GuildError::BadPrevHash));
     w.state.apply(&ok, &w.keys).unwrap();
     assert_eq!(w.state.apply(&ok, &w.keys), Err(GuildError::BadSeq { expected: 2 }), "replay");
-    assert_eq!(GuildError::BadSeq { expected: 2 }.code(), cryptiom_core::ErrorCode::StateConflict);
+    assert_eq!(GuildError::BadSeq { expected: 2 }.code(), shared_core::ErrorCode::StateConflict);
     // guild_create in the middle of a log, and as a second genesis.
     let gc = EventBody::GuildCreate { guild_id: GuildId::new_v7(), meta: vec![], min_suite: SuiteId::V1, everyone_permissions: 0 };
     assert!(matches!(w.submit(&owner, gc), Err(GuildError::Conflict(_))));

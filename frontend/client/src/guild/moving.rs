@@ -1,6 +1,6 @@
 //! Moving a guild: reading it out of one server and putting it into another (Administrators only; the old server keeps answering after the guild has moved).
 
-use cryptiom_messaging::{MovedBlob, TransferItem, TransferPage};
+use messaging::{MovedBlob, TransferItem, TransferPage};
 
 use super::*;
 

@@ -1,12 +1,12 @@
-use cryptiom_account_keys::AccountKeyLog;
+use account_keys::AccountKeyLog;
 
-use cryptiom_core::{AccountRef, ChannelId, GuildId, InstallationId, IssuerId, SubjectId, UtcMicros};
+use shared_core::{AccountRef, ChannelId, GuildId, InstallationId, IssuerId, SubjectId, UtcMicros};
 
-use cryptiom_crypto_suite::SuiteId;
+use crypto_suite::SuiteId;
 
-use cryptiom_crypto_suite::sign::SigningKey;
+use crypto_suite::sign::SigningKey;
 
-use cryptiom_invites::{Invite, InviteSecret, NewInvite};
+use shared_invites::{Invite, InviteSecret, NewInvite};
 
 use super::*;
 

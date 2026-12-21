@@ -1,7 +1,7 @@
 //! The Channel Epoch Secret and the keys derived directly from it (RFC 0001 sections 10.2, 11.6).
 
-use cryptiom_crypto_suite::hash::sha256_parts;
-use cryptiom_crypto_suite::{CryptoError, kdf};
+use crypto_suite::hash::sha256_parts;
+use crypto_suite::{CryptoError, kdf};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// 32 secret bytes shared by every device in a channel for one epoch.
@@ -14,7 +14,7 @@ impl ChannelEpochSecret {
     }
 
     pub fn generate() -> Result<Self, CryptoError> {
-        cryptiom_crypto_suite::random::array().map(Self)
+        crypto_suite::random::array().map(Self)
     }
 
     /// Single-shard channels: `MLS-Exporter("RFC0001 channel epoch", channel_id || channel_epoch, 32)`.

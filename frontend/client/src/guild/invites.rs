@@ -30,9 +30,9 @@ impl<T: Transport> GuildServer<T> {
     /// Makes an incoming webhook for a channel. Returns its id and the URL path a script POSTs plain text to
     /// (append it to the server's address). The token in the path exists only here: the log keeps its hash.
     pub fn create_webhook(&mut self, s: &GuildSession, me: &DeviceIdentity, state: &GuildState, channel: ChannelId, name: &str) -> Result<(WebhookId, String)> {
-        let token: [u8; 32] = cryptiom_crypto_suite::random::array().map_err(local)?;
-        let id: WebhookId = cryptiom_crypto_suite::random::array().map_err(local)?;
-        let webhook = Webhook { id, channel_id: channel, name: name.trim().to_owned(), token_hash: cryptiom_crypto_suite::hash::sha256(&token) };
+        let token: [u8; 32] = crypto_suite::random::array().map_err(local)?;
+        let id: WebhookId = crypto_suite::random::array().map_err(local)?;
+        let webhook = Webhook { id, channel_id: channel, name: name.trim().to_owned(), token_hash: crypto_suite::hash::sha256(&token) };
         self.submit_event(s, me, state, EventBody::WebhookCreate { webhook })?;
         Ok((id, format!("/v1/guilds/{}/webhooks/{}/{}", hex(state.guild_id().as_bytes()), hex(&id), hex(&token))))
     }
@@ -71,7 +71,7 @@ impl<T: Transport> GuildServer<T> {
 
     /// Asks to be let in with an invite that needs approval. The answers go with the request in the guild's log, where the guild's
     /// server can read them.
-    pub fn request_join(&mut self, s: &GuildSession, me: &DeviceIdentity, link: &ParsedLink, state: &GuildState, answers: Vec<String>, wraps: Vec<cryptiom_guild_state::NameWrap>) -> Result<()> {
+    pub fn request_join(&mut self, s: &GuildSession, me: &DeviceIdentity, link: &ParsedLink, state: &GuildState, answers: Vec<String>, wraps: Vec<guild_state::NameWrap>) -> Result<()> {
         if link.installation != self.installation || link.guild != state.guild_id() {
             return Err(local("this invite is for a different server or guild"));
         }

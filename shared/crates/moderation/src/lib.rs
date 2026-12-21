@@ -4,20 +4,20 @@
 //! report reveals the reported messages' keys and nothing else, and the moderator can verify that the
 //! reported device really sent that exact content. No conversation key is ever escrowed.
 
-use cryptiom_account_keys::{AccountKeyLog, DeviceCert, PinCheck, check_pin};
-use cryptiom_attachments::AttachmentRef;
-use cryptiom_core::{AccountRef, DeviceId, Head};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_group_keys::ratchet::MessageKey;
-use cryptiom_messaging::{EncryptedEnvelope, Inner, MessagingError, Receipt};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
+use account_keys::{AccountKeyLog, DeviceCert, PinCheck, check_pin};
+use shared_attachments::AttachmentRef;
+use shared_core::{AccountRef, DeviceId, Head};
+use crypto_suite::hash::sha256;
+use crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::CryptoError;
+use group_keys::ratchet::MessageKey;
+use messaging::{EncryptedEnvelope, Inner, MessagingError, Receipt};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::moderation::MAX_CONTEXT_MESSAGES;
-use cryptiom_constants::shared::moderation::MAX_REPORT_LEN;
+pub use constants::shared::moderation::MAX_CONTEXT_MESSAGES;
+use constants::shared::moderation::MAX_REPORT_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ModerationError {

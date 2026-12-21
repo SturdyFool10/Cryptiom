@@ -1,6 +1,6 @@
 //! What the model's numbers mean: its classes, finding the boxes it is sure of, and mapping them to what a person chooses to hide.
 
-use cryptiom_client_model::censor::Feature;
+use client_model::censor::Feature;
 
 /// The model's classes, in its output order.
 pub const LABELS: [&str; 18] = [
@@ -24,18 +24,18 @@ pub const LABELS: [&str; 18] = [
     "BUTTOCKS_COVERED",
 ];
 
-pub use cryptiom_constants::frontend::detect::classes::DECIDING;
+pub use constants::frontend::detect::classes::DECIDING;
 
-pub use cryptiom_constants::frontend::detect::classes::CANDIDATE_SCORE;
-pub use cryptiom_constants::frontend::detect::classes::NMS_IOU;
+pub use constants::frontend::detect::classes::CANDIDATE_SCORE;
+pub use constants::frontend::detect::classes::NMS_IOU;
 /// The model's output: 4 box numbers and a score per class, for each of this many places in the picture.
 pub const CLASSES: usize = LABELS.len();
 
-pub use cryptiom_constants::frontend::detect::classes::EXPOSED_MIN;
-pub use cryptiom_constants::frontend::detect::classes::MALE_GENITALIA_MIN;
-use cryptiom_constants::frontend::detect::classes::MALE_GENITALIA;
-pub use cryptiom_constants::frontend::detect::classes::COVERED_MIN;
-pub use cryptiom_constants::frontend::detect::classes::BELLY_MIN;
+pub use constants::frontend::detect::classes::EXPOSED_MIN;
+pub use constants::frontend::detect::classes::MALE_GENITALIA_MIN;
+use constants::frontend::detect::classes::MALE_GENITALIA;
+pub use constants::frontend::detect::classes::COVERED_MIN;
+pub use constants::frontend::detect::classes::BELLY_MIN;
 
 /// One thing the model found.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -5,17 +5,17 @@
 //! words in someone's mouth). Like presence it is held in memory, not stored: clients publish again when they connect, and
 //! the server can read all of it (a card is not encrypted, the same as the guild's names and structure).
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError};
+use shared_core::{AccountRef, ErrorCode, GuildId, ProtocolError};
 
 use crate::service::{GuildService, Session};
-use cryptiom_storage::GuildBackend;
+use storage::GuildBackend;
 
-pub use cryptiom_constants::backend::guild_service::profiles::MAX_CARD_BYTES;
-pub use cryptiom_constants::backend::guild_service::profiles::MAX_AVATAR_BYTES;
+pub use constants::backend::guild_service::profiles::MAX_CARD_BYTES;
+pub use constants::backend::guild_service::profiles::MAX_AVATAR_BYTES;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
@@ -30,7 +30,7 @@ pub struct ProfileBoard {
 }
 
 impl<S: GuildBackend + 'static> GuildService<S> {
-    fn member_only(&self, session: &Session, guild: &GuildId) -> Result<cryptiom_guild_state::GuildState, ProtocolError> {
+    fn member_only(&self, session: &Session, guild: &GuildId) -> Result<guild_state::GuildState, ProtocolError> {
         self.authenticate_public(session)?;
         let state = self.state_public(guild)?;
         if !state.is_member(&session.account) {

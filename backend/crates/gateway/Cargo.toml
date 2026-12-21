@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-gateway"
+name = "gateway"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,29 +9,29 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
+constants = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true }
 bytes = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-account-vault = { workspace = true }
-cryptiom-auth-recovery = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-eula = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-eventing = { workspace = true }
-cryptiom-guild-service = { workspace = true }
-cryptiom-identity-service = { workspace = true }
-cryptiom-pings = { workspace = true }
-cryptiom-messaging = { workspace = true }
-cryptiom-observability = { workspace = true }
-cryptiom-pinned-tls = { workspace = true }
-cryptiom-rate-limit = { workspace = true }
-cryptiom-server-pki = { workspace = true }
-cryptiom-server-trust = { workspace = true }
-cryptiom-sessions = { workspace = true }
-cryptiom-storage = { workspace = true }
-cryptiom-wire = { workspace = true }
+account-keys = { workspace = true }
+account-vault = { workspace = true }
+auth-recovery = { workspace = true }
+shared-core = { workspace = true }
+eula = { workspace = true }
+crypto-suite = { workspace = true }
+eventing = { workspace = true }
+guild-service = { workspace = true }
+identity-service = { workspace = true }
+shared-pings = { workspace = true }
+messaging = { workspace = true }
+observability = { workspace = true }
+pinned-tls = { workspace = true }
+rate-limit = { workspace = true }
+server-pki = { workspace = true }
+server-trust = { workspace = true }
+sessions = { workspace = true }
+storage = { workspace = true }
+wire = { workspace = true }
 futures-util = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
@@ -42,30 +42,30 @@ tokio = { workspace = true }
 tokio-rustls = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }
 tower = { workspace = true }
-cryptiom-invites = { workspace = true }
+shared-invites = { workspace = true }
 
 [dev-dependencies]
-cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
-cryptiom-voice = { workspace = true }
-cryptiom-webcam = { workspace = true }
-cryptiom-client-model = { workspace = true }
-cryptiom-client = { workspace = true }
-cryptiom-client-passkey = { workspace = true }
+crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
+shared-voice = { workspace = true }
+webcam = { workspace = true }
+client-model = { workspace = true }
+frontend-client = { workspace = true }
+client-passkey = { workspace = true }
 # A software passkey that stands in for a security key or a phone.
 webauthn-authenticator-rs = { workspace = true, features = ["softpasskey"] }
 p256 = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-account-vault = { workspace = true }
-cryptiom-adapter-local-eventing = { workspace = true }
-cryptiom-adapter-sqlite = { workspace = true }
-cryptiom-attachments = { workspace = true }
-cryptiom-auth-native = { workspace = true }
-cryptiom-auth-recovery = { workspace = true }
-cryptiom-auth-passkey = { workspace = true }
-cryptiom-dm = { workspace = true }
-cryptiom-eventing = { workspace = true }
-cryptiom-group-keys = { workspace = true }
-cryptiom-guild-service = { workspace = true, features = ["test-support"] }
-cryptiom-guild-state = { workspace = true }
+account-keys = { workspace = true }
+account-vault = { workspace = true }
+adapter-local-eventing = { workspace = true }
+adapter-sqlite = { workspace = true }
+shared-attachments = { workspace = true }
+auth-native = { workspace = true }
+auth-recovery = { workspace = true }
+auth-passkey = { workspace = true }
+shared-dm = { workspace = true }
+eventing = { workspace = true }
+group-keys = { workspace = true }
+guild-service = { workspace = true, features = ["test-support"] }
+guild-state = { workspace = true }
 rustls = { workspace = true }
 tokio-tungstenite = { workspace = true }

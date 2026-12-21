@@ -8,17 +8,17 @@
 //! The code is four pronounceable words (11 bits each) plus four digits, about 57 bits. The 2048
 //! words are generated, not listed: consonant, vowel, consonant, vowel in 16 x 4 x 16 x 2 combinations.
 
-use cryptiom_crypto_suite::aead::{self, AeadKey, NONCE_LEN};
-use cryptiom_crypto_suite::{CryptoError, kdf, random};
+use crypto_suite::aead::{self, AeadKey, NONCE_LEN};
+use crypto_suite::{CryptoError, kdf, random};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use cryptiom_constants::shared::account_keys::pairing::C;
-use cryptiom_constants::shared::account_keys::pairing::V1;
-use cryptiom_constants::shared::account_keys::pairing::V2;
-use cryptiom_constants::shared::account_keys::pairing::WORDS;
-use cryptiom_constants::shared::account_keys::pairing::DIGITS;
+use constants::shared::account_keys::pairing::C;
+use constants::shared::account_keys::pairing::V1;
+use constants::shared::account_keys::pairing::V2;
+use constants::shared::account_keys::pairing::WORDS;
+use constants::shared::account_keys::pairing::DIGITS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PairingError {
@@ -59,7 +59,7 @@ impl PairingCode {
         let b: [u8; 8] = random::array()?;
         let mut words = [0u16; WORDS];
         for (w, pair) in words.iter_mut().zip(b.chunks_exact(2)) {
-            *w = u16::try_from(cryptiom_core::be_u64(pair)).unwrap_or(0) & 0x7ff;
+            *w = u16::try_from(shared_core::be_u64(pair)).unwrap_or(0) & 0x7ff;
         }
         // Rejection sampling for an unbiased 4-digit number.
         let digits = loop {

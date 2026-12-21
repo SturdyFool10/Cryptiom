@@ -30,7 +30,7 @@ impl Client {
         let handle = handle.as_str();
         // One pasted link is enough: an invite link carries its inviter's home server, so the account is made there and
         // the community joined right after. A plain server link just makes the account.
-        let (home, then_join) = if home_link.trim().starts_with("cryptiom://share/") || cryptiom_invites::parse_short_link(home_link).is_ok() {
+        let (home, then_join) = if home_link.trim().starts_with("cryptiom://share/") || shared_invites::parse_short_link(home_link).is_ok() {
             let r = resolve_invite(home_link, true)?;
             // The link as it was given joins afterwards (a short one carries the keys the guild's names are sealed under; the long form made from it would not).
             let then = home_link.trim().to_owned();
@@ -203,7 +203,7 @@ impl Client {
     /// its sessions and no one will accept it), and it is taken out of the key group of every channel, so it can read
     /// nothing sent from now on. It keeps whatever it already received. This computer cannot be revoked from itself.
     pub fn revoke_device(&mut self, device_hex: &str) -> Result<()> {
-        let id = cryptiom_core::DeviceId::from_bytes(unhex(device_hex)?);
+        let id = shared_core::DeviceId::from_bytes(unhex(device_hex)?);
         if id == self.me.device_id() {
             return Err(local(
                 "this is the computer you are using; revoke it from another one, or just delete its profile",
@@ -244,7 +244,7 @@ impl Client {
     /// is offline), as sentences.
     pub(crate) fn remove_device_from_all_channels(
         &mut self,
-        id: &cryptiom_core::DeviceId,
+        id: &shared_core::DeviceId,
     ) -> Vec<String> {
         let mut failures = vec![];
         for gi in 0..self.guilds.len() {
@@ -308,7 +308,7 @@ impl Client {
                     })
                     .collect(),
             );
-            let entry = cryptiom_account_vault::VaultEntry::seal(
+            let entry = account_vault::VaultEntry::seal(
                 &vault_key,
                 &self.me.device,
                 GUILD_LIST_ENTRY,
@@ -343,7 +343,7 @@ impl Client {
         Ok(items
             .iter()
             .filter_map(|g| {
-                let gr = cryptiom_wire::Reader::new(g, &[0, 1, 2, 3]).ok()?;
+                let gr = wire::Reader::new(g, &[0, 1, 2, 3]).ok()?;
                 Some((
                     gr.text(0).ok()?.to_owned(),
                     gr.bytes_n::<16>(1).ok()?,
@@ -410,7 +410,7 @@ impl Client {
             }
             None => None,
         };
-        let entry = cryptiom_account_vault::VaultEntry::seal(
+        let entry = account_vault::VaultEntry::seal(
             &key,
             &self.me.device,
             PASSWORD_SEAL_ENTRY,
@@ -438,9 +438,9 @@ impl Client {
 
     pub(super) fn pinned_vault_entry<'a>(
         &self,
-        entries: &'a [cryptiom_account_vault::VaultEntry],
+        entries: &'a [account_vault::VaultEntry],
         entry_id: [u8; 16],
-    ) -> Result<Option<&'a cryptiom_account_vault::VaultEntry>> {
+    ) -> Result<Option<&'a account_vault::VaultEntry>> {
         let entry = entries.iter().find(|entry| entry.entry_id == entry_id);
         if let Some(entry) = entry {
             // Reject a known stale/equivocated head even on paths that only need to know it exists.
@@ -459,7 +459,7 @@ impl Client {
     /// before a device was revoked; the local version/head pin prevents accepting their rollback.
     pub(super) fn verify_vault_entry_signature(
         &self,
-        entry: &cryptiom_account_vault::VaultEntry,
+        entry: &account_vault::VaultEntry,
         expected_id: [u8; 16],
     ) -> Result<()> {
         if entry.entry_id != expected_id {
@@ -478,7 +478,7 @@ impl Client {
         Ok(())
     }
 
-    pub(super) fn record_vault_entry_pin(&mut self, entry: &cryptiom_account_vault::VaultEntry) -> Result<()> {
+    pub(super) fn record_vault_entry_pin(&mut self, entry: &account_vault::VaultEntry) -> Result<()> {
         let old_verified = self.profile.verified.clone();
         if pin_vault_entry(&mut self.profile, entry)? && let Err(error) = self.store.save(&self.profile) {
             self.profile.verified = old_verified;
@@ -489,7 +489,7 @@ impl Client {
 
     pub(super) fn open_and_pin_vault_entry(
         &mut self,
-        entry: &cryptiom_account_vault::VaultEntry,
+        entry: &account_vault::VaultEntry,
         key: &[u8; 32],
         expected_id: [u8; 16],
     ) -> Result<Value> {

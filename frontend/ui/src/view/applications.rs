@@ -1,10 +1,10 @@
 //! Applying to join a server, and reviewing applications to one: the form an applicant fills in, and the queue and questions of a server.
 
-use cryptiom_client_model::app::{GuildSnap, perm};
+use client_model::app::{GuildSnap, perm};
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::applications::MAX_QUESTIONS;
+use constants::frontend::ui::view::applications::MAX_QUESTIONS;
 
 impl ClientView {
     /// The form an applicant fills in before their application is sent.

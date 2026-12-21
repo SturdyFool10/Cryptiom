@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-ui"
+name = "ui"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,24 +9,21 @@ license.workspace = true
 workspace = true
 
 [build-dependencies]
-cryptiom-engine-cache = { workspace = true }
+engine-cache = { workspace = true }
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-console = { workspace = true }
+constants = { workspace = true }
+ui-base = { workspace = true }
+frontend-console = { workspace = true }
 chrono = { workspace = true }
-cryptiom-eula = { workspace = true }
-cryptiom-client-model = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-icons = { workspace = true }
-cryptiom-audio = { workspace = true }
-cryptiom-isolation = { workspace = true }
-cryptiom-notify = { workspace = true }
-cryptiom-video = { workspace = true }
-cryptiom-client-qr = { workspace = true }
+eula = { workspace = true }
+client-model = { workspace = true }
+icons = { workspace = true }
+frontend-audio = { workspace = true }
+frontend-isolation = { workspace = true }
+notify = { workspace = true }
+frontend-video = { workspace = true }
+client-qr = { workspace = true }
 image = { workspace = true }
-regex = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 sturdy = { workspace = true }
 tracing = { workspace = true }

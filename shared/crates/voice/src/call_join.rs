@@ -3,15 +3,15 @@
 //! A device joining a call signs it, carrying the MLS KeyPackage that other participants will Add.
 //! Participants (and the server) verify CONNECT_VOICE against the guild state before anyone commits.
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, GuildId, UtcMicros};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::{CryptoError, random};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
+use shared_core::{AccountRef, ChannelId, DeviceId, GuildId, UtcMicros};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::{CryptoError, random};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-use cryptiom_constants::shared::voice::call_join::MAX_LEN;
-use cryptiom_constants::shared::voice::call_join::MAX_KEY_PACKAGE;
-pub use cryptiom_constants::shared::voice::call_join::CALL_JOIN_TTL_MICROS;
+use constants::shared::voice::call_join::MAX_LEN;
+use constants::shared::voice::call_join::MAX_KEY_PACKAGE;
+pub use constants::shared::voice::call_join::CALL_JOIN_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CallJoinError {
@@ -114,7 +114,7 @@ impl CallJoin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     fn t(s: i64) -> UtcMicros {
         UtcMicros::from_unix_micros(s * 1_000_000)

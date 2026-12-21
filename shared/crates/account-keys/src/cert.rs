@@ -1,15 +1,15 @@
 //! Device certificates (RFC 0001 section 7.3).
 
-use cryptiom_core::{AccountRef, DeviceId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_from_value, cbor};
+use shared_core::{AccountRef, DeviceId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_from_value, cbor};
 
 use crate::AccountKeyError;
 
-pub use cryptiom_constants::shared::account_keys::cert::MAX_CERT_LIFETIME_MICROS;
-use cryptiom_constants::shared::account_keys::cert::ISSUE_SKEW_MICROS;
-use cryptiom_constants::shared::account_keys::cert::MAX_CERT_LEN;
+pub use constants::shared::account_keys::cert::MAX_CERT_LIFETIME_MICROS;
+use constants::shared::account_keys::cert::ISSUE_SKEW_MICROS;
+use constants::shared::account_keys::cert::MAX_CERT_LEN;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
@@ -71,7 +71,7 @@ impl DeviceCert {
     fn unsigned(&self) -> Obj {
         Obj::new()
             .put(0, 1u64)
-            .put(1, Value::Array(cryptiom_wire::account_fields(&self.account)))
+            .put(1, Value::Array(wire::account_fields(&self.account)))
             .put(2, self.device_id.as_bytes())
             .put(3, self.signing_key)
             .put(4, self.hpke_key)
@@ -96,7 +96,7 @@ impl DeviceCert {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, AccountKeyError> {
-        let v = cbor::decode(bytes, cbor::Limits::new(MAX_CERT_LEN)).map_err(cryptiom_wire::WireError::from)?;
+        let v = cbor::decode(bytes, cbor::Limits::new(MAX_CERT_LEN)).map_err(wire::WireError::from)?;
         Self::from_value(&v)
     }
 

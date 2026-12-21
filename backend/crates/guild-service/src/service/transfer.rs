@@ -5,9 +5,9 @@
 //! guild in cannot check the signatures of devices it has not met (their members have not signed in to it yet), so it relies on the Administrator for that and on every member's
 //! client for the rest.
 
-use cryptiom_constants::backend::guild_service::transfer::{PAGE_BYTES, PAGE_ITEMS};
-use cryptiom_messaging::{MovedBlob, MovedMessage, TransferItem, TransferPage};
-use cryptiom_wire::{Obj, Reader, cbor};
+use constants::backend::guild_service::transfer::{PAGE_BYTES, PAGE_ITEMS};
+use messaging::{MovedBlob, MovedMessage, TransferItem, TransferPage};
+use wire::{Obj, Reader, cbor};
 
 use super::*;
 
@@ -212,7 +212,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
                 TransferItem::Message(m) => {
                     if let Some(envelope) = &m.envelope {
                         let header = peek_header(envelope)?;
-                        if header.guild_id != *guild || header.channel_id != m.channel || header.message_id != m.message_id || header.sender != m.sender || cryptiom_crypto_suite::hash::sha256(envelope) != m.envelope_hash {
+                        if header.guild_id != *guild || header.channel_id != m.channel || header.message_id != m.message_id || header.sender != m.sender || crypto_suite::hash::sha256(envelope) != m.envelope_hash {
                             return Err(perr(ErrorCode::BadRequest, "a message does not match its own envelope"));
                         }
                     }
@@ -255,9 +255,9 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let scope = GuildScope::new(*guild);
         let meta = BlobMeta { id: blob.id, channel: blob.channel, uploader: blob.uploader, len: blob.len, message: None, created_at: blob.created_at };
         match self.store.put_blob_stream(&scope, &meta, source).map_err(store_err)? {
-            cryptiom_storage::BlobWrite::Stored => {}
-            cryptiom_storage::BlobWrite::WrongHash => return Err(perr(ErrorCode::Forbidden, "the file does not hash to its id")),
-            cryptiom_storage::BlobWrite::WrongLength => return Err(perr(ErrorCode::Forbidden, "the file is not the length it was said to be")),
+            storage::BlobWrite::Stored => {}
+            storage::BlobWrite::WrongHash => return Err(perr(ErrorCode::Forbidden, "the file does not hash to its id")),
+            storage::BlobWrite::WrongLength => return Err(perr(ErrorCode::Forbidden, "the file is not the length it was said to be")),
         }
         if let Some(message) = blob.message {
             self.store.bind_blob(&scope, &blob.id, &message).map_err(store_err)?;

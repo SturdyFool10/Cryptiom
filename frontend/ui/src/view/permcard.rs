@@ -5,7 +5,7 @@
 //! the text ones too, and a category shows both: it is the template for the channels made in it. A category's own View channels decides whether anyone can
 //! see it, and so anything in it.
 
-use cryptiom_client_model::app::{GuildSnap, LayoutKind, LayoutSnap, OverwriteSnap, OverwriteWho, perm, same_overwrites};
+use client_model::app::{GuildSnap, LayoutKind, LayoutSnap, OverwriteSnap, OverwriteWho, perm, same_overwrites};
 
 use super::layout::root_float;
 use super::*;
@@ -77,13 +77,13 @@ impl ClientView {
     /// Opens the card on a channel or category, with its permissions as they are now.
     pub(super) fn open_permissions(&mut self, guild: &str, channel: &str) {
         let Some(l) = self.snapshot.guild(guild).and_then(|g| g.layout.iter().find(|l| l.id == channel)) else { return };
-        self.perm_card = Some(PermCard { guild: guild.to_owned(), channel: channel.to_owned(), draft: l.overwrites.clone(), who: OverwriteWho::Everyone });
+        self.overlays.perm_card = Some(PermCard { guild: guild.to_owned(), channel: channel.to_owned(), draft: l.overwrites.clone(), who: OverwriteWho::Everyone });
     }
 
     pub(super) fn permission_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(mut card) = self.perm_card.take() else { return };
+        let Some(mut card) = self.overlays.perm_card.take() else { return };
         // The channel or the server went away under it: it closes.
-        let Some(g) = self.snapshot.guild(&card.guild).cloned() else { return };
+        let Some(g) = self.snapshot.guild_arc(&card.guild) else { return };
         let Some(l) = g.layout.iter().find(|l| l.id == card.channel).cloned() else { return };
         let viewport = ui.viewport_size();
         let (width, height) = (680.0_f32.min(viewport.x - 32.0).max(320.0), (viewport.y - 80.0).clamp(320.0, 700.0));
@@ -127,7 +127,7 @@ impl ClientView {
             keep = false;
         }
         if keep {
-            self.perm_card = Some(card);
+            self.overlays.perm_card = Some(card);
         }
     }
 

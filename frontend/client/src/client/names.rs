@@ -11,12 +11,12 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use cryptiom_crypto_suite::aead::{self, AeadKey};
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, Sealed};
-use cryptiom_core::DeviceId;
-use cryptiom_guild_state::NameWrap;
+use crypto_suite::aead::{self, AeadKey};
+use crypto_suite::hpke::{self, HpkePublicKey, Sealed};
+use shared_core::DeviceId;
+use guild_state::NameWrap;
 
-use cryptiom_constants::frontend::client::names::{INFO, MAX_RESEAL_PER_POLL};
+use constants::frontend::client::names::{INFO, MAX_RESEAL_PER_POLL};
 
 /// What a name is the name of; it is part of what a sealed name is bound to, so a channel's name cannot be passed off as a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ impl NameRing {
     }
 
     pub(crate) fn add_random(&mut self, epoch: u32) -> Result<()> {
-        self.keys.insert(epoch, cryptiom_crypto_suite::random::array().map_err(local)?);
+        self.keys.insert(epoch, crypto_suite::random::array().map_err(local)?);
         Ok(())
     }
 
@@ -119,7 +119,7 @@ impl NameRing {
         let Ok(Value::Map(mut entries)) = cbor::decode(meta, cbor::Limits::new(8192)) else { return Ok(meta.to_vec()) };
         let Some(slot) = entries.iter_mut().find(|(k, v)| matches!(k, Value::Uint(0)) && matches!(v, Value::Text(_))) else { return Ok(meta.to_vec()) };
         let Value::Text(name) = &slot.1 else { return Ok(meta.to_vec()) };
-        let nonce: [u8; aead::NONCE_LEN] = cryptiom_crypto_suite::random::array().map_err(local)?;
+        let nonce: [u8; aead::NONCE_LEN] = crypto_suite::random::array().map_err(local)?;
         let ct = aead::seal(&AeadKey::from_bytes(*key), &nonce, &self.aad(kind), name.as_bytes()).map_err(local)?;
         slot.1 = Value::Bytes([epoch.to_be_bytes().as_slice(), &nonce, &ct].concat());
         Ok(cbor::to_bytes(&Value::Map(entries)))
@@ -230,7 +230,7 @@ impl Client {
         // This device's copy goes first, since the new key is only worth anything if whoever made it holds it.
         let mut wraps = self.wrap_ring(&ring, &state, |a, _| *a != target, usize::MAX);
         wraps.sort_by_key(|w| w.device != mine);
-        for (i, batch) in wraps.chunks(cryptiom_constants::shared::guild_state::event::MAX_NAME_WRAPS).enumerate() {
+        for (i, batch) in wraps.chunks(constants::shared::guild_state::event::MAX_NAME_WRAPS).enumerate() {
             let state = conn.state(session, &guild, &mut self.ident, &mut self.peers)?;
             conn.submit_event(session, &self.me, &state, EventBody::NameKey { epoch: epoch + 1, wraps: batch.to_vec() })?;
             if i == 0 {
@@ -278,7 +278,7 @@ impl Client {
                     dirty = true;
                     sent = true;
                 } else {
-                    let lacking = self.wrap_ring(&ring, &state, |_, d| state.name_wraps_for(d).is_empty(), cryptiom_constants::shared::guild_state::event::MAX_NAME_WRAPS);
+                    let lacking = self.wrap_ring(&ring, &state, |_, d| state.name_wraps_for(d).is_empty(), constants::shared::guild_state::event::MAX_NAME_WRAPS);
                     if !lacking.is_empty() {
                         conn.submit_event(session, &self.me, &state, EventBody::NameKey { epoch, wraps: lacking })?;
                         sent = true;
@@ -338,7 +338,7 @@ impl NameRing {
     /// `plain` sealed under the key of `epoch`, bound to what it is (`what`) and to this guild.
     pub(crate) fn seal_blob(&self, what: &[u8], epoch: u32, plain: &[u8]) -> Result<Vec<u8>> {
         let key = self.keys.get(&epoch).ok_or_else(|| local("this device does not hold the key this guild's cards are sealed under yet"))?;
-        let nonce: [u8; aead::NONCE_LEN] = cryptiom_crypto_suite::random::array().map_err(local)?;
+        let nonce: [u8; aead::NONCE_LEN] = crypto_suite::random::array().map_err(local)?;
         let aad = [b"cryptiom blob v1".as_slice(), self.guild.as_bytes(), what].concat();
         let ct = aead::seal(&AeadKey::from_bytes(*key), &nonce, &aad, plain).map_err(local)?;
         Ok([BLOB_MAGIC, &epoch.to_be_bytes(), &nonce, &ct].concat())
@@ -383,13 +383,13 @@ impl Client {
         if !unknown.is_empty() {
             let _ = self.peers.refresh(&mut self.ident, unknown);
         }
-        let key: [u8; 32] = cryptiom_crypto_suite::random::array().map_err(local)?;
+        let key: [u8; 32] = crypto_suite::random::array().map_err(local)?;
         let now = UtcMicros::now();
         let mut wraps = Vec::new();
         'people: for account in &reviewers {
             let Some(log) = self.peers.log_of(account) else { continue };
             for entry in log.devices() {
-                if wraps.len() >= cryptiom_constants::shared::guild_state::event::MAX_NAME_WRAPS {
+                if wraps.len() >= constants::shared::guild_state::event::MAX_NAME_WRAPS {
                     break 'people;
                 }
                 let device = entry.cert.device_id;
@@ -407,7 +407,7 @@ impl Client {
             .iter()
             .enumerate()
             .map(|(i, a)| {
-                let nonce: [u8; aead::NONCE_LEN] = cryptiom_crypto_suite::random::array().map_err(local)?;
+                let nonce: [u8; aead::NONCE_LEN] = crypto_suite::random::array().map_err(local)?;
                 let ct = aead::seal(&AeadKey::from_bytes(key), &nonce, &answer_aad(&guild, &self.me.account, i), a.as_bytes()).map_err(local)?;
                 Ok(format!("{ANSWER_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([nonce.as_slice(), &ct].concat())))
             })

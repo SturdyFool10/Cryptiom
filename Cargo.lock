@@ -3,6 +3,99 @@
 version = 4
 
 [[package]]
+name = "account-keys"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "data-encoding",
+ "shared-core",
+ "spake2",
+ "thiserror 2.0.21",
+ "wire",
+ "zeroize",
+]
+
+[[package]]
+name = "account-vault"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "adapter-distributed-eventing"
+version = "0.1.0"
+dependencies = [
+ "eventing",
+ "shared-core",
+ "tokio",
+]
+
+[[package]]
+name = "adapter-fs-storage"
+version = "0.1.0"
+dependencies = [
+ "shared-core",
+ "storage",
+ "tokio",
+]
+
+[[package]]
+name = "adapter-local-eventing"
+version = "0.1.0"
+dependencies = [
+ "eventing",
+ "shared-core",
+ "tokio",
+]
+
+[[package]]
+name = "adapter-object-storage"
+version = "0.1.0"
+dependencies = [
+ "object_store",
+ "shared-core",
+ "storage",
+ "tokio",
+]
+
+[[package]]
+name = "adapter-postgres"
+version = "0.1.0"
+dependencies = [
+ "deadpool-postgres",
+ "eventing",
+ "rate-limit",
+ "shared-core",
+ "storage",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
+name = "adapter-sqlite"
+version = "0.1.0"
+dependencies = [
+ "account-vault",
+ "auth-recovery",
+ "constants",
+ "crypto-suite",
+ "eventing",
+ "guild-state",
+ "messaging",
+ "rusqlite",
+ "shared-core",
+ "sql",
+ "storage",
+ "tempfile",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -129,6 +222,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "all-in-one"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "configuration",
+ "server-runtime",
+ "shared",
+ "tokio",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -160,6 +264,31 @@ name = "anymap3"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
+
+[[package]]
+name = "app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "client-model",
+ "client-passkey",
+ "constants",
+ "crypto-suite",
+ "detect",
+ "frontend-client",
+ "frontend-console",
+ "frontend-video",
+ "notify",
+ "serde_json",
+ "shared",
+ "shared-core",
+ "shared-pings",
+ "sturdy",
+ "tracing",
+ "tracing-subscriber",
+ "ui",
+ "ureq",
+]
 
 [[package]]
 name = "ar_archive_writer"
@@ -315,6 +444,66 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "auth-native"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "p256 0.13.2",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "auth-passkey"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "constants",
+ "crypto-suite",
+ "ed25519-dalek 3.0.0",
+ "p256 0.13.2",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "auth-password"
+version = "0.1.0"
+dependencies = [
+ "crypto-suite",
+ "opaque-ke",
+ "shared-core",
+ "wire",
+]
+
+[[package]]
+name = "auth-recovery"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+ "zeroize",
+]
+
+[[package]]
+name = "auth-totp"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "data-encoding",
+ "hmac 0.13.0",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
+ "shared-core",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "authenticator"
@@ -988,6 +1177,86 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
+name = "client-base"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "pinned-tls",
+ "rustls",
+ "shared-core",
+ "sturdy",
+ "thiserror 2.0.21",
+ "tracing",
+ "wire",
+]
+
+[[package]]
+name = "client-media"
+version = "0.1.0"
+dependencies = [
+ "claxon",
+ "client-base",
+ "client-model",
+ "constants",
+ "crypto-suite",
+ "flacenc",
+ "frontend-isolation",
+ "opus",
+ "shared-core",
+ "shared-voice",
+ "sturdy",
+ "symphonia",
+ "tracing",
+ "webcam",
+ "zeroize",
+]
+
+[[package]]
+name = "client-model"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "frontend-emoji",
+ "frontend-text",
+ "frontend-theme",
+ "frontend-time",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "client-passkey"
+version = "0.1.0"
+dependencies = [
+ "auth-passkey",
+ "authenticator",
+ "base64 0.22.1",
+ "crypto-suite",
+ "frontend-client",
+ "serde_json",
+ "shared-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "webauthn-authenticator-rs",
+ "winapi",
+ "wire",
+]
+
+[[package]]
+name = "client-qr"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "png 0.17.16",
+ "qrcode",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1058,6 +1327,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "configuration"
+version = "0.1.0"
+dependencies = [
+ "crypto-suite",
+ "serde",
+ "shared-core",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1087,6 +1368,10 @@ dependencies = [
  "getrandom 0.4.3",
  "tiny-keccak",
 ]
+
+[[package]]
+name = "constants"
+version = "0.1.0"
 
 [[package]]
 name = "core-foundation"
@@ -1305,935 +1590,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
-name = "cryptiom-account-keys"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "data-encoding",
- "spake2",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-account-vault"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-adapter-distributed-eventing"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-eventing",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-adapter-fs-storage"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-storage",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-adapter-local-eventing"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-eventing",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-adapter-object-storage"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-storage",
- "object_store",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-adapter-postgres"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-eventing",
- "cryptiom-rate-limit",
- "cryptiom-storage",
- "deadpool-postgres",
- "tokio",
- "tokio-postgres",
-]
-
-[[package]]
-name = "cryptiom-adapter-sqlite"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-vault",
- "cryptiom-auth-recovery",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-eventing",
- "cryptiom-guild-state",
- "cryptiom-messaging",
- "cryptiom-sql",
- "cryptiom-storage",
- "rusqlite",
- "tempfile",
-]
-
-[[package]]
-name = "cryptiom-all-in-one"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-configuration",
- "cryptiom-server-runtime",
- "cryptiom-shared",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-client",
- "cryptiom-client-model",
- "cryptiom-client-passkey",
- "cryptiom-console",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-detect",
- "cryptiom-notify",
- "cryptiom-pings",
- "cryptiom-shared",
- "cryptiom-ui",
- "cryptiom-video",
- "serde_json",
- "sturdy",
- "tracing",
- "tracing-subscriber",
- "ureq",
-]
-
-[[package]]
-name = "cryptiom-attachments"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-audio"
-version = "0.1.0"
-dependencies = [
- "sturdy",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-auth-native"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "p256 0.13.2",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-auth-passkey"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "cryptiom-constants",
- "cryptiom-crypto-suite",
- "ed25519-dalek 3.0.0",
- "p256 0.13.2",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-auth-password"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "opaque-ke",
-]
-
-[[package]]
-name = "cryptiom-auth-recovery"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-auth-totp"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "data-encoding",
- "hmac 0.13.0",
- "sha1 0.11.0",
- "sha2 0.11.1",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-client"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "claxon",
- "cryptiom-account-keys",
- "cryptiom-account-vault",
- "cryptiom-attachments",
- "cryptiom-auth-native",
- "cryptiom-auth-recovery",
- "cryptiom-client-model",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-dm",
- "cryptiom-eula",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-invites",
- "cryptiom-isolation",
- "cryptiom-messaging",
- "cryptiom-moderation",
- "cryptiom-pings",
- "cryptiom-pinned-tls",
- "cryptiom-server-trust",
- "cryptiom-sessions",
- "cryptiom-voice",
- "cryptiom-webcam",
- "cryptiom-wire",
- "flacenc",
- "opus",
- "rustls",
- "serde",
- "serde_json",
- "sturdy",
- "symphonia",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tungstenite 0.29.0",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-client-model"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "serde",
- "serde_json",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-client-passkey"
-version = "0.1.0"
-dependencies = [
- "authenticator",
- "base64 0.22.1",
- "cryptiom-auth-passkey",
- "cryptiom-client",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "webauthn-authenticator-rs",
- "winapi",
-]
-
-[[package]]
-name = "cryptiom-client-qr"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "png 0.17.16",
- "qrcode",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "cryptiom-configuration"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "cryptiom-console"
-version = "0.1.0"
-
-[[package]]
-name = "cryptiom-constants"
-version = "0.1.0"
-
-[[package]]
-name = "cryptiom-core"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "rand 0.10.4",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "cryptiom-crypto-suite"
-version = "0.1.0"
-dependencies = [
- "argon2 0.6.0",
- "chacha20poly1305 0.11.0",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-wire",
- "ed25519-dalek 3.0.0",
- "getrandom 0.4.3",
- "hkdf 0.13.0",
- "hmac 0.13.0",
- "hpke",
- "sha2 0.11.1",
- "subtle",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-delivery"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-eventing",
- "cryptiom-storage",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-detect"
-version = "0.1.0"
-dependencies = [
- "cryptiom-client-model",
- "cryptiom-constants",
- "cryptiom-crypto-suite",
- "image",
- "thiserror 2.0.21",
- "tracing",
- "tract-onnx",
- "ureq",
-]
-
-[[package]]
-name = "cryptiom-dm"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-engine-cache"
-version = "0.1.0"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
-name = "cryptiom-eula"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-crypto-suite",
-]
-
-[[package]]
-name = "cryptiom-eventing"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
-]
-
-[[package]]
-name = "cryptiom-gateway"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bytes",
- "cryptiom-account-keys",
- "cryptiom-account-vault",
- "cryptiom-adapter-local-eventing",
- "cryptiom-adapter-sqlite",
- "cryptiom-attachments",
- "cryptiom-auth-native",
- "cryptiom-auth-passkey",
- "cryptiom-auth-recovery",
- "cryptiom-client",
- "cryptiom-client-model",
- "cryptiom-client-passkey",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-dm",
- "cryptiom-eula",
- "cryptiom-eventing",
- "cryptiom-group-keys",
- "cryptiom-guild-service",
- "cryptiom-guild-state",
- "cryptiom-identity-service",
- "cryptiom-invites",
- "cryptiom-messaging",
- "cryptiom-observability",
- "cryptiom-pings",
- "cryptiom-pinned-tls",
- "cryptiom-rate-limit",
- "cryptiom-server-pki",
- "cryptiom-server-trust",
- "cryptiom-sessions",
- "cryptiom-storage",
- "cryptiom-voice",
- "cryptiom-webcam",
- "cryptiom-wire",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "p256 0.13.2",
- "rustls",
- "serde",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite 0.29.0",
- "tokio-util",
- "tower",
- "tracing",
- "webauthn-authenticator-rs",
-]
-
-[[package]]
-name = "cryptiom-group-keys"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-guild-state",
- "cryptiom-wire",
- "openmls",
- "openmls_basic_credential",
- "openmls_rust_crypto",
- "openmls_traits",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "cryptiom-guild-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-configuration",
- "cryptiom-server-runtime",
- "cryptiom-shared",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-guild-service"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-adapter-local-eventing",
- "cryptiom-adapter-sqlite",
- "cryptiom-attachments",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-delivery",
- "cryptiom-eventing",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-invites",
- "cryptiom-messaging",
- "cryptiom-pings",
- "cryptiom-rate-limit",
- "cryptiom-server-trust",
- "cryptiom-storage",
- "cryptiom-voice",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-guild-state"
-version = "0.1.0"
-dependencies = [
- "bitflags 2.13.2",
- "cryptiom-account-keys",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-invites",
- "cryptiom-wire",
- "rand 0.10.4",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-history"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-icons"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
-]
-
-[[package]]
-name = "cryptiom-identity-core"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-core",
- "cryptiom-storage",
- "cryptiom-wire",
-]
-
-[[package]]
-name = "cryptiom-identity-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-configuration",
- "cryptiom-server-runtime",
- "cryptiom-shared",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-identity-service"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-account-vault",
- "cryptiom-adapter-sqlite",
- "cryptiom-auth-native",
- "cryptiom-auth-passkey",
- "cryptiom-auth-recovery",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-dm",
- "cryptiom-eula",
- "cryptiom-pings",
- "cryptiom-rate-limit",
- "cryptiom-server-trust",
- "cryptiom-sessions",
- "cryptiom-storage",
- "cryptiom-wire",
- "p256 0.13.2",
-]
-
-[[package]]
-name = "cryptiom-invites"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "data-encoding",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-isolation"
-version = "0.1.0"
-dependencies = [
- "cryptiom-client-model",
- "cryptiom-core",
- "deep_filter",
- "ndarray",
- "nnnoiseless",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-messaging"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-invites",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-moderation"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-attachments",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-group-keys",
- "cryptiom-messaging",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-notify"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-observability"
-version = "0.1.0"
-dependencies = [
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "metrics",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "cryptiom-pings"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-wire",
-]
-
-[[package]]
-name = "cryptiom-pinned-tls"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "cryptiom-constants",
- "cryptiom-server-trust",
- "cryptiom-wire",
- "rustls",
- "rustls-native-certs",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-rate-limit"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "rand 0.10.4",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-server-pki"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-pinned-tls",
- "cryptiom-server-trust",
- "rcgen",
- "rustls",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "cryptiom-server-runtime"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-adapter-local-eventing",
- "cryptiom-adapter-sqlite",
- "cryptiom-auth-passkey",
- "cryptiom-configuration",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-delivery",
- "cryptiom-gateway",
- "cryptiom-guild-service",
- "cryptiom-identity-service",
- "cryptiom-observability",
- "cryptiom-pings",
- "cryptiom-pinned-tls",
- "cryptiom-server-pki",
- "cryptiom-server-trust",
- "cryptiom-storage",
- "cryptiom-voice",
- "rustls",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-server-trust"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "data-encoding",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-sessions"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-shared"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-account-vault",
- "cryptiom-attachments",
- "cryptiom-auth-native",
- "cryptiom-auth-recovery",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-history",
- "cryptiom-invites",
- "cryptiom-messaging",
- "cryptiom-moderation",
- "cryptiom-server-trust",
- "cryptiom-voice",
- "cryptiom-wire",
-]
-
-[[package]]
-name = "cryptiom-sql"
-version = "0.1.0"
-
-[[package]]
-name = "cryptiom-storage"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-vault",
- "cryptiom-auth-recovery",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-guild-state",
- "cryptiom-messaging",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-testsuite"
-version = "0.1.0"
-dependencies = [
- "cryptiom-account-keys",
- "cryptiom-account-vault",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-gateway",
- "cryptiom-group-keys",
- "cryptiom-guild-state",
- "cryptiom-history",
- "cryptiom-invites",
- "cryptiom-messaging",
- "cryptiom-server-trust",
- "cryptiom-sessions",
- "cryptiom-wire",
-]
-
-[[package]]
-name = "cryptiom-ui"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "cryptiom-audio",
- "cryptiom-client-model",
- "cryptiom-client-qr",
- "cryptiom-console",
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-engine-cache",
- "cryptiom-eula",
- "cryptiom-icons",
- "cryptiom-isolation",
- "cryptiom-notify",
- "cryptiom-video",
- "image",
- "regex",
- "serde",
- "serde_json",
- "sturdy",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-video"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "ffmpeg-next",
- "ffmpeg-sys-next",
- "sturdy",
- "tracing",
-]
-
-[[package]]
-name = "cryptiom-voice"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "cryptiom-crypto-suite",
- "cryptiom-wire",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-voice-relay"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-configuration",
- "cryptiom-server-runtime",
- "tokio",
-]
-
-[[package]]
-name = "cryptiom-webcam"
-version = "0.1.0"
-dependencies = [
- "cryptiom-client-model",
- "cryptiom-constants",
- "ffmpeg-next",
- "ffmpeg-sys-next",
- "jpeg-encoder",
- "nokhwa",
- "openh264",
- "rav1e",
- "thiserror 2.0.21",
- "tracing",
- "v4l",
- "zeroize",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "cryptiom-wire"
-version = "0.1.0"
-dependencies = [
- "cryptiom-constants",
- "cryptiom-core",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cryptiom-worker"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cryptiom-configuration",
- "cryptiom-core",
- "cryptiom-delivery",
- "cryptiom-eventing",
- "cryptiom-history",
- "cryptiom-observability",
- "cryptiom-shared",
- "cryptiom-storage",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "crypto-bigint"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2338,6 +1694,26 @@ checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
 dependencies = [
  "crypto-bigint 0.7.11",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "crypto-suite"
+version = "0.1.0"
+dependencies = [
+ "argon2 0.6.0",
+ "chacha20poly1305 0.11.0",
+ "constants",
+ "ed25519-dalek 3.0.0",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "hpke",
+ "sha2 0.11.1",
+ "shared-core",
+ "subtle",
+ "thiserror 2.0.21",
+ "wire",
+ "zeroize",
 ]
 
 [[package]]
@@ -2647,6 +2023,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "delivery"
+version = "0.1.0"
+dependencies = [
+ "eventing",
+ "shared-core",
+ "storage",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2724,6 +2110,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "detect"
+version = "0.1.0"
+dependencies = [
+ "client-model",
+ "constants",
+ "crypto-suite",
+ "image",
+ "thiserror 2.0.21",
+ "tracing",
+ "tract-onnx",
+ "ureq",
 ]
 
 [[package]]
@@ -2963,6 +2363,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-cache"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "equator"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2995,7 +2402,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "eula"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+]
+
+[[package]]
+name = "eventing"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "shared-core",
 ]
 
 [[package]]
@@ -3189,6 +2612,111 @@ dependencies = [
 ]
 
 [[package]]
+name = "frontend-audio"
+version = "0.1.0"
+dependencies = [
+ "sturdy",
+ "tracing",
+]
+
+[[package]]
+name = "frontend-client"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "account-vault",
+ "auth-recovery",
+ "base64 0.22.1",
+ "client-base",
+ "client-media",
+ "client-model",
+ "constants",
+ "crypto-suite",
+ "eula",
+ "frontend-isolation",
+ "group-keys",
+ "guild-state",
+ "messaging",
+ "opus",
+ "pinned-tls",
+ "serde",
+ "serde_json",
+ "server-trust",
+ "sessions",
+ "shared-attachments",
+ "shared-core",
+ "shared-dm",
+ "shared-invites",
+ "shared-moderation",
+ "shared-pings",
+ "shared-voice",
+ "tempfile",
+ "tracing",
+ "tungstenite 0.29.0",
+ "webcam",
+ "wire",
+ "zeroize",
+]
+
+[[package]]
+name = "frontend-console"
+version = "0.1.0"
+
+[[package]]
+name = "frontend-emoji"
+version = "0.1.0"
+dependencies = [
+ "constants",
+]
+
+[[package]]
+name = "frontend-isolation"
+version = "0.1.0"
+dependencies = [
+ "client-model",
+ "deep_filter",
+ "ndarray",
+ "nnnoiseless",
+ "shared-core",
+ "tracing",
+]
+
+[[package]]
+name = "frontend-text"
+version = "0.1.0"
+dependencies = [
+ "constants",
+]
+
+[[package]]
+name = "frontend-theme"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "frontend-time"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "serde",
+]
+
+[[package]]
+name = "frontend-video"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "ffmpeg-next",
+ "ffmpeg-sys-next",
+ "sturdy",
+ "tracing",
+]
+
+[[package]]
 name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3280,6 +2808,62 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gateway"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "account-vault",
+ "adapter-local-eventing",
+ "adapter-sqlite",
+ "auth-native",
+ "auth-passkey",
+ "auth-recovery",
+ "axum",
+ "bytes",
+ "client-model",
+ "client-passkey",
+ "constants",
+ "crypto-suite",
+ "eula",
+ "eventing",
+ "frontend-client",
+ "futures-util",
+ "group-keys",
+ "guild-service",
+ "guild-state",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "identity-service",
+ "messaging",
+ "observability",
+ "p256 0.13.2",
+ "pinned-tls",
+ "rate-limit",
+ "rustls",
+ "serde",
+ "server-pki",
+ "server-trust",
+ "sessions",
+ "shared-attachments",
+ "shared-core",
+ "shared-dm",
+ "shared-invites",
+ "shared-pings",
+ "shared-voice",
+ "storage",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "webauthn-authenticator-rs",
+ "webcam",
+ "wire",
 ]
 
 [[package]]
@@ -3419,6 +3003,76 @@ dependencies = [
  "ff 0.14.0",
  "rand_core 0.10.1",
  "subtle",
+]
+
+[[package]]
+name = "group-keys"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "constants",
+ "crypto-suite",
+ "guild-state",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "openmls_traits",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+ "zeroize",
+]
+
+[[package]]
+name = "guild-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "configuration",
+ "server-runtime",
+ "shared",
+ "tokio",
+]
+
+[[package]]
+name = "guild-service"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "adapter-local-eventing",
+ "adapter-sqlite",
+ "constants",
+ "crypto-suite",
+ "delivery",
+ "eventing",
+ "group-keys",
+ "guild-state",
+ "messaging",
+ "rate-limit",
+ "server-trust",
+ "shared-attachments",
+ "shared-core",
+ "shared-invites",
+ "shared-pings",
+ "shared-voice",
+ "storage",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "guild-state"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "bitflags 2.13.2",
+ "constants",
+ "crypto-suite",
+ "rand 0.10.4",
+ "shared-core",
+ "shared-invites",
+ "thiserror 2.0.21",
+ "wire",
 ]
 
 [[package]]
@@ -3568,6 +3222,19 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "history"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "group-keys",
+ "guild-state",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
 
 [[package]]
 name = "hkdf"
@@ -3857,6 +3524,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "icons"
+version = "0.1.0"
+dependencies = [
+ "constants",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3944,6 +3618,51 @@ name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+
+[[package]]
+name = "identity-core"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "shared-core",
+ "storage",
+ "wire",
+]
+
+[[package]]
+name = "identity-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "configuration",
+ "server-runtime",
+ "shared",
+ "tokio",
+]
+
+[[package]]
+name = "identity-service"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "account-vault",
+ "adapter-sqlite",
+ "auth-native",
+ "auth-passkey",
+ "auth-recovery",
+ "constants",
+ "crypto-suite",
+ "eula",
+ "p256 0.13.2",
+ "rate-limit",
+ "server-trust",
+ "sessions",
+ "shared-core",
+ "shared-dm",
+ "shared-pings",
+ "storage",
+ "wire",
+]
 
 [[package]]
 name = "idna"
@@ -4891,6 +4610,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "messaging"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "constants",
+ "crypto-suite",
+ "group-keys",
+ "guild-state",
+ "shared-core",
+ "shared-invites",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
 name = "metal"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5195,6 +4929,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
+name = "notify"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "tracing",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5411,6 +5153,17 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-time",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "observability"
+version = "0.1.0"
+dependencies = [
+ "crypto-suite",
+ "metrics",
+ "shared-core",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5923,6 +5676,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pinned-tls"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "constants",
+ "rustls",
+ "rustls-native-certs",
+ "server-trust",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
 name = "pkcs1"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6346,7 +6112,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6482,6 +6248,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5da7e78a036ce858e8d55b7e7dc8ba3a88b78350fd2155d3591bbd966b58589e"
 dependencies = [
  "rustversion",
+]
+
+[[package]]
+name = "rate-limit"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "rand 0.10.4",
+ "shared-core",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6836,7 +6612,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6895,7 +6671,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7239,6 +7015,75 @@ dependencies = [
 ]
 
 [[package]]
+name = "server-pki"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "pinned-tls",
+ "rcgen",
+ "rustls",
+ "server-trust",
+ "shared-core",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "server-runtime"
+version = "0.1.0"
+dependencies = [
+ "adapter-local-eventing",
+ "adapter-sqlite",
+ "anyhow",
+ "auth-passkey",
+ "configuration",
+ "constants",
+ "crypto-suite",
+ "delivery",
+ "gateway",
+ "guild-service",
+ "identity-service",
+ "observability",
+ "pinned-tls",
+ "rustls",
+ "server-pki",
+ "server-trust",
+ "shared-core",
+ "shared-pings",
+ "shared-voice",
+ "storage",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "server-trust"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "data-encoding",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "sessions"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7311,6 +7156,108 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
+]
+
+[[package]]
+name = "shared"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "account-vault",
+ "auth-native",
+ "auth-recovery",
+ "crypto-suite",
+ "group-keys",
+ "guild-state",
+ "history",
+ "messaging",
+ "server-trust",
+ "shared-attachments",
+ "shared-core",
+ "shared-invites",
+ "shared-moderation",
+ "shared-voice",
+ "wire",
+]
+
+[[package]]
+name = "shared-attachments"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "shared-core"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "rand 0.10.4",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "shared-dm"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "shared-invites"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "data-encoding",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "shared-moderation"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "constants",
+ "crypto-suite",
+ "group-keys",
+ "messaging",
+ "shared-attachments",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
+
+[[package]]
+name = "shared-pings"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "shared-core",
+ "wire",
+]
+
+[[package]]
+name = "shared-voice"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "crypto-suite",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
 ]
 
 [[package]]
@@ -7470,6 +7417,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sql"
+version = "0.1.0"
+
+[[package]]
 name = "sqlcipher-src"
 version = "420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7510,6 +7461,21 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storage"
+version = "0.1.0"
+dependencies = [
+ "account-vault",
+ "auth-recovery",
+ "constants",
+ "crypto-suite",
+ "guild-state",
+ "messaging",
+ "shared-core",
+ "thiserror 2.0.21",
+ "wire",
+]
 
 [[package]]
 name = "strength_reduce"
@@ -7554,7 +7520,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -7569,7 +7535,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7579,12 +7545,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
 dependencies = [
  "sturdy-net",
 ]
@@ -7592,7 +7558,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=613164273265d72d4f662460596c14db160b86ef#613164273265d72d4f662460596c14db160b86ef"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
 dependencies = [
  "cxx",
  "cxx-gen",
@@ -7862,7 +7828,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7872,6 +7838,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "testsuite"
+version = "0.1.0"
+dependencies = [
+ "account-keys",
+ "account-vault",
+ "crypto-suite",
+ "gateway",
+ "group-keys",
+ "guild-state",
+ "history",
+ "messaging",
+ "server-trust",
+ "sessions",
+ "shared-core",
+ "shared-invites",
+ "wire",
 ]
 
 [[package]]
@@ -8545,6 +8530,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
+name = "ui"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "client-model",
+ "client-qr",
+ "constants",
+ "engine-cache",
+ "eula",
+ "frontend-audio",
+ "frontend-console",
+ "frontend-isolation",
+ "frontend-video",
+ "icons",
+ "image",
+ "notify",
+ "sturdy",
+ "tracing",
+ "ui-base",
+]
+
+[[package]]
+name = "ui-base"
+version = "0.1.0"
+dependencies = [
+ "client-model",
+ "constants",
+ "regex",
+ "serde",
+ "serde_json",
+ "sturdy",
+ "tracing",
+]
+
+[[package]]
 name = "unicase"
 version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8744,6 +8764,16 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voice-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "configuration",
+ "server-runtime",
+ "tokio",
+]
 
 [[package]]
 name = "voprf"
@@ -8991,6 +9021,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "webcam"
+version = "0.1.0"
+dependencies = [
+ "client-model",
+ "constants",
+ "ffmpeg-next",
+ "ffmpeg-sys-next",
+ "jpeg-encoder",
+ "nokhwa",
+ "openh264",
+ "rav1e",
+ "thiserror 2.0.21",
+ "tracing",
+ "v4l",
+ "zeroize",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "webpki-root-certs"
 version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9070,7 +9120,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -9367,6 +9417,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
+name = "wire"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "shared-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9382,6 +9441,23 @@ dependencies = [
  "group 0.14.0",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "configuration",
+ "delivery",
+ "eventing",
+ "history",
+ "observability",
+ "shared",
+ "shared-core",
+ "storage",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-server-runtime` (backend/crates/server-runtime), by the module they were in.
+//! Constants of `server-runtime` (backend/crates/server-runtime), by the module they were in.
 
 pub const BACKUP_USAGE: &str = "usage: backup-verify <backup-file> <secret-key-file> <identity|guild>";
 pub mod admin {

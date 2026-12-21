@@ -224,7 +224,7 @@ impl Client {
     pub(super) fn check_history(
         &mut self,
         gi: usize,
-        log: &[cryptiom_guild_state::GuildEvent],
+        log: &[guild_state::GuildEvent],
         conn: &mut GuildServer<PinnedTls>,
         session: &GuildSession,
     ) -> Result<()> {
@@ -368,7 +368,7 @@ impl Client {
                 // A computer whose certificate was revoked (lost, or replaced by a recovery), or whose account has left the guild, must not stay in the key group:
                 // it still holds the keys, and its leaf stops anyone new from joining by external commit. Whoever notices
                 // takes it out; if two do at once, the second simply finds it gone.
-                let stale: Vec<cryptiom_core::DeviceId> = live_channel!(c, gi, ci).session.keyed_certs().unwrap_or_default().iter().filter(|cert| !state.is_member(&cert.account) || c.peers.log_of(&cert.account).is_some_and(|l| l.revoked_at(&cert.device_id).is_some())).map(|cert| cert.device_id).collect();
+                let stale: Vec<shared_core::DeviceId> = live_channel!(c, gi, ci).session.keyed_certs().unwrap_or_default().iter().filter(|cert| !state.is_member(&cert.account) || c.peers.log_of(&cert.account).is_some_and(|l| l.revoked_at(&cert.device_id).is_some())).map(|cert| cert.device_id).collect();
                 for device in stale {
                     if let Err(e) = conn.remove_device_from_channel(session, &c.me, &c.dev, &c.peers, &state, &mut live_channel_mut!(c, gi, ci).session, &device) {
                         tracing::debug!(error = %e, "could not remove a revoked computer from a channel's keys yet");
@@ -421,7 +421,7 @@ pub(super) fn apply_messages(chan: &mut LiveChannel, state: &GuildState, msgs: V
             }
             MessageKind::Poll { options, multi, ends_at } => {
                 if state.permissions_in(&m.sender, &channel_id).contains(Permissions::CREATE_POLLS) {
-                    let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: m.text, at: m.accepted_at.as_unix_micros(), readable: true, sealing: m.sealing.to_u8(), thread: m.thread.unwrap_or_default(), poll: Some(StoredPoll { options, multi, ends_at }), ..Default::default() };
+                    let row = StoredMessage { seq: m.channel_seq, id: m.id, sender, name: m.name, text: m.text, at: m.accepted_at.as_unix_micros(), readable: true, sealing: m.sealing.to_u8(), thread: m.thread.unwrap_or_default(), poll: Some(Box::new(StoredPoll { options, multi, ends_at })), ..Default::default() };
                     chan.history.push(row.clone());
                     fresh.push(row);
                 }
@@ -462,7 +462,7 @@ pub(super) fn apply_messages(chan: &mut LiveChannel, state: &GuildState, msgs: V
                             // A thread that hangs from a message is its writer's to name, unless someone manages threads.
                             let root_ok = chan.history.iter().find(|h| h.id == thread).is_none_or(|root| root.sender == sender || held.contains(Permissions::MANAGE_THREADS));
                             if root_ok && held.contains(if private { Permissions::CREATE_PRIVATE_THREADS } else { Permissions::CREATE_PUBLIC_THREADS }) && !name.trim().is_empty() {
-                                chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject: thread, text: name, members: if private { members } else { Vec::new() }, private, archived: flags & 2 != 0 }), ..Default::default() });
+                                chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(Box::new(StoredSystem { kind, subject: thread, text: name, members: if private { members } else { Vec::new() }, private, archived: flags & 2 != 0 })), ..Default::default() });
                             }
                         }
                     }
@@ -473,8 +473,8 @@ pub(super) fn apply_messages(chan: &mut LiveChannel, state: &GuildState, msgs: V
                 {
                     let subject = hex(&id);
                     match chan.history.iter_mut().find(|h| h.system.as_ref().is_some_and(|s| s.kind == "event_place" && s.subject == subject)) {
-                        Some(row) => row.system = Some(StoredSystem { kind, subject, text, ..Default::default() }),
-                        None => chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(StoredSystem { kind, subject, text, ..Default::default() }), ..Default::default() }),
+                        Some(row) => row.system = Some(Box::new(StoredSystem { kind, subject, text, ..Default::default() })),
+                        None => chan.history.push(StoredMessage { seq: m.channel_seq, id: m.id, sender, at: m.accepted_at.as_unix_micros(), readable: true, system: Some(Box::new(StoredSystem { kind, subject, text, ..Default::default() })), ..Default::default() }),
                     }
                 }
                 changed = true;

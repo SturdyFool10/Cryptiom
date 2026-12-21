@@ -97,7 +97,8 @@ pub struct Snapshot {
     pub my_card: CardSnap,
     pub handle: String,
     pub status: Status,
-    pub guilds: Vec<GuildSnap>,
+    /// The servers, each shared (`Arc`): the window keeps hold of the one it is drawing without copying its members, channels and messages.
+    pub guilds: Vec<std::sync::Arc<GuildSnap>>,
     /// Recent pings, newest first (the inbox).
     pub inbox: Vec<PingSnap>,
     pub dms: Vec<DmSnap>,
@@ -143,24 +144,32 @@ impl Snapshot {
     }
 
     pub fn guild(&self, id: &str) -> Option<&GuildSnap> {
-        self.guilds.iter().find(|g| g.id == id)
+        self.guilds.iter().find(|g| g.id == id).map(|g| &**g)
+    }
+
+    /// A shared hold of the server, for code that needs it while it borrows the rest of the window mutably: taking it copies nothing.
+    pub fn guild_arc(&self, id: &str) -> Option<std::sync::Arc<GuildSnap>> {
+        self.guilds.iter().find(|g| g.id == id).cloned()
     }
 
     /// What the one-stop search knows: guilds, their channels, and people seen in messages.
     pub fn directory(&self) -> Directory {
         let mut people: Vec<PersonEntry> = Vec::new();
+        // Who is already listed, so that a person is looked for once and not by going through the list for each message.
+        let mut listed: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut servers = Vec::new();
         let mut channels = Vec::new();
         for g in &self.guilds {
-            let mut members = Vec::new();
+            let mut members: Vec<String> = Vec::new();
+            let mut in_server: std::collections::HashSet<&str> = std::collections::HashSet::new();
             for c in &g.channels {
                 channels.push(ChannelEntry { id: c.id.clone(), server_id: g.id.clone(), name: c.name.clone() });
                 for m in &c.messages {
-                    if !members.contains(&m.sender) {
-                        members.push(m.sender.clone());
+                    if in_server.insert(&m.sender) {
+                        members.push(m.sender.to_string());
                     }
-                    if !people.iter().any(|p| p.id == m.sender) {
-                        people.push(PersonEntry { id: m.sender.clone(), name: if m.name.is_empty() { short(&m.sender) } else { m.name.clone() } });
+                    if listed.insert(m.sender.to_string()) {
+                        people.push(PersonEntry { id: m.sender.to_string(), name: if m.name.is_empty() { short(&m.sender) } else { m.name.to_string() } });
                     }
                 }
             }
@@ -168,7 +177,7 @@ impl Snapshot {
         }
         let conversations = self.dms.iter().filter(|d| d.accepted).map(|d| ConversationEntry { id: d.peer.clone(), title: if d.name.is_empty() { short(&d.peer) } else { d.name.clone() }, with: vec![d.peer.clone()] }).collect();
         for d in &self.dms {
-            if !people.iter().any(|p| p.id == d.peer) {
+            if listed.insert(d.peer.clone()) {
                 people.push(PersonEntry { id: d.peer.clone(), name: if d.name.is_empty() { short(&d.peer) } else { d.name.clone() } });
             }
         }
@@ -207,19 +216,19 @@ impl MessageIndex for Snapshot {
             let hay = fold(&m.text);
             words.iter().all(|w| hay.windows(w.len().max(1)).any(|win| win == w.as_slice()))
         };
-        let author = |m: &MessageSnap| if m.mine { "You".to_owned() } else { m.name.clone() };
+        let author = |m: &MessageSnap| if m.mine { "You".to_owned() } else { m.name.to_string() };
         let mut found: Vec<MessageHit> = Vec::new();
         for g in &self.guilds {
             for ch in g.channels.iter().filter(|c| !c.voice) {
                 for m in ch.messages.iter().filter(|m| !m.id.is_empty() && matches(m)) {
-                    found.push(MessageHit { id: m.id.clone(), channel_id: ch.id.clone(), server_id: Some(g.id.clone()), author_id: m.sender.clone(), snippet: snippet(&crate::spoiler::hide(&m.text), &words), author: author(m), location: format!("#{} in {}", ch.name, g.name), at_micros: m.at_micros });
+                    found.push(MessageHit { id: m.id.clone(), channel_id: ch.id.clone(), server_id: Some(g.id.clone()), author_id: m.sender.to_string(), snippet: snippet(&crate::spoiler::hide(&m.text), &words), author: author(m), location: format!("#{} in {}", ch.name, g.name), at_micros: m.at_micros });
                 }
             }
         }
         for d in &self.dms {
             let with = if d.name.is_empty() { short(&d.peer) } else { d.name.clone() };
             for m in d.messages.iter().filter(|m| !m.id.is_empty() && matches(m)) {
-                found.push(MessageHit { id: m.id.clone(), channel_id: d.peer.clone(), server_id: None, author_id: m.sender.clone(), snippet: snippet(&crate::spoiler::hide(&m.text), &words), author: author(m), location: format!("a direct message with {with}"), at_micros: m.at_micros });
+                found.push(MessageHit { id: m.id.clone(), channel_id: d.peer.clone(), server_id: None, author_id: m.sender.to_string(), snippet: snippet(&crate::spoiler::hide(&m.text), &words), author: author(m), location: format!("a direct message with {with}"), at_micros: m.at_micros });
             }
         }
         found.sort_by_key(|h| std::cmp::Reverse(h.at_micros));

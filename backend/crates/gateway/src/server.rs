@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
-use cryptiom_observability::ip_prefix_key;
-use cryptiom_server_pki::installation_exporter;
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_storage::GuildBackend;
+use observability::ip_prefix_key;
+use server_pki::installation_exporter;
+use server_trust::InstallationKey;
+use storage::GuildBackend;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};

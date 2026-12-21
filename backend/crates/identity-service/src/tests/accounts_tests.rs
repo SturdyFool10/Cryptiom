@@ -15,8 +15,8 @@ fn register_login_and_get_an_access_assertion_a_guild_can_verify() {
     let asr = f.svc.access_assertion(&tokens.access, guild_nonce).unwrap();
     assert!(asr.verify(&f.svc.realm_public_key(), &guild_nonce, f.now()).is_ok());
     let guild_installation = InstallationId::from_installation_key(b"some guild");
-    let sig = cryptiom_sessions::sign_guild_login(&alice.dev, &guild_nonce, &guild_installation, &asr);
-    assert!(cryptiom_sessions::verify_guild_login(&alice.dev.verifying_key(), &guild_nonce, &guild_installation, &asr, &sig).is_ok());
+    let sig = sessions::sign_guild_login(&alice.dev, &guild_nonce, &guild_installation, &asr);
+    assert!(sessions::verify_guild_login(&alice.dev.verifying_key(), &guild_nonce, &guild_installation, &asr, &sig).is_ok());
 
     // What a Guild Server fetches is verifiable end to end.
     let (binding, events, active) = f.svc.account_log(&alice.account).unwrap();
@@ -142,11 +142,11 @@ fn refresh_rotates_and_reuse_kills_the_family() {
     let alice = register(&f, "alice", Some(b"welcome"), None).unwrap();
     let (info, t0) = alice.login(&f).unwrap();
     let nonce = [4u8; 16];
-    let t1 = f.svc.refresh(&t0.refresh, &nonce, &cryptiom_sessions::sign_refresh(&alice.dev, &t0.refresh, &nonce)).unwrap();
+    let t1 = f.svc.refresh(&t0.refresh, &nonce, &sessions::sign_refresh(&alice.dev, &t0.refresh, &nonce)).unwrap();
     assert!(f.svc.authenticate(&t1.access).is_ok());
     assert_eq!(f.svc.authenticate(&t0.access).err().map(|e| e.code), Some(ErrorCode::InvalidSession));
     // Replaying the rotated token revokes everything.
-    assert!(f.svc.refresh(&t0.refresh, &nonce, &cryptiom_sessions::sign_refresh(&alice.dev, &t0.refresh, &nonce)).is_err());
+    assert!(f.svc.refresh(&t0.refresh, &nonce, &sessions::sign_refresh(&alice.dev, &t0.refresh, &nonce)).is_err());
     assert_eq!(f.svc.authenticate(&t1.access).err().map(|e| e.code), Some(ErrorCode::InvalidSession));
     assert_eq!(info.account, alice.account);
 }

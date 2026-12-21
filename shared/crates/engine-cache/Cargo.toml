@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-engine-cache"
+name = "engine-cache"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -13,3 +13,8 @@ workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+# The program keeps its name: the crate is called `engine-cache`.
+[[bin]]
+name = "cryptiom-engine-cache"
+path = "src/main.rs"

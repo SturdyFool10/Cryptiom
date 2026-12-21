@@ -1,19 +1,19 @@
 //! Sending, changing and reporting messages, files, threads and polls.
 
 use super::*;
-use cryptiom_core::GuildId;
+use shared_core::GuildId;
 
 /// Does the command if it is one of these; hands it back if it is not.
-pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let send = env.send;
     let scanner = env.scanner;
     match cmd {
         Command::Send { guild, channel, text, reply_to, reply_ping, mode } => {
             let (g, ch) = ids(&guild, &channel)?;
             let mode = match mode {
-                SendMode::Everyone => cryptiom_client::SendMode::Everyone,
-                SendMode::Only { accounts, roles } => cryptiom_client::SendMode::Only { accounts, roles },
-                SendMode::Unencrypted => cryptiom_client::SendMode::Unencrypted,
+                SendMode::Everyone => frontend_client::SendMode::Everyone,
+                SendMode::Only { accounts, roles } => frontend_client::SendMode::Only { accounts, roles },
+                SendMode::Unencrypted => frontend_client::SendMode::Unencrypted,
             };
             c.send_as_replying(&g, &ch, &text, reply_to.as_deref(), reply_ping, &mode)?;
         }
@@ -23,7 +23,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             send(Event::Notice("Report sent. The moderators of this server can now see that message, and that you reported it.".into()));
         }
         Command::DismissReport { guild, report } => {
-            let g = unhex16(&guild).map(cryptiom_core::GuildId::from_bytes).ok_or_else(|| cryptiom_client::ClientError::Local("unknown server".into()))?;
+            let g = unhex16(&guild).map(shared_core::GuildId::from_bytes).ok_or_else(|| frontend_client::ClientError::Local("unknown server".into()))?;
             c.dismiss_report(&g, &report)?;
         }
         Command::RefreshReports => c.refresh_reports(true)?,
@@ -49,7 +49,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
                 // Pictures from the clipboard go from memory, in the same message as any files.
                 let mut all = Vec::with_capacity(files.len() + pasted.len());
                 for (path, name, spoiler) in &files {
-                    let bytes = std::fs::read(path).map_err(|e| cryptiom_client::ClientError::Local(format!("cannot read {}: {e}", path.display())))?;
+                    let bytes = std::fs::read(path).map_err(|e| frontend_client::ClientError::Local(format!("cannot read {}: {e}", path.display())))?;
                     all.push((name.clone(), bytes, *spoiler));
                 }
                 all.extend(pasted);
@@ -57,14 +57,14 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             }
         }
         Command::FetchFile { guild, file_id } => {
-            let g = GuildId::from_bytes(unhex16(&guild).ok_or_else(|| cryptiom_client::ClientError::Local("unknown server".into()))?);
+            let g = GuildId::from_bytes(unhex16(&guild).ok_or_else(|| frontend_client::ClientError::Local("unknown server".into()))?);
             let bytes = c.fetch_file(&g, &file_id)?;
             scanner.submit(file_id.clone(), bytes.clone());
             send(Event::FileReady { file_id, bytes });
             return Ok(Flow::Quiet);
         }
         Command::SaveFile { guild, file_id, name } => {
-            let g = GuildId::from_bytes(unhex16(&guild).ok_or_else(|| cryptiom_client::ClientError::Local("unknown server".into()))?);
+            let g = GuildId::from_bytes(unhex16(&guild).ok_or_else(|| frontend_client::ClientError::Local("unknown server".into()))?);
             // Decrypted a piece at a time straight into the new file: a big video is never held in memory.
             send(Event::Busy("Downloading and decrypting...".into()));
             let path = unique_download_path(&safe_file_name(&name));

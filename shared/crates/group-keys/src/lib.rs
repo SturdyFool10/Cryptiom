@@ -16,8 +16,8 @@ pub mod policy;
 pub mod ratchet;
 pub mod shards;
 
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_wire::WireError;
+use crypto_suite::CryptoError;
+use wire::WireError;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]

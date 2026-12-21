@@ -7,7 +7,7 @@
 
 use std::io::Seek;
 
-use cryptiom_messaging::TransferItem;
+use messaging::TransferItem;
 
 use super::*;
 use super::live::Reach;

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-rate-limit` (backend/crates/rate-limit), by the module they were in.
+//! Constants of `rate-limit` (backend/crates/rate-limit), by the module they were in.
 
 pub const MICROS: i64 = 1_000_000;
 /// Escalation (section 12.1): three violations within 10 minutes impose a cooldown that starts at

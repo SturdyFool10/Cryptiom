@@ -3,7 +3,7 @@
 use super::*;
 
 /// Does the command if it is one of these; hands it back if it is not.
-pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let send = env.send;
     let tx = env.tx;
     let pin_slot = env.pin_slot;
@@ -11,10 +11,10 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
     match cmd {
         Command::RevokeDevice { device } => c.revoke_device(&device)?,
         Command::AddComputer => {
-            use cryptiom_client_model::app::PairingUpdate;
+            use client_model::app::PairingUpdate;
             let outcome = c.pair_new_device(|text| {
                 send(Event::Pairing(PairingUpdate::Code(text.to_owned())));
-            }, cryptiom_client::pairing::PAIRING_WAIT);
+            }, frontend_client::pairing::PAIRING_WAIT);
             match outcome {
                 Ok(()) => {
                     send(Event::Pairing(PairingUpdate::Done("The new computer was added. It can now sign in and join your servers.".into())));
@@ -28,7 +28,7 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
         }
         Command::JoinAccount { .. } | Command::RecoverAccount { .. } => return Ok(Flow::Quiet),
         Command::AddPasskey { phone } => {
-            use cryptiom_client_model::app::PasskeyUpdate;
+            use client_model::app::PasskeyUpdate;
             let method = if phone { "phone" } else { "key" };
             send(Event::Passkey(PasskeyUpdate::Message(if phone { "Starting... a QR code will appear.".into() } else { "Starting... plug in or hold up your security key.".into() })));
             let outcome = passkey_provider(method, tx, pin_slot).map(|p| c.set_passkey_provider(p)).and_then(|()| c.add_passkey());

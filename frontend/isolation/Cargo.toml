@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-isolation"
+name = "frontend-isolation"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -14,8 +14,8 @@ workspace = true
 low-latency = ["deep_filter/default-model-ll"]
 
 [dependencies]
-cryptiom-client-model = { workspace = true }
-cryptiom-core = { workspace = true }
+client-model = { workspace = true }
+shared-core = { workspace = true }
 deep_filter = { workspace = true }
 nnnoiseless = { workspace = true }
 ndarray = { workspace = true }

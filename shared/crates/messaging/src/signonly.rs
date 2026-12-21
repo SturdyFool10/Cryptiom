@@ -1,7 +1,7 @@
 //! Sign-only messages (RFC 0001 section 11.3): plaintext, signed by the sending device.
 
-use cryptiom_crypto_suite::sign::{SigningKey, VerifyingKey, sign_map, verify_map};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
+use crypto_suite::sign::{SigningKey, VerifyingKey, sign_map, verify_map};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
 
 use crate::error::MessagingError;
 use crate::header::{Header, SecurityMode};

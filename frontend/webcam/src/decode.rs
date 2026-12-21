@@ -3,7 +3,7 @@
 //! H.264, H.265 and AV1 go through FFmpeg (built into the app, so no library of the system's is needed); Motion JPEG is decoded directly. A packet that is damaged, or a
 //! picture that depends on one that was lost, gives nothing and is not an error: the next key frame puts the picture right.
 
-use cryptiom_client_model::video::VideoFormat;
+use client_model::video::VideoFormat;
 use ffmpeg_next as ffmpeg;
 use ffmpeg::format::Pixel;
 use ffmpeg::software::scaling;

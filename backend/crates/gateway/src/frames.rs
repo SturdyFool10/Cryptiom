@@ -2,12 +2,12 @@
 //!
 //! Every WebSocket frame is binary and carries one dCBOR object `{0: op, ? 1: seq, ? 2: data}`.
 
-use cryptiom_wire::{CborError, Limits, Obj, Reader, Value, WireError, cbor};
+use wire::{CborError, Limits, Obj, Reader, Value, WireError, cbor};
 
-pub use cryptiom_constants::backend::gateway::frames::SUBPROTOCOL;
-pub use cryptiom_constants::backend::gateway::frames::MAX_FRAME_LEN;
-pub use cryptiom_constants::backend::gateway::frames::DEFAULT_HEARTBEAT_MS;
-pub use cryptiom_constants::backend::gateway::frames::RESUME_WINDOW_SECS;
+pub use constants::backend::gateway::frames::SUBPROTOCOL;
+pub use constants::backend::gateway::frames::MAX_FRAME_LEN;
+pub use constants::backend::gateway::frames::DEFAULT_HEARTBEAT_MS;
+pub use constants::backend::gateway::frames::RESUME_WINDOW_SECS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -138,9 +138,9 @@ mod tests {
 }
 
 /// The data of `TypingStart` and `TypingStop`: `{0: guild, 1: channel}`.
-pub fn typing_target(data: Option<&Value>) -> Option<(cryptiom_core::GuildId, cryptiom_core::ChannelId)> {
+pub fn typing_target(data: Option<&Value>) -> Option<(shared_core::GuildId, shared_core::ChannelId)> {
     let r = Reader::new(data?, &[0, 1]).ok()?;
-    Some((cryptiom_core::GuildId::from_bytes(r.bytes_n::<16>(0).ok()?), cryptiom_core::ChannelId::from_bytes(r.bytes_n::<16>(1).ok()?)))
+    Some((shared_core::GuildId::from_bytes(r.bytes_n::<16>(0).ok()?), shared_core::ChannelId::from_bytes(r.bytes_n::<16>(1).ok()?)))
 }
 
 #[cfg(test)]

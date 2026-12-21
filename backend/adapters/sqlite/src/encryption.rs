@@ -5,11 +5,11 @@
 //! place the first time a key is given. Without the feature, a key is refused: a server never carries on unencrypted when it was asked to encrypt.
 
 #[cfg(feature = "sqlcipher")]
-use cryptiom_sql as sql;
+use sql as sql;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use cryptiom_storage::{Result, StoreError};
+use storage::{Result, StoreError};
 use rusqlite::Connection;
 
 use crate::be;

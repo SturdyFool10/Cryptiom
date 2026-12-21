@@ -9,9 +9,9 @@
 //! `dCBOR(Header) || SHA-256(dCBOR(Inner without key 5))`, section 11.2); the caller builds that
 //! byte string and passes it as `body`.
 
-pub use cryptiom_constants::shared::wire::domain::PROTOCOL_VERSION;
+pub use constants::shared::wire::domain::PROTOCOL_VERSION;
 
-use cryptiom_constants::shared::wire::domain::PREFIX;
+use constants::shared::wire::domain::PREFIX;
 
 macro_rules! labels {
     ($($variant:ident => $text:literal),+ $(,)?) => {

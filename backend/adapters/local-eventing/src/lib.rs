@@ -1,6 +1,6 @@
 //! In-process event bus for single-node deployments (RFC 0001 section 19.1).
 
-use cryptiom_eventing::{Event, EventPublisher};
+use eventing::{Event, EventPublisher};
 use tokio::sync::broadcast;
 
 /// A broadcast bus. Subscribers that fall behind lose old events, which is safe: delivery is driven
@@ -30,7 +30,7 @@ impl EventPublisher for LocalBus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::GuildId;
+    use shared_core::GuildId;
 
     #[tokio::test]
     async fn every_subscriber_sees_every_event() {

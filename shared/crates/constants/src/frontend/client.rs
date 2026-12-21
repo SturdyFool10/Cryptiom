@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-client` (frontend/client), by the module they were in.
+//! Constants of `frontend-client` (frontend/client), by the module they were in.
 
 pub mod audio {
     use std::time::Duration;

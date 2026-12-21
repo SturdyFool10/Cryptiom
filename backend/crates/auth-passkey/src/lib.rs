@@ -11,7 +11,7 @@
 //!   [`RelyingParty::origins`]; anything else is refused.
 //!
 //! Installations without a domain, and devices whose hardware key is not exposed as a passkey, use the
-//! native challenge credentials in `cryptiom-auth-native` instead; both end in the same session.
+//! native challenge credentials in `auth-native` instead; both end in the same session.
 //!
 //! Deliberately not here: attestation. A relying party that trusts an authenticator vendor's certificate
 //! chain learns and gates on the user's hardware. The statement is ignored, and `none` is requested.
@@ -24,7 +24,7 @@ pub mod testing;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use cryptiom_crypto_suite::hash::sha256;
+use crypto_suite::hash::sha256;
 use thiserror::Error;
 
 use cbor::Cbor;
@@ -123,10 +123,10 @@ pub struct Assertion {
     pub user_verified: bool,
 }
 
-use cryptiom_constants::backend::auth_passkey::UP;
-use cryptiom_constants::backend::auth_passkey::UV;
-use cryptiom_constants::backend::auth_passkey::BE;
-use cryptiom_constants::backend::auth_passkey::AT;
+use constants::backend::auth_passkey::UP;
+use constants::backend::auth_passkey::UV;
+use constants::backend::auth_passkey::BE;
+use constants::backend::auth_passkey::AT;
 
 struct ClientData;
 

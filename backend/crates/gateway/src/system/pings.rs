@@ -4,8 +4,8 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pings_reach_a_person_through_their_realm_and_are_filtered_by_their_own_lists() {
-    use cryptiom_client::{Client, Presence};
-    use cryptiom_pings::{Level, Reason};
+    use frontend_client::{Client, Presence};
+    use shared_pings::{Level, Reason};
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -26,9 +26,9 @@ async fn pings_reach_a_person_through_their_realm_and_are_filtered_by_their_own_
         // Bob subscribes (mentions only, the default) and has a listener on his realm. Carol never subscribes.
         bob.subscribe_pings(&gid).unwrap();
         let mut bob_listener = bob.ping_listener().unwrap();
-        let reasons = |notes: &[cryptiom_client::PingNote]| notes.iter().map(|n| n.reason).collect::<Vec<_>>();
+        let reasons = |notes: &[frontend_client::PingNote]| notes.iter().map(|n| n.reason).collect::<Vec<_>>();
         // Delivery is asynchronous: waits until `raw` pings have come in (up to ten seconds) and returns those the device keeps.
-        let hear = |l: &mut cryptiom_client::PingListener, c: &mut Client, raw: usize| -> Vec<cryptiom_client::PingNote> {
+        let hear = |l: &mut frontend_client::PingListener, c: &mut Client, raw: usize| -> Vec<frontend_client::PingNote> {
             let (mut got, started) = (Vec::new(), std::time::Instant::now());
             while got.len() < raw && started.elapsed() < std::time::Duration::from_secs(10) {
                 got.extend(l.wait_for(3).unwrap());
@@ -37,7 +37,7 @@ async fn pings_reach_a_person_through_their_realm_and_are_filtered_by_their_own_
             c.take_pings(got)
         };
         // Nothing is on its way: the realm has nothing for this person.
-        let quiet = |l: &mut cryptiom_client::PingListener| {
+        let quiet = |l: &mut frontend_client::PingListener| {
             std::thread::sleep(std::time::Duration::from_millis(800));
             assert!(l.wait_for(0).unwrap().is_empty(), "something arrived that should not have");
         };
@@ -46,7 +46,7 @@ async fn pings_reach_a_person_through_their_realm_and_are_filtered_by_their_own_
         alice.send(&gid, &ch, "hello @bob").unwrap();
         let notes = hear(&mut bob_listener, &mut bob, 1);
         assert_eq!(reasons(&notes), [Reason::Mention]);
-        let (guild_hex, channel_hex) = (cryptiom_core::hex::encode(gid.as_bytes()), cryptiom_core::hex::encode(ch.as_bytes()));
+        let (guild_hex, channel_hex) = (shared_core::hex::encode(gid.as_bytes()), shared_core::hex::encode(ch.as_bytes()));
         assert_eq!((notes[0].guild.as_str(), notes[0].channel.as_str()), (guild_hex.as_str(), channel_hex.as_str()));
         assert_eq!(bob.ping_unread().get(&guild_hex).map(|g| g.total), Some(1));
         let mut carol_listener = carol.ping_listener().unwrap();
@@ -107,8 +107,8 @@ async fn pings_reach_a_person_through_their_realm_and_are_filtered_by_their_own_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_app_hears_of_guilds_it_is_not_looking_at_and_looks_only_at_the_ones_on_screen() {
-    use cryptiom_client::Client;
-    use cryptiom_pings::Reason;
+    use frontend_client::Client;
+    use shared_pings::Reason;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -128,7 +128,7 @@ async fn the_app_hears_of_guilds_it_is_not_looking_at_and_looks_only_at_the_ones
             alice.poll().unwrap();
             bob.poll().unwrap();
         }
-        let channel_of = |c: &Client, g: &cryptiom_core::GuildId| c.guilds().into_iter().find(|x| x.id == *g).unwrap().channels.iter().find(|c| !c.voice).map(|c| c.id).unwrap();
+        let channel_of = |c: &Client, g: &shared_core::GuildId| c.guilds().into_iter().find(|x| x.id == *g).unwrap().channels.iter().find(|c| !c.voice).map(|c| c.id).unwrap();
         let (ch0, ch1, ch2) = (channel_of(&alice, &guilds[0]), channel_of(&alice, &guilds[1]), channel_of(&alice, &guilds[2]));
 
         // One tick starts the listener and subscribes every guild (there are fewer than its step).
@@ -142,7 +142,7 @@ async fn the_app_hears_of_guilds_it_is_not_looking_at_and_looks_only_at_the_ones
         alice.send(&guilds[1], &ch1, "elsewhere").unwrap();
         alice.send(&guilds[2], &ch2, "hey @bob, over here").unwrap();
         bob.poll().unwrap();
-        let history = |c: &Client, g: &cryptiom_core::GuildId, ch: &cryptiom_core::ChannelId| c.history(g, ch).iter().filter(|m| !m.text.is_empty()).count();
+        let history = |c: &Client, g: &shared_core::GuildId, ch: &shared_core::ChannelId| c.history(g, ch).iter().filter(|m| !m.text.is_empty()).count();
         assert_eq!(history(&bob, &guilds[0], &ch0), 1, "the guild on screen is looked at");
         // One other guild is swept now and then; at most one of the two that are not on screen was looked at on that round.
         assert!(history(&bob, &guilds[1], &ch1) + history(&bob, &guilds[2], &ch2) <= 1, "guilds not on screen are not looked at every round");
@@ -155,7 +155,7 @@ async fn the_app_hears_of_guilds_it_is_not_looking_at_and_looks_only_at_the_ones
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         assert_eq!(heard.len(), 1, "one ping, for the one message that named him");
-        assert_eq!((heard[0].reason, heard[0].guild.clone()), (Reason::Mention, cryptiom_core::hex::encode(guilds[2].as_bytes())));
+        assert_eq!((heard[0].reason, heard[0].guild.clone()), (Reason::Mention, shared_core::hex::encode(guilds[2].as_bytes())));
         assert_eq!(bob.ping_unread().get(&heard[0].guild).map(|g| g.total), Some(1));
         // Seeing the channel clears it.
         bob.clear_pings(&heard[0].guild, Some(&heard[0].channel));
@@ -172,8 +172,8 @@ async fn the_app_hears_of_guilds_it_is_not_looking_at_and_looks_only_at_the_ones
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_reply_pings_the_person_it_answers_unless_it_is_sent_without() {
-    use cryptiom_client::{Client, SendMode};
-    use cryptiom_pings::Reason;
+    use frontend_client::{Client, SendMode};
+    use shared_pings::Reason;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {

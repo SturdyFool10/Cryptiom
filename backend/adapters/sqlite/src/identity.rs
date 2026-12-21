@@ -1,8 +1,8 @@
-use cryptiom_sql as sql;
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_auth_recovery::Verifier;
-use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
-use cryptiom_storage::{GuildNote, AccountRecord, AccountStatus, Credential, CredentialKind, DmItem, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm, OutboundDm, RecoveryUpdate, RealmRecord, Result, StoreError, TeamRole};
+use sql as sql;
+use account_vault::VaultEntry;
+use auth_recovery::Verifier;
+use shared_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
+use storage::{GuildNote, AccountRecord, AccountStatus, Credential, CredentialKind, DmItem, DmLimits, DmPolicy, DmRelation, DmStored, IdentityStore, NewDm, OutboundDm, RecoveryUpdate, RealmRecord, Result, StoreError, TeamRole};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::{SqliteStore, be};
@@ -121,7 +121,7 @@ impl IdentityStore for SqliteStore {
         tx.execute(sql::identity::PURGE_ACCOUNT_DELETE_TEAM_MEMBERS, params![i, s]).map_err(be)?;
         tx.execute(sql::identity::PURGE_ACCOUNT_DELETE_GUILD_NOTES, params![i, s]).map_err(be)?;
         // The handle is let go (it is unique), under a name nobody can register.
-        let freed = format!("~deleted-{}", cryptiom_core::hex::encode(a.subject.as_bytes()));
+        let freed = format!("~deleted-{}", shared_core::hex::encode(a.subject.as_bytes()));
         let n = tx.execute(sql::identity::PURGE_ACCOUNT_UPDATE_ACCOUNTS, params![i, s, freed]).map_err(be)?;
         if n == 0 {
             return Err(StoreError::NotFound);

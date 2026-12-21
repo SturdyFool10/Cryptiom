@@ -1,7 +1,7 @@
 //! Roles, channels, and overwrites.
 
-use cryptiom_core::{AccountRef, ChannelId, UtcMicros};
-use cryptiom_wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value};
+use shared_core::{AccountRef, ChannelId, UtcMicros};
+use wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value};
 
 use crate::perms::Permissions;
 
@@ -62,9 +62,9 @@ pub struct TimedGrant {
 
 pub type EventId = [u8; 16];
 
-pub use cryptiom_constants::shared::guild_state::model::MAX_EVENT_TITLE;
-pub use cryptiom_constants::shared::guild_state::model::MAX_EVENT_DESCRIPTION;
-pub use cryptiom_constants::shared::guild_state::model::MAX_EVENTS;
+pub use constants::shared::guild_state::model::MAX_EVENT_TITLE;
+pub use constants::shared::guild_state::model::MAX_EVENT_DESCRIPTION;
+pub use constants::shared::guild_state::model::MAX_EVENTS;
 
 /// Something planned for a time: a title, what it is about, when it starts and (maybe) ends, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ pub struct Expression {
     pub size: u64,
 }
 
-pub use cryptiom_constants::shared::guild_state::model::MAX_EXPRESSION_NAME;
+pub use constants::shared::guild_state::model::MAX_EXPRESSION_NAME;
 
 impl Expression {
     /// Whether `name` can be an expression's name.
@@ -208,8 +208,8 @@ pub struct Channel {
 /// The id of a voice or stage channel's attached text channel. Derived, so every client and the server
 /// agree on it without an extra event: `SHA-256("RFC0001 voice-text" || voice_id)[..16]`.
 pub fn companion_id(voice: &ChannelId) -> ChannelId {
-    let h = cryptiom_crypto_suite::hash::sha256_parts(&[b"RFC0001 voice-text", voice.as_bytes()]);
-    ChannelId::from_bytes(cryptiom_core::prefix(&h))
+    let h = crypto_suite::hash::sha256_parts(&[b"RFC0001 voice-text", voice.as_bytes()]);
+    ChannelId::from_bytes(shared_core::prefix(&h))
 }
 
 impl Channel {
@@ -365,7 +365,7 @@ pub struct Webhook {
     pub token_hash: [u8; 32],
 }
 
-pub use cryptiom_constants::shared::guild_state::model::MAX_WEBHOOK_NAME;
+pub use constants::shared::guild_state::model::MAX_WEBHOOK_NAME;
 
 impl Webhook {
     pub(crate) fn to_value(&self) -> Value {

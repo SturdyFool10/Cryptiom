@@ -9,7 +9,7 @@ pub mod enroll;
 
 use std::sync::Arc;
 
-use cryptiom_server_trust::{EXPORTER_LABEL, EXPORTER_LEN};
+use server_trust::{EXPORTER_LABEL, EXPORTER_LEN};
 use rustls::crypto::ring::default_provider;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};

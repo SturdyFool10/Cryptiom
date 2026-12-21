@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-dm` (shared/crates/dm), by the module they were in.
+//! Constants of `shared-dm` (shared/crates/dm), by the module they were in.
 
 /// Largest opaque payload (a Padme-padded ciphertext with its framing).
 pub const MAX_PAYLOAD: usize = 64 * 1024;

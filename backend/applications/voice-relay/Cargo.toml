@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-voice-relay"
+name = "voice-relay"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,6 +10,11 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-cryptiom-configuration = { workspace = true }
-cryptiom-server-runtime = { workspace = true }
+configuration = { workspace = true }
+server-runtime = { workspace = true }
 tokio = { workspace = true }
+
+# The program keeps its name: the crate is called `voice-relay`.
+[[bin]]
+name = "cryptiom-voice-relay"
+path = "src/main.rs"

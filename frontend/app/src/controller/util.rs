@@ -3,11 +3,11 @@
 use super::*;
 
 pub(super) fn hex(b: &[u8]) -> String {
-    cryptiom_core::hex::encode(b)
+    shared_core::hex::encode(b)
 }
 
 pub(super) fn unhex16(s: &str) -> Option<[u8; 16]> {
-    cryptiom_core::hex::decode_array(s)
+    shared_core::hex::decode_array(s)
 }
 
 /// `~/Downloads/<name>`, or `name (2)`, `name (3)`... so an existing file is never overwritten.
@@ -26,14 +26,14 @@ pub(super) fn unique_download_path(name: &str) -> PathBuf {
     path
 }
 
-pub(super) fn gid16(guild: &str) -> Result<cryptiom_core::GuildId, cryptiom_client::ClientError> {
-    unhex16(guild).map(cryptiom_core::GuildId::from_bytes).ok_or_else(|| cryptiom_client::ClientError::Local("unknown server".into()))
+pub(super) fn gid16(guild: &str) -> Result<shared_core::GuildId, frontend_client::ClientError> {
+    unhex16(guild).map(shared_core::GuildId::from_bytes).ok_or_else(|| frontend_client::ClientError::Local("unknown server".into()))
 }
 
-pub(super) fn ids(guild: &str, channel: &str) -> Result<(cryptiom_core::GuildId, cryptiom_core::ChannelId), cryptiom_client::ClientError> {
+pub(super) fn ids(guild: &str, channel: &str) -> Result<(shared_core::GuildId, shared_core::ChannelId), frontend_client::ClientError> {
     let (g, ch) = (unhex16(guild), unhex16(channel));
     match (g, ch) {
-        (Some(g), Some(ch)) => Ok((cryptiom_core::GuildId::from_bytes(g), cryptiom_core::ChannelId::from_bytes(ch))),
-        _ => Err(cryptiom_client::ClientError::Local("unknown channel".into())),
+        (Some(g), Some(ch)) => Ok((shared_core::GuildId::from_bytes(g), shared_core::ChannelId::from_bytes(ch))),
+        _ => Err(frontend_client::ClientError::Local("unknown channel".into())),
     }
 }

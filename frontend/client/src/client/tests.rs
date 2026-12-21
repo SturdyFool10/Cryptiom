@@ -1,10 +1,10 @@
 //! Tests of address choice and of the vault pins.
 
 use super::*;
-use cryptiom_crypto_suite::sign::SigningKey;
+use crypto_suite::sign::SigningKey;
 
-fn entry(version: u64, content: &str) -> cryptiom_account_vault::VaultEntry {
-    cryptiom_account_vault::VaultEntry::seal(
+fn entry(version: u64, content: &str) -> account_vault::VaultEntry {
+    account_vault::VaultEntry::seal(
         &[7; 32],
         &SigningKey::generate().unwrap(),
         GUILD_LIST_ENTRY,

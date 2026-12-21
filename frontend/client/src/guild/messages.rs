@@ -28,12 +28,12 @@ impl<T: Transport> GuildServer<T> {
 
     /// The devices a restricted message is wrapped for: every device of every member who may see the channel, except the people
     /// being left out, and always your own.
-    pub(super) fn restricted_recipients(me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &ChannelSession) -> Vec<(DeviceId, cryptiom_crypto_suite::hpke::HpkePublicKey)> {
+    pub(super) fn restricted_recipients(me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &ChannelSession) -> Vec<(DeviceId, crypto_suite::hpke::HpkePublicKey)> {
         let now = UtcMicros::now();
         let mut out = vec![];
-        let mut add = |log: &cryptiom_account_keys::AccountKeyLog| {
+        let mut add = |log: &account_keys::AccountKeyLog| {
             for d in log.devices().filter(|d| d.revoked_at.is_none() && d.cert.expires_at > now) {
-                if let Ok(pk) = cryptiom_crypto_suite::hpke::HpkePublicKey::from_bytes(&d.cert.hpke_key) {
+                if let Ok(pk) = crypto_suite::hpke::HpkePublicKey::from_bytes(&d.cert.hpke_key) {
                     out.push((d.cert.device_id, pk));
                 }
             }
@@ -169,7 +169,7 @@ impl<T: Transport> GuildServer<T> {
 
     /// Asks for one chunk of history read backwards from `before` (0: from the newest message), opens it, and notes where the next chunk would end. Oldest first.
     fn read_page(&mut self, s: &GuildSession, me: &DeviceIdentity, peers: &PeerKeys, state: &GuildState, ch: &mut ChannelSession, before: u64) -> Result<Vec<Message>> {
-        let chunk = cryptiom_constants::frontend::client::history::CHUNK;
+        let chunk = constants::frontend::client::history::CHUNK;
         let r = check(self.call("GET", &format!("{}?before={before}&limit={chunk}", Self::path(&ch.guild, &ch.channel, "messages")), Some(&s.token), &[])?, &[200])?;
         let Value::Array(items) = dec(&r.body)? else { return Err(ClientError::BadReply("not a list".into())) };
         // Newest first, as asked. A full chunk may have more before it, unless it already starts at the first message or at the gap's lower edge, and what is at or
@@ -208,7 +208,7 @@ impl<T: Transport> GuildServer<T> {
             };
             let Some(env_bytes) = i.get(1).and_then(Value::as_bytes) else {
                 // The server tombstoned this message (it was deleted): there is no ciphertext left to read.
-                out.push(base(AccountRef::new(cryptiom_core::IssuerId::from_bytes([0; 16]), cryptiom_core::SubjectId::from_bytes([0; 16])), DeviceId::from_bytes([0; 16]), MessageKind::Delete { target: mid.clone() }));
+                out.push(base(AccountRef::new(shared_core::IssuerId::from_bytes([0; 16]), shared_core::SubjectId::from_bytes([0; 16])), DeviceId::from_bytes([0; 16]), MessageKind::Delete { target: mid.clone() }));
                 continue;
             };
             if !receipt.matches_envelope(env_bytes) {

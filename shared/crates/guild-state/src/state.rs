@@ -6,25 +6,25 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use cryptiom_account_keys::{AccountKeyLog, LogEvent};
+use account_keys::{AccountKeyLog, LogEvent};
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, GuildId, Head, UtcMicros};
+use shared_core::{AccountRef, ChannelId, DeviceId, GuildId, Head, UtcMicros};
 
-use cryptiom_crypto_suite::SuiteId;
+use crypto_suite::SuiteId;
 
-use cryptiom_crypto_suite::sign::VerifyingKey;
+use crypto_suite::sign::VerifyingKey;
 
-use cryptiom_invites::{Invite, InviteId, InviteSecret};
+use shared_invites::{Invite, InviteId, InviteSecret};
 
 use crate::error::GuildError;
 
 use crate::event::{EventBody, GuildEvent, MAX_ANSWER_BYTES, MAX_NAME_WRAPS, MAX_NICKNAME_CHARS, MAX_QUESTIONS, MAX_QUESTION_BYTES, NameWrap};
 
-use cryptiom_constants::shared::guild_state::event::MAX_NAME_WRAPS_PER_DEVICE;
+use constants::shared::guild_state::event::MAX_NAME_WRAPS_PER_DEVICE;
 
-use cryptiom_constants::shared::guild_state::state::MAX_TIMED_MICROS;
+use constants::shared::guild_state::state::MAX_TIMED_MICROS;
 
-use cryptiom_constants::shared::guild_state::state::MAX_TIMED_PER_MEMBER;
+use constants::shared::guild_state::state::MAX_TIMED_PER_MEMBER;
 
 use crate::model::{Channel, ChannelKind, EventId, Expression, ExpressionId, MAX_EVENTS, MAX_EVENT_DESCRIPTION, MAX_EVENT_TITLE, OverwriteTarget, Role, RoleId, ScheduledEvent, TimedGrant, Webhook, WebhookId};
 

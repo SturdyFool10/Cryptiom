@@ -1,8 +1,8 @@
-use cryptiom_core::{ChannelId, GuildId, MessageId};
+use shared_core::{ChannelId, GuildId, MessageId};
 
 use crate::Result;
 
-pub use cryptiom_constants::backend::storage::outbox::MAX_DELIVERY_ATTEMPTS;
+pub use constants::backend::storage::outbox::MAX_DELIVERY_ATTEMPTS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutboxItem {

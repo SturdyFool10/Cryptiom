@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use cryptiom_account_keys::{AccountKeyLog, DeviceCert};
-use cryptiom_core::{AccountRef, DeviceId, IssuerId, UtcMicros};
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_guild_state::DeviceKeys;
+use account_keys::{AccountKeyLog, DeviceCert};
+use shared_core::{AccountRef, DeviceId, IssuerId, UtcMicros};
+use crypto_suite::sign::VerifyingKey;
+use guild_state::DeviceKeys;
 
 use crate::identity::IdentityServer;
 use crate::transport::Transport;
@@ -27,7 +27,7 @@ pub struct PeerKeys {
     pins: HashMap<AccountRef, (u64, [u8; 32])>,
 }
 
-use cryptiom_constants::frontend::client::peers::FRESH;
+use constants::frontend::client::peers::FRESH;
 
 impl PeerKeys {
     /// Takes a person's log, unless it contradicts what this device saw of it before (an older history, or another one): then the old one is kept, and `false` returned.
@@ -148,9 +148,9 @@ impl DeviceKeys for PeerKeys {
 #[cfg(test)]
 mod pin_tests {
     use super::*;
-    use cryptiom_account_keys::DeviceKind;
-    use cryptiom_core::SubjectId;
-    use cryptiom_crypto_suite::sign::SigningKey;
+    use account_keys::DeviceKind;
+    use shared_core::SubjectId;
+    use crypto_suite::sign::SigningKey;
 
     const DAY: i64 = 86_400_000_000;
 

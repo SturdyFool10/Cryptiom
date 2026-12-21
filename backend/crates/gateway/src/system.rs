@@ -1,31 +1,31 @@
 //! The whole system over real TLS: an Identity Server and a Guild Server in one process, and a client
 //! that registers, logs in, proves itself to a guild, and talks. Nothing is mocked except the clock.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use cryptiom_account_keys::{AccountKeyLog, DeviceKind, LogEvent};
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_adapter_sqlite::SqliteStore;
-use cryptiom_auth_recovery::{AccountSecretBundle, RecoveryKit};
-use cryptiom_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_guild_service::{DeviceDirectory, GuildService, GuildServiceConfig, LogSource, RealmPolicy};
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
-use cryptiom_identity_service::dm::Federation;
-use cryptiom_identity_service::{IdentityConfig, IdentityService, RegistrationPolicy};
-use cryptiom_messaging::{Header, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
-use cryptiom_server_pki::{PrivateCa, client_config, server_config};
-use cryptiom_server_trust::{InstallationKey, verify_proof};
-use cryptiom_sessions::sign_guild_login;
-use cryptiom_wire::{Obj, Value, cbor, error::decode_error};
+use account_keys::{AccountKeyLog, DeviceKind, LogEvent};
+use account_vault::VaultEntry;
+use adapter_sqlite::SqliteStore;
+use auth_recovery::{AccountSecretBundle, RecoveryKit};
+use shared_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::hpke;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use guild_service::{DeviceDirectory, GuildService, GuildServiceConfig, LogSource, RealmPolicy};
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
+use identity_service::dm::Federation;
+use identity_service::{IdentityConfig, IdentityService, RegistrationPolicy};
+use messaging::{Header, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
+use server_pki::{PrivateCa, client_config, server_config};
+use server_trust::{InstallationKey, verify_proof};
+use sessions::sign_guild_login;
+use wire::{Obj, Value, cbor, error::decode_error};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use crate::tests::{Conn, connect, decode, err_code, hex};
 use crate::{GatewayState, IdentityState, identity_router, serve, serve_router};
-use cryptiom_constants::backend::gateway::system::DAY;
+use constants::backend::gateway::system::DAY;
 
 mod accounts;
 mod chat;
@@ -71,7 +71,7 @@ struct System {
 }
 
 /// Cheap password hashing for tests; a real realm uses `PasswordConfig::default()`.
-const FAST_PASSWORD_HASH: cryptiom_crypto_suite::passphrase::Argon2Params = cryptiom_crypto_suite::passphrase::Argon2Params { memory_kib: 64, iterations: 1, parallelism: 1 };
+const FAST_PASSWORD_HASH: crypto_suite::passphrase::Argon2Params = crypto_suite::passphrase::Argon2Params { memory_kib: 64, iterations: 1, parallelism: 1 };
 
 /// Each test realm gets its own address (and so its own realm id).
 fn next_realm_address() -> String {
@@ -109,7 +109,7 @@ async fn start_with_policy(source: Source, registration: RegistrationPolicy) -> 
     let svc = Arc::new(
         IdentityService::new(
             Arc::new(SqliteStore::open_identity_in_memory().unwrap()),
-            IdentityConfig { password: cryptiom_identity_service::PasswordConfig { client_cost: FAST_PASSWORD_HASH, stored_cost: FAST_PASSWORD_HASH }, realm_address: next_realm_address(), realm_key: SigningKey::generate().unwrap(), installation: identity_id, policy: registration },
+            IdentityConfig { password: identity_service::PasswordConfig { client_cost: FAST_PASSWORD_HASH, stored_cost: FAST_PASSWORD_HASH }, realm_address: next_realm_address(), realm_key: SigningKey::generate().unwrap(), installation: identity_id, policy: registration },
             Arc::new(UtcMicros::now),
         )
         .unwrap(),
@@ -131,7 +131,7 @@ async fn start_with_policy(source: Source, registration: RegistrationPolicy) -> 
     let (guild_pub, guild_id) = (gkey.public(), gkey.installation_id());
     let guild_store = Arc::new(SqliteStore::open_guild_in_memory().unwrap());
     // The events go on a bus the gateway's WebSocket listens to, as in a running server.
-    let bus = cryptiom_adapter_local_eventing::LocalBus::new(1024);
+    let bus = adapter_local_eventing::LocalBus::new(1024);
     let gsvc = Arc::new(GuildService::new(guild_store.clone(), Arc::new(bus.clone()), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
     let gca = PrivateCa::new(&gkey).unwrap();
     let guild_cfg = client_config(gca.root_der()).unwrap();
@@ -177,7 +177,7 @@ struct OtherGuildServer {
 
 impl OtherGuildServer {
     fn link(&self) -> String {
-        cryptiom_pinned_tls::enroll::Enrollment { address: format!("127.0.0.1:{}", self.addr.port()), installation_key: self.key.to_bytes(), root_der: self.root.as_ref().to_vec() }.to_link()
+        pinned_tls::enroll::Enrollment { address: format!("127.0.0.1:{}", self.addr.port()), installation_key: self.key.to_bytes(), root_der: self.root.as_ref().to_vec() }.to_link()
     }
 }
 
@@ -189,7 +189,7 @@ impl System {
         let gkey = InstallationKey::generate().unwrap();
         let key = gkey.public();
         let store = Arc::new(SqliteStore::open_guild_in_memory().unwrap());
-        let bus = cryptiom_adapter_local_eventing::LocalBus::new(1024);
+        let bus = adapter_local_eventing::LocalBus::new(1024);
         let gsvc = Arc::new(GuildService::new(store, Arc::new(bus.clone()), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
         let ca = PrivateCa::new(&gkey).unwrap();
         let root = ca.root_der().clone();
@@ -227,7 +227,7 @@ impl System {
 
     /// What a client sends instead of a password, hashed at this test realm's (cheap) cost.
     fn verifier_for(&self, handle: &str, password: &str) -> [u8; 32] {
-        cryptiom_crypto_suite::password::derive_verifier(password, self.svc.realm_address(), handle, cryptiom_crypto_suite::password::ClientCost::clamped(FAST_PASSWORD_HASH).unwrap()).map(|v| *v).unwrap()
+        crypto_suite::password::derive_verifier(password, self.svc.realm_address(), handle, crypto_suite::password::ClientCost::clamped(FAST_PASSWORD_HASH).unwrap()).map(|v| *v).unwrap()
     }
 
     async fn identity(&self) -> Conn {
@@ -272,7 +272,7 @@ impl System {
             .put(4, asb.seal(&kit.recovery_key).unwrap())
             .put(5, Value::Array(verifiers))
             .put(6, invite)
-            .put(8, u64::from(cryptiom_eula::VERSION))
+            .put(8, u64::from(eula::VERSION))
             .build();
         let r = c.call("POST", "/v1/register", None, cbor::encode(&body).unwrap()).await;
         if r.status != 201 {
@@ -295,7 +295,7 @@ impl System {
         let r = ic.call("POST", "/v1/access-assertion", Some(&access), cbor::encode(&Obj::new().put(0, nonce).build()).unwrap()).await;
         assert_eq!(r.status, 200, "{:?}", decode_error(&r.body));
         let assertion_bytes = decode(&r.body).get(0).and_then(Value::as_bytes).unwrap().to_vec();
-        let asr = cryptiom_sessions::AccessAssertion::decode(&assertion_bytes).unwrap();
+        let asr = sessions::AccessAssertion::decode(&assertion_bytes).unwrap();
         let gsig = sign_guild_login(&u.dev, &nonce, &self.guild_id, &asr);
         let body = Obj::new().put(0, assertion_bytes).put(1, gsig.to_bytes()).build();
         let r = gc.call("POST", "/v1/login", None, cbor::encode(&body).unwrap()).await;
@@ -335,7 +335,7 @@ impl System {
 }
 
 fn dm_envelope(from: &User, to: &AccountRef, text: &str) -> Vec<u8> {
-    cryptiom_dm::DmEnvelope::sign(&from.dev, from.account, *to, UtcMicros::now(), text.as_bytes().to_vec()).unwrap().encode()
+    shared_dm::DmEnvelope::sign(&from.dev, from.account, *to, UtcMicros::now(), text.as_bytes().to_vec()).unwrap().encode()
 }
 
 fn account_body(a: &AccountRef) -> Vec<u8> {
@@ -344,7 +344,7 @@ fn account_body(a: &AccountRef) -> Vec<u8> {
 
 fn inbox_texts(body: &[u8]) -> Vec<String> {
     let Value::Array(items) = decode(body) else { panic!("not a list") };
-    items.iter().map(|i| String::from_utf8(cryptiom_dm::DmEnvelope::decode(i.get(5).and_then(Value::as_bytes).unwrap()).unwrap().payload).unwrap()).collect()
+    items.iter().map(|i| String::from_utf8(shared_dm::DmEnvelope::decode(i.get(5).and_then(Value::as_bytes).unwrap()).unwrap().payload).unwrap()).collect()
 }
 
 /// A person in the middle: terminates TLS with a certificate of its own (any certificate is accepted by a short invite link, which is the point) and passes each request to the
@@ -362,8 +362,8 @@ async fn relay_as_attacker(real: SocketAddr, real_link: String) -> SocketAddr {
             let (acceptor, real_link) = (acceptor.clone(), real_link.clone());
             tokio::spawn(async move {
                 let Ok(mut tls) = acceptor.accept(tcp).await else { return };
-                let enrollment = cryptiom_pinned_tls::enroll::Enrollment::parse(&real_link).unwrap();
-                let upstream = Arc::new(std::sync::Mutex::new(None::<cryptiom_client::PinnedTls>));
+                let enrollment = pinned_tls::enroll::Enrollment::parse(&real_link).unwrap();
+                let upstream = Arc::new(std::sync::Mutex::new(None::<frontend_client::PinnedTls>));
                 let mut buf = Vec::new();
                 loop {
                     let mut chunk = [0u8; 4096];
@@ -384,11 +384,11 @@ async fn relay_as_attacker(real: SocketAddr, real_link: String) -> SocketAddr {
                     let (method, path) = (first.next().unwrap_or_default().to_owned(), first.next().unwrap_or_default().to_owned());
                     let (up, enrollment) = (upstream.clone(), enrollment.clone());
                     let reply = tokio::task::spawn_blocking(move || {
-                        use cryptiom_client::Transport;
+                        use frontend_client::Transport;
                         let mut up = up.lock().unwrap();
                         if up.is_none() {
                             let name = rustls::pki_types::ServerName::IpAddress(real.ip().into());
-                            *up = Some(cryptiom_client::PinnedTls::new(real, name, &enrollment.root(), std::time::Duration::from_secs(10)).unwrap());
+                            *up = Some(frontend_client::PinnedTls::new(real, name, &enrollment.root(), std::time::Duration::from_secs(10)).unwrap());
                         }
                         up.as_mut().unwrap().call(&method, &path, None, &body).unwrap()
                     })
@@ -426,7 +426,7 @@ async fn start_federated() -> TwoRealms {
     let gkey = InstallationKey::generate().unwrap();
     let guild_pub = gkey.public();
     let gkey2 = gkey.to_bytes();
-    let gsvc = Arc::new(GuildService::new(Arc::new(SqliteStore::open_guild_in_memory().unwrap()), Arc::new(cryptiom_eventing::NullPublisher), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
+    let gsvc = Arc::new(GuildService::new(Arc::new(SqliteStore::open_guild_in_memory().unwrap()), Arc::new(eventing::NullPublisher), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
     let gca = PrivateCa::new(&gkey).unwrap();
     let guild_root = gca.root_der().clone();
     let gtls = server_config(gca.issue_leaf(&["127.0.0.1"], 30).unwrap()).unwrap();
@@ -448,7 +448,7 @@ async fn start_open_federated(deny_b: bool) -> TwoRealms {
     let gkey = InstallationKey::generate().unwrap();
     let guild_pub = gkey.public();
     let gkey2 = gkey.to_bytes();
-    let gsvc = Arc::new(GuildService::new(Arc::new(SqliteStore::open_guild_in_memory().unwrap()), Arc::new(cryptiom_eventing::NullPublisher), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
+    let gsvc = Arc::new(GuildService::new(Arc::new(SqliteStore::open_guild_in_memory().unwrap()), Arc::new(eventing::NullPublisher), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&gkey.to_bytes()) }));
     let gca = PrivateCa::new(&gkey).unwrap();
     let guild_root = gca.root_der().clone();
     let gtls = server_config(gca.issue_leaf(&["127.0.0.1"], 30).unwrap()).unwrap();
@@ -464,19 +464,19 @@ async fn start_open_federated(deny_b: bool) -> TwoRealms {
 #[derive(Clone)]
 struct SoftKey(Arc<std::sync::Mutex<webauthn_authenticator_rs::softpasskey::SoftPasskey>>);
 
-impl cryptiom_client_passkey::Authenticator for SoftKey {
-    fn create(&self, req: &cryptiom_client_passkey::CreateRequest<'_>, _prompts: &std::sync::mpsc::Sender<cryptiom_client_passkey::Prompt>) -> Result<cryptiom_client_passkey::Created, cryptiom_client_passkey::PasskeyError> {
-        cryptiom_client_passkey::create_with(&mut *self.0.lock().unwrap(), req, std::time::Duration::from_secs(30))
+impl client_passkey::Authenticator for SoftKey {
+    fn create(&self, req: &client_passkey::CreateRequest<'_>, _prompts: &std::sync::mpsc::Sender<client_passkey::Prompt>) -> Result<client_passkey::Created, client_passkey::PasskeyError> {
+        client_passkey::create_with(&mut *self.0.lock().unwrap(), req, std::time::Duration::from_secs(30))
     }
 
-    fn get(&self, req: &cryptiom_client_passkey::GetRequest<'_>, _prompts: &std::sync::mpsc::Sender<cryptiom_client_passkey::Prompt>) -> Result<cryptiom_client_passkey::Signed, cryptiom_client_passkey::PasskeyError> {
-        cryptiom_client_passkey::get_with(&mut *self.0.lock().unwrap(), req, std::time::Duration::from_secs(30))
+    fn get(&self, req: &client_passkey::GetRequest<'_>, _prompts: &std::sync::mpsc::Sender<client_passkey::Prompt>) -> Result<client_passkey::Signed, client_passkey::PasskeyError> {
+        client_passkey::get_with(&mut *self.0.lock().unwrap(), req, std::time::Duration::from_secs(30))
     }
 }
 
 /// The text of two realm and guild links for a test system.
 fn links(s: &System) -> (String, String) {
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use pinned_tls::enroll::Enrollment;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root))
 }
@@ -489,32 +489,32 @@ struct ResidentKey {
     ids: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
 }
 
-impl cryptiom_client_passkey::Authenticator for ResidentKey {
-    fn create(&self, req: &cryptiom_client_passkey::CreateRequest<'_>, prompts: &std::sync::mpsc::Sender<cryptiom_client_passkey::Prompt>) -> Result<cryptiom_client_passkey::Created, cryptiom_client_passkey::PasskeyError> {
+impl client_passkey::Authenticator for ResidentKey {
+    fn create(&self, req: &client_passkey::CreateRequest<'_>, prompts: &std::sync::mpsc::Sender<client_passkey::Prompt>) -> Result<client_passkey::Created, client_passkey::PasskeyError> {
         let made = self.inner.as_ref().unwrap().create(req, prompts)?;
-        let rp = cryptiom_auth_passkey::RelyingParty { rp_id: req.ceremony.rp.id.clone(), origins: vec![req.ceremony.origin.to_owned()] };
-        let reg = cryptiom_auth_passkey::verify_registration(&rp, &req.ceremony.challenge, &made.client_data_json, &made.attestation_object).unwrap();
+        let rp = auth_passkey::RelyingParty { rp_id: req.ceremony.rp.id.clone(), origins: vec![req.ceremony.origin.to_owned()] };
+        let reg = auth_passkey::verify_registration(&rp, &req.ceremony.challenge, &made.client_data_json, &made.attestation_object).unwrap();
         self.ids.lock().unwrap().push(reg.credential_id);
         Ok(made)
     }
 
-    fn get(&self, req: &cryptiom_client_passkey::GetRequest<'_>, prompts: &std::sync::mpsc::Sender<cryptiom_client_passkey::Prompt>) -> Result<cryptiom_client_passkey::Signed, cryptiom_client_passkey::PasskeyError> {
+    fn get(&self, req: &client_passkey::GetRequest<'_>, prompts: &std::sync::mpsc::Sender<client_passkey::Prompt>) -> Result<client_passkey::Signed, client_passkey::PasskeyError> {
         let held = self.ids.lock().unwrap().clone();
         let allow = if req.allow.is_empty() { &held[..] } else { req.allow };
-        self.inner.as_ref().unwrap().get(&cryptiom_client_passkey::GetRequest { ceremony: req.ceremony.clone(), allow, require_uv: req.require_uv }, prompts)
+        self.inner.as_ref().unwrap().get(&client_passkey::GetRequest { ceremony: req.ceremony.clone(), allow, require_uv: req.require_uv }, prompts)
     }
 }
 
-fn hex_of(c: &cryptiom_core::ChannelId) -> String {
-    cryptiom_core::hex::encode(c.as_bytes())
+fn hex_of(c: &shared_core::ChannelId) -> String {
+    shared_core::hex::encode(c.as_bytes())
 }
 
-fn alice_account_hex(c: &cryptiom_client::Client) -> String {
+fn alice_account_hex(c: &frontend_client::Client) -> String {
     c.my_sender_id()
 }
 
 /// Waits (up to ten seconds) until `n` pings have arrived on a realm connection, since delivery is asynchronous.
-fn wait_for_pings(l: &mut cryptiom_client::PingListener, n: usize) -> Vec<cryptiom_pings::Queued> {
+fn wait_for_pings(l: &mut frontend_client::PingListener, n: usize) -> Vec<shared_pings::Queued> {
     let (mut got, started) = (Vec::new(), std::time::Instant::now());
     while got.len() < n && started.elapsed() < std::time::Duration::from_secs(10) {
         got.extend(l.wait_for(3).unwrap());

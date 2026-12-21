@@ -1,9 +1,9 @@
 //! Settings, Graphics and Advanced: the graphics API and card the window draws with, the frame limit, HDR, how text and icons are drawn, and the debug
 //! overlays. Ported from the Vertex launcher's Graphics & Performance and Debug sections.
 
-use cryptiom_client_model::graphics::{AdapterChoice, AdapterProfile, FRAME_LIMIT_FPS, GraphicsApi, GraphicsSettings, HDR_LIGHT_LEVEL_NITS, HDR_PAPER_WHITE_NITS, HDR_UI_WHITE_SCALE, HdrColorSpace, SvgAa, TextRaster};
+use client_model::graphics::{AdapterChoice, AdapterProfile, FRAME_LIMIT_FPS, GraphicsApi, GraphicsSettings, HDR_LIGHT_LEVEL_NITS, HDR_PAPER_WHITE_NITS, HDR_UI_WHITE_SCALE, HdrColorSpace, SvgAa, TextRaster};
 
-use cryptiom_client_model::window::{LinuxBlur, MacBlending, MacEffectState, MacMaterial, TINT_OPACITY_PERCENT, UI_OPACITY_PERCENT, WindowTransparency, WindowsBackdrop};
+use client_model::window::{LinuxBlur, MacBlending, MacEffectState, MacMaterial, TINT_OPACITY_PERCENT, UI_OPACITY_PERCENT, WindowTransparency, WindowsBackdrop};
 
 use super::typography::OptionKind::{Checkbox, Radio};
 use crate::better_blur::BetterBlurDx;
@@ -19,9 +19,9 @@ impl ClientView {
         self.group(ui, t, ("graphics.quality", "Text and icons"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.rendering_settings(ui, t));
         self.group(ui, t, ("graphics.blur", "Hidden pictures"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
             ui.text("How a picture that is hidden is blurred. The better it looks, the more work it is for your graphics card.", &text(t, 13, true));
-            for q in cryptiom_client_model::censor::BlurQuality::ALL {
-                if this.option_row(ui, t, &format!("graphics.blur.{}", q.key()), (&format!("{} blur", q.label()), Some(q.hint())), this.blur_quality == q, Radio) && this.blur_quality != q {
-                    this.blur_quality = q;
+            for q in client_model::censor::BlurQuality::ALL {
+                if this.option_row(ui, t, &format!("graphics.blur.{}", q.key()), (&format!("{} blur", q.label()), Some(q.hint())), this.censor.blur == q, Radio) && this.censor.blur != q {
+                    this.censor.blur = q;
                     this.save_settings();
                 }
             }
@@ -34,7 +34,7 @@ impl ClientView {
         ui.text("Advanced", &text(t, 26, false));
         self.group(ui, t, ("advanced.debug", "Debug overlays"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
             ui.text("Live readouts drawn over the window, and the engine's layout inspector. For finding out why something is slow or in the wrong place.", &text(t, 13, true));
-            let mut n = this.graphics.clone();
+            let mut n = this.gfx.settings.clone();
             let on = n.debug_fps_counter;
             if this.option_row(ui, t, "advanced.fps", ("FPS counter", Some("Frames per second, the last frame's time and the slowest recent one")), on, Checkbox) {
                 n.debug_fps_counter = !on;
@@ -53,28 +53,28 @@ impl ClientView {
 
     /// Writes changed graphics settings back and saves them. A change of the card or API is read back for a few seconds, as the engine switches a frame or two later.
     fn commit_graphics(&mut self, now: GraphicsSettings) {
-        if now == self.graphics {
+        if now == self.gfx.settings {
             return;
         }
         let device = |g: &GraphicsSettings| (g.api, g.adapter_choice, g.adapter_profile, g.explicit_adapter);
-        if device(&now) != device(&self.graphics) {
-            self.gpu_refresh_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
+        if device(&now) != device(&self.gfx.settings) {
+            self.gfx.gpu_refresh_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
         }
-        self.graphics = now.clamped();
+        self.gfx.settings = now.clamped();
         self.save_settings();
     }
 
     /// Reads the graphics cards the engine found, once (and again for a few seconds after the choice changes, to see which one it ends up on).
     fn scan_gpus(&mut self, ui: &mut Ui<'_>) {
-        let refreshing = self.gpu_refresh_until.is_some_and(|until| std::time::Instant::now() < until);
+        let refreshing = self.gfx.gpu_refresh_until.is_some_and(|until| std::time::Instant::now() < until);
         if !refreshing {
-            self.gpu_refresh_until = None;
+            self.gfx.gpu_refresh_until = None;
         }
-        if self.adapters.is_some() && !refreshing {
+        if self.gfx.adapters.is_some() && !refreshing {
             return;
         }
         let adapters = ui.engine().available_adapters();
-        self.active_gpu = adapters.iter().find_map(|adapter| {
+        self.gfx.active_gpu = adapters.iter().find_map(|adapter| {
             adapter.backends.iter().find(|offer| offer.active).map(|offer| {
                 let api = match offer.backend {
                     sturdy::device::Backend::WebGpu if !offer.api_version.trim().is_empty() => offer.api_version.trim().to_owned(),
@@ -97,21 +97,21 @@ impl ClientView {
                 apis.push(api);
             }
         }
-        self.gpu_apis = Some(apis);
-        self.adapters = Some(adapters.into_iter().map(|a| (a.name, crate::graphics::adapter_hash(&a.stable_id))).collect());
+        self.gfx.gpu_apis = Some(apis);
+        self.gfx.adapters = Some(adapters.into_iter().map(|a| (a.name, crate::graphics::adapter_hash(&a.stable_id))).collect());
         if refreshing {
             ui.engine().request_redraw();
         }
     }
 
     fn gpu_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        if let Some(gpu) = &self.active_gpu {
+        if let Some(gpu) = &self.gfx.active_gpu {
             ui.text(&format!("Drawing on {gpu}"), &text(t, 12, true));
         }
-        let g = self.graphics.clone();
+        let g = self.gfx.settings.clone();
         let mut n = g.clone();
         // Auto, and the APIs this platform offers that some card here can really use (and the one chosen, whatever it is, so it can be seen).
-        let mut apis: Vec<GraphicsApi> = GraphicsApi::offered().iter().copied().filter(|a| *a == GraphicsApi::Auto || self.gpu_apis.as_ref().is_none_or(|found| found.contains(a))).collect();
+        let mut apis: Vec<GraphicsApi> = GraphicsApi::offered().iter().copied().filter(|a| *a == GraphicsApi::Auto || self.gfx.gpu_apis.as_ref().is_none_or(|found| found.contains(a))).collect();
         if !apis.contains(&g.api) {
             apis.push(g.api);
         }
@@ -125,7 +125,7 @@ impl ClientView {
                 n.adapter_profile = self.choice(ui, t, "gfx.profile", "Card profile", AdapterProfile::ALL, g.adapter_profile, AdapterProfile::label);
             }
             AdapterChoice::Explicit => {
-                let adapters = self.adapters.clone().unwrap_or_default();
+                let adapters = self.gfx.adapters.clone().unwrap_or_default();
                 let mut labels: Vec<String> = adapters.iter().map(|(name, _)| name.clone()).collect();
                 let found = g.explicit_adapter.and_then(|hash| adapters.iter().position(|(_, h)| *h == hash));
                 // A card that was chosen and is gone is shown as such; the window falls back to the high performance profile.
@@ -149,7 +149,7 @@ impl ClientView {
     }
 
     fn performance_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let mut n = self.graphics.clone();
+        let mut n = self.gfx.settings.clone();
         let on = n.frame_limiter;
         if self.option_row(ui, t, "gfx.limiter", ("Limit the frame rate", Some("Redraws the window no more often than this, to save power and heat")), on, Checkbox) {
             n.frame_limiter = !on;
@@ -166,7 +166,7 @@ impl ClientView {
     }
 
     fn rendering_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let g = self.graphics.clone();
+        let g = self.gfx.settings.clone();
         let mut n = g.clone();
         self.describe("How letters are drawn. Auto uses sharp small letters and smooth large ones. SDF and MSDF scale best.");
         n.text_raster = self.choice(ui, t, "gfx.textraster", "Text rendering", TextRaster::ALL, g.text_raster, TextRaster::label);
@@ -177,18 +177,18 @@ impl ClientView {
 
     /// What the display says about HDR, asked again every couple of seconds while this is looked at.
     fn hdr_capabilities(&mut self, ui: &mut Ui<'_>) -> Option<sturdy::render::HdrCapabilities> {
-        let stale = self.hdr_info.as_ref().is_none_or(|(asked, _)| asked.elapsed() > std::time::Duration::from_secs(2));
+        let stale = self.gfx.hdr_info.as_ref().is_none_or(|(asked, _)| asked.elapsed() > std::time::Duration::from_secs(2));
         if stale {
             let mut engine = ui.engine();
             let id = engine.diagnostics().primary_window().map(|w| w.window_id);
             let caps = id.and_then(|id| engine.hdr_capabilities(sturdy::render::SurfaceHandle::from_window_id(id)).ok());
-            self.hdr_info = Some((std::time::Instant::now(), caps));
+            self.gfx.hdr_info = Some((std::time::Instant::now(), caps));
         }
-        self.hdr_info.as_ref().and_then(|(_, caps)| caps.clone())
+        self.gfx.hdr_info.as_ref().and_then(|(_, caps)| caps.clone())
     }
 
     fn hdr_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let g = self.graphics.clone();
+        let g = self.gfx.settings.clone();
         let mut n = g.clone();
         // What this display can do, so it is clear why HDR does or does not turn on.
         let caps = self.hdr_capabilities(ui);
@@ -246,8 +246,8 @@ impl ClientView {
 
     /// Settings, Appearance, Window: how see-through the window is.
     pub(super) fn window_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let w = self.graphics.window.clone();
-        let mut n = self.graphics.clone();
+        let w = self.gfx.settings.window.clone();
+        let mut n = self.gfx.settings.clone();
         self.describe("Opaque is a solid window. Transparent lets what is behind the window show through its panels. Blurred blurs what shows through too, where the system can. A change is applied at once.");
         n.window.transparency = self.choice(ui, t, "win.transparency", "Window transparency", WindowTransparency::ALL, w.transparency, WindowTransparency::label);
         if n.window.transparency.is_translucent() {
@@ -270,26 +270,26 @@ impl ClientView {
 
     /// Settings, Appearance, the platform's blur: used only while the window is blurred.
     pub(super) fn blur_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let w = self.graphics.window.clone();
-        let mut n = self.graphics.clone();
+        let w = self.gfx.settings.window.clone();
+        let mut n = self.gfx.settings.clone();
         if cfg!(target_os = "linux") {
             // Better Blur DX is offered, first, only where the effect exists.
             let mut choices: Vec<LinuxBlur> = LinuxBlur::ALL.iter().copied().filter(|c| *c != LinuxBlur::BetterBlurDx).collect();
-            if self.better_blur.available() {
+            if self.gfx.better_blur.available() {
                 choices.insert(0, LinuxBlur::BetterBlurDx);
             }
             self.describe("The compositor protocol used when the window is Blurred. Auto prefers ext_background_effect_v1 and falls back to KDE blur. Better Blur DX, offered only where that KWin effect is installed, is not a protocol: the window asks for no blur and the effect blurs it by its window class.");
             n.window.linux_blur = self.choice(ui, t, "win.linuxblur", "Blur protocol", &choices, w.linux_blur, LinuxBlur::label);
             let own_path = n.window.linux_blur == LinuxBlur::BetterBlurDx;
-            match self.better_blur.status() {
+            match self.gfx.better_blur.status() {
                 BetterBlurDx::Active if own_path => {
                     ui.text("Better Blur DX blurs this window itself, by window class. Its strength, noise, saturation, brightness, contrast, corner radius and refraction are settings of the effect, not of any one window.", &text(t, 12, true));
-                    if self.better_blur.blurs_window() {
+                    if self.gfx.better_blur.blurs_window() {
                         ui.text(&format!("This window's class ({}) is on the effect's list, so it is blurred.", crate::better_blur::WINDOW_CLASS), &text(t, 12, true));
                     } else {
                         ui.text(&format!("This window's class ({}) is not on the effect's list, so the window stays plain transparent. It is added when this is chosen; if that did not work, add it here.", crate::better_blur::WINDOW_CLASS), &text(t, 12, true));
                         if button(ui, t, "win.bbdx.cover", "Add this window to Better Blur DX's window classes", true) {
-                            self.better_blur.cover_window();
+                            self.gfx.better_blur.cover_window();
                         }
                     }
                     if button(ui, t, "win.bbdx.open", "Open Desktop Effects (Better Blur DX settings)", false) {
@@ -306,12 +306,12 @@ impl ClientView {
             if n.window.windows_backdrop.tintable() {
                 let strength = self.slider_setting(ui, t, "win.tint", "Blur tint strength", Some("How strongly the blur is tinted with the color below; 0 is no tint. Only Legacy Blur and Legacy Acrylic can be tinted."), (f64::from(TINT_OPACITY_PERCENT.0), f64::from(TINT_OPACITY_PERCENT.1)), 1.0, f64::from(w.windows_tint_opacity_percent), &|v| format!("{v:.0}%"));
                 n.window.windows_tint_opacity_percent = strength.round() as u8;
-                if !self.fields.contains_key("win.tint.color") {
-                    self.fields.entry("win.tint.color".to_owned()).or_default().set_text(&format!("#{:06x}", w.windows_tint_rgb));
+                if !self.inputs.fields.contains_key("win.tint.color") {
+                    self.inputs.fields.entry("win.tint.color".to_owned()).or_default().set_text(&format!("#{:06x}", w.windows_tint_rgb));
                 }
                 ui.text("The tint color as #rrggbb. Ignored until it is a whole color.", &text(t, 12, true));
                 self.field(ui, t, "win.tint.color", "#000000", false);
-                if let Some(color) = cryptiom_client_model::theme::Color::from_hex(self.value("win.tint.color").trim()) {
+                if let Some(color) = client_model::theme::Color::from_hex(self.value("win.tint.color").trim()) {
                     n.window.windows_tint_rgb = u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b);
                 }
             }

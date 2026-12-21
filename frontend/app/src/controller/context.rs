@@ -39,9 +39,9 @@ pub fn start(profile: PathBuf) -> (CommandSender<Command>, EventReceiver<Event>,
 }
 
 /// Forwards a ceremony's prompts to the window until the ceremony ends (its sender is dropped).
-pub(super) fn forward_prompts(rx: StdReceiver<cryptiom_client_passkey::Prompt>, events: Sender<Event>, slot: PinSlot) {
-    use cryptiom_client_model::app::PasskeyUpdate;
-    use cryptiom_client_passkey::Prompt;
+pub(super) fn forward_prompts(rx: StdReceiver<client_passkey::Prompt>, events: Sender<Event>, slot: PinSlot) {
+    use client_model::app::PasskeyUpdate;
+    use client_passkey::Prompt;
     let _ = std::thread::Builder::new().name("passkey-prompts".into()).spawn(move || {
         while let Ok(prompt) = rx.recv() {
             let update = match prompt {
@@ -51,7 +51,7 @@ pub(super) fn forward_prompts(rx: StdReceiver<cryptiom_client_passkey::Prompt>, 
                     *slot.lock_or_recover() = Some(reply);
                     PasskeyUpdate::NeedPin
                 }
-                other => PasskeyUpdate::Message(cryptiom_client_passkey::describe(&other)),
+                other => PasskeyUpdate::Message(client_passkey::describe(&other)),
             };
             if events.send(Event::Passkey(update)).is_err() {
                 return;
@@ -66,8 +66,8 @@ pub(super) fn method_file(profile: &std::path::Path) -> PathBuf {
 }
 
 /// The passkey provider for a method (`"phone"` or `"key"`), wired to the window.
-pub(super) fn passkey_provider(method: &str, events: &Sender<Event>, slot: &PinSlot) -> Result<Box<dyn cryptiom_client::PasskeyProvider>, cryptiom_client::ClientError> {
-    use cryptiom_client_passkey::{AuthenticatorProvider, HardwareKeys, PhoneAuthenticator, prompts};
+pub(super) fn passkey_provider(method: &str, events: &Sender<Event>, slot: &PinSlot) -> Result<Box<dyn frontend_client::PasskeyProvider>, frontend_client::ClientError> {
+    use client_passkey::{AuthenticatorProvider, HardwareKeys, PhoneAuthenticator, prompts};
     let (tx, rx) = prompts();
     forward_prompts(rx, events.clone(), slot.clone());
     // Two minutes: the realm's challenge lasts about that long.
@@ -75,7 +75,7 @@ pub(super) fn passkey_provider(method: &str, events: &Sender<Event>, slot: &PinS
     Ok(if method == "phone" {
         Box::new(AuthenticatorProvider::new(PhoneAuthenticator::new(timeout), tx, false))
     } else {
-        let keys = HardwareKeys::new(timeout).map_err(|e| cryptiom_client::ClientError::Local(format!("security keys cannot be used here: {}", e.user_message())))?;
+        let keys = HardwareKeys::new(timeout).map_err(|e| frontend_client::ClientError::Local(format!("security keys cannot be used here: {}", e.user_message())))?;
         Box::new(AuthenticatorProvider::new(keys, tx, true))
     })
 }
@@ -195,7 +195,7 @@ pub(super) async fn run(profile: PathBuf, rx: Receiver<Command>, tx: Sender<Even
         }
     }
     // Voice isolation runs as jobs on the engine's pool, started when there is sound to filter and over when there is none.
-    cryptiom_client::set_task_runner(Box::new(exec::spawn_blocking_boxed));
+    frontend_client::set_task_runner(Box::new(exec::spawn_blocking_boxed));
     exec::spawn(publisher(ctx.clone(), publish_rx));
     exec::spawn(messages_step(ctx.clone()));
     exec::spawn(directs_step(ctx.clone()));

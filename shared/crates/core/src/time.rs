@@ -8,11 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::error::ErrorCode;
 
 
-pub use cryptiom_constants::shared::core_::time::MAX_CLIENT_SKEW;
-pub use cryptiom_constants::shared::core_::time::MAX_COMPOSE_AGE;
-pub use cryptiom_constants::shared::core_::time::CLOCK_OFFSET_WARN;
-pub use cryptiom_constants::shared::core_::time::WRITTEN_OFFLINE_AFTER;
-pub use cryptiom_constants::shared::core_::time::DELAYED_AFTER;
+pub use constants::shared::core_::time::MAX_CLIENT_SKEW;
+pub use constants::shared::core_::time::MAX_COMPOSE_AGE;
+pub use constants::shared::core_::time::CLOCK_OFFSET_WARN;
+pub use constants::shared::core_::time::WRITTEN_OFFLINE_AFTER;
+pub use constants::shared::core_::time::DELAYED_AFTER;
 
 /// Signed 64-bit microseconds since 1970-01-01T00:00:00Z, POSIX time (no leap seconds).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -69,7 +69,7 @@ pub fn delayed(sent: UtcMicros, received: UtcMicros) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_constants::shared::core_::time::SECOND;
+    use constants::shared::core_::time::SECOND;
 
     fn t(secs: i64) -> UtcMicros {
         UtcMicros::from_unix_micros(secs * SECOND)

@@ -18,11 +18,11 @@ use crate::hw;
 use crate::stream::{Opener, StreamSource};
 use crate::{Command, Cue, Frame, Info, Shared, State, Tags, Track, lock};
 
-use cryptiom_constants::frontend::video::decode::MAX_QUEUED_FRAMES;
-use cryptiom_constants::frontend::video::decode::MAX_QUEUED_AUDIO;
-use cryptiom_constants::frontend::video::decode::MAX_WIDTH;
-use cryptiom_constants::frontend::video::decode::MAX_HEIGHT;
-use cryptiom_constants::frontend::video::decode::COVER_HEIGHT;
+use constants::frontend::video::decode::MAX_QUEUED_FRAMES;
+use constants::frontend::video::decode::MAX_QUEUED_AUDIO;
+use constants::frontend::video::decode::MAX_WIDTH;
+use constants::frontend::video::decode::MAX_HEIGHT;
+use constants::frontend::video::decode::COVER_HEIGHT;
 
 fn err(what: &str) -> impl Fn(ffmpeg::Error) -> String + '_ {
     move |e| format!("{what}: {e}")

@@ -18,14 +18,14 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cryptiom_pings::{Level, Queued, Reason};
+use shared_pings::{Level, Queued, Reason};
 
 use super::*;
 
-pub use cryptiom_constants::frontend::client::client::pings::MAX_NOTES;
-use cryptiom_constants::frontend::client::client::pings::RENEW_EVERY;
-use cryptiom_constants::frontend::client::client::pings::SWEEP_EVERY;
-pub use cryptiom_constants::frontend::client::client::pings::WAIT_SECS;
+pub use constants::frontend::client::client::pings::MAX_NOTES;
+use constants::frontend::client::client::pings::RENEW_EVERY;
+use constants::frontend::client::client::pings::SWEEP_EVERY;
+pub use constants::frontend::client::client::pings::WAIT_SECS;
 
 /// What a ping says, in the form the interface wants: ids as hex.
 #[derive(Clone, Debug, PartialEq, Eq)]

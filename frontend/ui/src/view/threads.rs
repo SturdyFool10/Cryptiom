@@ -1,12 +1,12 @@
 //! Threads and polls: the thread window, the poll form, and how a poll is drawn inside a message.
 
-use cryptiom_client_model::app::{GuildSnap, MessageSnap, perm};
+use client_model::app::{GuildSnap, MessageSnap, perm};
 
 use super::typography::OptionKind;
 use super::*;
 
-pub(super) use cryptiom_constants::frontend::ui::view::threads::POLL_LENGTHS;
-pub(super) use cryptiom_constants::frontend::ui::view::threads::POLL_FIELDS;
+pub(super) use constants::frontend::ui::view::threads::POLL_LENGTHS;
+pub(super) use constants::frontend::ui::view::threads::POLL_FIELDS;
 
 impl ClientView {
     /// A poll under its question: each option with a bar of the votes it has. Clicking one votes (and clicking yours again takes it back).
@@ -47,7 +47,7 @@ impl ClientView {
             }
         }
         let how = if p.multi { "Pick any" } else { "Pick one" };
-        let when = if p.ends_at == 0 { String::new() } else if closed { "  -  closed".to_owned() } else { format!("  -  closes in {}", cryptiom_client_model::app::duration_words((p.ends_at - now) / 1_000_000)) };
+        let when = if p.ends_at == 0 { String::new() } else if closed { "  -  closed".to_owned() } else { format!("  -  closes in {}", client_model::app::duration_words((p.ends_at - now) / 1_000_000)) };
         ui.text(&format!("{how}  -  {} {}{when}", p.voters, if p.voters == 1 { "vote" } else { "votes" }), &text(t, 12, true));
     }
 
@@ -71,7 +71,7 @@ impl ClientView {
         self.form = Some(Form::Thread { guild: guild.to_owned(), channel: channel.to_owned(), root: root.to_owned() });
         self.set_field("form.thread", "");
         self.set_field("form.thread.name", "");
-        self.thread_members_for = None;
+        self.threads.members_for = None;
     }
 
     /// A row with a check box for each member of the guild (not you), kept in `chosen`.
@@ -92,7 +92,7 @@ impl ClientView {
     pub(super) fn thread_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(Form::Thread { guild, channel, root }) = &self.form else { return };
         let (guild, channel, root) = (guild.clone(), channel.clone(), root.clone());
-        let Some(g) = self.snapshot.guild(&guild).cloned() else { return };
+        let Some(g) = self.snapshot.guild_arc(&guild) else { return };
         let Some(ch) = g.channels.iter().find(|c| c.id == channel).cloned() else { return };
         let info = ch.threads.iter().find(|th| th.id == root).cloned();
         let origin = ch.messages.iter().find(|m| m.id == root).cloned();
@@ -147,10 +147,10 @@ impl ClientView {
                 }
             }
             Some(th) if th.can_manage => {
-                if !self.fields.contains_key("form.thread.name") || self.thread_members_for.as_deref() != Some(root.as_str()) {
+                if !self.inputs.fields.contains_key("form.thread.name") || self.threads.members_for.as_deref() != Some(root.as_str()) {
                     self.set_field("form.thread.name", &th.name);
-                    self.thread_members = th.members.iter().cloned().collect();
-                    self.thread_members_for = Some(root.clone());
+                    self.threads.members = th.members.iter().cloned().collect();
+                    self.threads.members_for = Some(root.clone());
                 }
                 ui.text("Manage this thread", &text(t, 12, true));
                 self.field(ui, t, "form.thread.name", "Name", false);
@@ -167,11 +167,11 @@ impl ClientView {
                 drop(_row);
                 if th.private {
                     ui.text("Who is in it", &text(t, 12, true));
-                    let mut chosen = std::mem::take(&mut self.thread_members);
+                    let mut chosen = std::mem::take(&mut self.threads.members);
                     self.member_choices(ui, t, &g, "thread.member", std::slice::from_ref(&th.owner), &mut chosen);
-                    self.thread_members = chosen;
+                    self.threads.members = chosen;
                     if button(ui, t, "thread.members", "Save members", false) {
-                        let members: Vec<String> = self.thread_members.iter().cloned().collect();
+                        let members: Vec<String> = self.threads.members.iter().cloned().collect();
                         self.cmd(Command::UpdateThread { guild, channel, thread: root, name: None, archived: None, members: Some(members) });
                     }
                 }
@@ -184,18 +184,18 @@ impl ClientView {
     pub(super) fn threads_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(Form::Threads { guild, channel }) = &self.form else { return };
         let (guild, channel) = (guild.clone(), channel.clone());
-        let Some(g) = self.snapshot.guild(&guild).cloned() else { return };
+        let Some(g) = self.snapshot.guild_arc(&guild) else { return };
         let Some(ch) = g.channels.iter().find(|c| c.id == channel).cloned() else { return };
         if (g.can(perm::CREATE_PRIVATE_THREADS) || g.can(perm::CREATE_PUBLIC_THREADS)) && button(ui, t, "threads.new", "New thread", true) {
             self.form = Some(Form::NewThread { guild: guild.clone(), channel: channel.clone() });
             self.set_field("form.thread.name", "");
-            self.new_thread_members.clear();
+            self.threads.new_members.clear();
             return;
         }
-        if self.option_row(ui, t, "threads.archived", ("Show threads that are put away", None), self.show_archived_threads, OptionKind::Checkbox) {
-            self.show_archived_threads = !self.show_archived_threads;
+        if self.option_row(ui, t, "threads.archived", ("Show threads that are put away", None), self.threads.show_archived, OptionKind::Checkbox) {
+            self.threads.show_archived = !self.threads.show_archived;
         }
-        let shown: Vec<_> = ch.threads.iter().filter(|th| self.show_archived_threads || !th.archived).cloned().collect();
+        let shown: Vec<_> = ch.threads.iter().filter(|th| self.threads.show_archived || !th.archived).cloned().collect();
         if shown.is_empty() {
             ui.text("No threads yet. Start one from a message's menu.", &text(t, 13, true));
         }
@@ -215,17 +215,17 @@ impl ClientView {
     /// The form for a private thread: its name and who is in it.
     pub(super) fn new_thread_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let Some(Form::NewThread { guild, .. }) = &self.form else { return };
-        let Some(g) = self.snapshot.guild(guild).cloned() else { return };
+        let Some(g) = self.snapshot.guild_arc(guild) else { return };
         self.field(ui, t, "form.thread.name", "Thread name", false);
         let may_private = g.can(perm::CREATE_PRIVATE_THREADS);
-        if may_private && self.option_row(ui, t, "newthread.private", ("Private thread", Some("Only the people you pick can read it: what is said in it is sealed to them, so nobody else in the channel, and not the server, can read it")), self.new_thread_private, OptionKind::Checkbox) {
-            self.new_thread_private = !self.new_thread_private;
+        if may_private && self.option_row(ui, t, "newthread.private", ("Private thread", Some("Only the people you pick can read it: what is said in it is sealed to them, so nobody else in the channel, and not the server, can read it")), self.composer.new_thread_private, OptionKind::Checkbox) {
+            self.composer.new_thread_private = !self.composer.new_thread_private;
         }
-        if self.new_thread_private && may_private {
+        if self.composer.new_thread_private && may_private {
             ui.text("Who is in it", &text(t, 12, true));
-            let mut chosen = std::mem::take(&mut self.new_thread_members);
+            let mut chosen = std::mem::take(&mut self.threads.new_members);
             self.member_choices(ui, t, &g, "newthread.member", &[], &mut chosen);
-            self.new_thread_members = chosen;
+            self.threads.new_members = chosen;
         }
     }
 
@@ -236,10 +236,10 @@ impl ClientView {
             self.error = Some("Give the thread a name.".into());
             return false;
         }
-        let private = self.new_thread_private;
-        let members: Vec<String> = if private { self.new_thread_members.iter().cloned().collect() } else { Vec::new() };
+        let private = self.composer.new_thread_private;
+        let members: Vec<String> = if private { self.threads.new_members.iter().cloned().collect() } else { Vec::new() };
         self.cmd(Command::CreateThread { guild, channel, name, private, members, root: None });
-        self.new_thread_members.clear();
+        self.threads.new_members.clear();
         self.clear("form.thread.name");
         true
     }
@@ -251,12 +251,12 @@ impl ClientView {
         for k in 0..POLL_FIELDS {
             self.field(ui, t, &format!("form.poll.option.{k}"), &format!("Option {}", k + 1), false);
         }
-        if self.option_row(ui, t, "form.poll.multi", ("Allow more than one answer", None), self.poll_multi, OptionKind::Checkbox) {
-            self.poll_multi = !self.poll_multi;
+        if self.option_row(ui, t, "form.poll.multi", ("Allow more than one answer", None), self.forms.poll_multi, OptionKind::Checkbox) {
+            self.forms.poll_multi = !self.forms.poll_multi;
         }
-        let (label, _) = POLL_LENGTHS.get(self.poll_length % POLL_LENGTHS.len()).copied().unwrap_or(("Never closes", 0));
+        let (label, _) = POLL_LENGTHS.get(self.forms.poll_length % POLL_LENGTHS.len()).copied().unwrap_or(("Never closes", 0));
         if button(ui, t, "form.poll.length", &format!("Voting: {label}"), false) {
-            self.poll_length = (self.poll_length + 1) % POLL_LENGTHS.len();
+            self.forms.poll_length = (self.forms.poll_length + 1) % POLL_LENGTHS.len();
         }
     }
 
@@ -268,8 +268,8 @@ impl ClientView {
             self.error = Some("Ask a question and give at least two options.".into());
             return false;
         }
-        let ends_secs = POLL_LENGTHS.get(self.poll_length % POLL_LENGTHS.len()).map_or(0, |l| l.1);
-        self.cmd(Command::SendPoll { guild, channel, question, options, multi: self.poll_multi, ends_secs });
+        let ends_secs = POLL_LENGTHS.get(self.forms.poll_length % POLL_LENGTHS.len()).map_or(0, |l| l.1);
+        self.cmd(Command::SendPoll { guild, channel, question, options, multi: self.forms.poll_multi, ends_secs });
         for k in 0..POLL_FIELDS {
             self.clear(&format!("form.poll.option.{k}"));
         }
@@ -283,7 +283,7 @@ impl ClientView {
         let Some(m) = messages.get(i) else { return };
         let Some((root, depth)) = reply_run(messages, i) else { return };
         // Only the newest message of the run, and only for someone who may start a thread there.
-        if depth < REPLY_RUN || messages.iter().any(|x| x.reply_to == m.id) || self.thread_prompt_dismissed.contains(&root.id) || !self.snapshot.guild(gid).is_some_and(|g| g.can(perm::CREATE_PUBLIC_THREADS)) {
+        if depth < REPLY_RUN || messages.iter().any(|x| x.reply_to() == m.id) || self.composer.thread_prompt_dismissed.contains(&root.id) || !self.snapshot.guild(gid).is_some_and(|g| g.can(perm::CREATE_PUBLIC_THREADS)) {
             return;
         }
         let _bar = ui.element(&ElementDesc::new().id(format!("threadprompt.{i}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(10, 6)).child_gap(8).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -295,24 +295,24 @@ impl ClientView {
             let name: String = root.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
             let name = if name.is_empty() { "Thread".to_owned() } else { name };
             self.cmd(Command::CreateThread { guild: gid.to_owned(), channel: cid.to_owned(), name, private: false, members: Vec::new(), root: Some(root.id.clone()) });
-            self.thread_prompt_dismissed.insert(root.id.clone());
+            self.composer.thread_prompt_dismissed.insert(root.id.clone());
             self.open_thread(gid, cid, &root.id);
         }
         if button(ui, t, &format!("threadprompt.{i}.dismiss"), "Dismiss", false) {
-            self.thread_prompt_dismissed.insert(root.id.clone());
+            self.composer.thread_prompt_dismissed.insert(root.id.clone());
         }
     }
 }
 
-use cryptiom_constants::frontend::ui::view::threads::REPLY_RUN;
+use constants::frontend::ui::view::threads::REPLY_RUN;
 
 /// The message a chain of replies started from, and how many replies deep message `i` is (each answers the one before; a message that is not
 /// a reply is 0 deep). `None` for a message that is not a reply, or whose chain leaves the list.
 fn reply_run(messages: &[MessageSnap], i: usize) -> Option<(&MessageSnap, usize)> {
     let mut at = messages.get(i)?;
     let mut depth = 0;
-    while !at.reply_to.is_empty() && depth < 50 {
-        let Some(parent) = messages.iter().find(|x| x.id == at.reply_to) else { break };
+    while !at.reply_to().is_empty() && depth < 50 {
+        let Some(parent) = messages.iter().find(|x| x.id == at.reply_to()) else { break };
         at = parent;
         depth += 1;
     }
@@ -324,7 +324,7 @@ mod tests {
     use super::*;
 
     fn msg(id: &str, reply_to: &str) -> MessageSnap {
-        MessageSnap { id: id.into(), reply_to: reply_to.into(), ..Default::default() }
+        MessageSnap { id: id.into(), reply: (!reply_to.is_empty()).then(|| Box::new(client_model::app::ReplySnap { to: reply_to.into(), ..Default::default() })), ..Default::default() }
     }
 
     #[test]

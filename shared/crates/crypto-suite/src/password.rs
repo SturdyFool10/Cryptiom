@@ -27,9 +27,9 @@ pub const STORED_COST: Argon2Params = Argon2Params { memory_kib: 19 * 1024, iter
 /// The default cost of the device-side hash. Heavy, because it is the one that slows guessing.
 pub const DEFAULT_CLIENT_COST: Argon2Params = Argon2Params { memory_kib: 64 * 1024, iterations: 3, parallelism: 1 };
 
-use cryptiom_constants::shared::crypto_suite::password::SALT_DOMAIN;
-use cryptiom_constants::shared::crypto_suite::password::RECORD_VERSION;
-use cryptiom_constants::shared::crypto_suite::password::RECORD_LEN;
+use constants::shared::crypto_suite::password::SALT_DOMAIN;
+use constants::shared::crypto_suite::password::RECORD_VERSION;
+use constants::shared::crypto_suite::password::RECORD_LEN;
 
 /// What a client will accept as the device-side cost. A realm cannot make a phone allocate gigabytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub fn password_salt(realm_address: &str, handle: &str) -> [u8; 16] {
     input.extend_from_slice(realm_address.as_bytes());
     input.push(0);
     input.extend_from_slice(handle.to_lowercase().as_bytes());
-    cryptiom_core::prefix(&sha256(&input))
+    shared_core::prefix(&sha256(&input))
 }
 
 /// The device-side hash of the password: the only password-derived value that leaves the device.
@@ -72,7 +72,7 @@ pub fn derive_verifier(password: &str, realm_address: &str, handle: &str, cost: 
     derive_key(password.as_bytes(), &password_salt(realm_address, handle), cost.0)
 }
 
-use cryptiom_constants::shared::crypto_suite::password::SEAL_DOMAIN;
+use constants::shared::crypto_suite::password::SEAL_DOMAIN;
 
 /// A second key from the same password, unrelated to the verifier (different salt), used on the person's devices to seal the
 /// account's secret keys so a new computer can open them with the password alone. The realm never receives it, but anyone
@@ -82,7 +82,7 @@ pub fn derive_seal_key(password: &str, realm_address: &str, handle: &str, cost: 
     input.extend_from_slice(realm_address.as_bytes());
     input.push(0);
     input.extend_from_slice(handle.to_lowercase().as_bytes());
-    let salt: [u8; 16] = cryptiom_core::prefix(&sha256(&input));
+    let salt: [u8; 16] = shared_core::prefix(&sha256(&input));
     derive_key(password.as_bytes(), &salt, cost.0)
 }
 

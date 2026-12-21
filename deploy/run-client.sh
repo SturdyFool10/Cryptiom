@@ -3,8 +3,8 @@
 # It starts from a scratch directory outside the workspace, because the engine writes cache and shader folders into its
 # working directory and those must not land inside the cargo workspace.
 #
-#   deploy/run-client.sh [target-dir]       (build first: `cargo build --release -p cryptiom-app`)
-# CRYPTIOM_PROFILE=debug runs the debug build instead (`cargo build -p cryptiom-app`).
+#   deploy/run-client.sh [target-dir]       (build first: `cargo build --release -p app`)
+# CRYPTIOM_PROFILE=debug runs the debug build instead (`cargo build -p app`).
 set -euo pipefail
 B="${1:-${CARGO_TARGET_DIR:-target}}"
 BIN="$(cd "$B" && pwd)/${CRYPTIOM_PROFILE:-release}/cryptiom-app"

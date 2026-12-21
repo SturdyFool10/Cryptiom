@@ -1,8 +1,8 @@
 //! Direct messages between identity servers.
 
-use cryptiom_dm::{DmEnvelope, RelayFrame};
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_storage::DmPolicy;
+use shared_dm::{DmEnvelope, RelayFrame};
+use server_trust::InstallationKey;
+use storage::DmPolicy;
 
 use super::dm::{Federation, Federator, PeerDirectory, RelayResult, SendStatus};
 use super::*;
@@ -65,7 +65,7 @@ fn env(f: &Fixture, from: &Client, to: &AccountRef, text: &str) -> Vec<u8> {
     DmEnvelope::sign(&from.dev, from.account, *to, f.now(), text.as_bytes().to_vec()).unwrap().encode()
 }
 
-fn texts(items: &[cryptiom_storage::DmItem]) -> Vec<String> {
+fn texts(items: &[storage::DmItem]) -> Vec<String> {
     items.iter().map(|i| String::from_utf8(DmEnvelope::decode(&i.envelope).unwrap().payload).unwrap()).collect()
 }
 

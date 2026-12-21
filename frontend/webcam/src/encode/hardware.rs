@@ -6,7 +6,7 @@
 
 #![allow(unsafe_code)]
 
-use cryptiom_client_model::video::{Engine, VideoFormat};
+use client_model::video::{Engine, VideoFormat};
 use ffmpeg::format::Pixel;
 use ffmpeg_next as ffmpeg;
 use ffmpeg_sys_next as ffi;

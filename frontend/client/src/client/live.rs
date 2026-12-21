@@ -42,9 +42,9 @@ pub(crate) struct LiveGuild {
     pub(super) names: NameRing,
     pub(super) webhook_urls: std::collections::BTreeMap<String, String>,
     /// The log as last seen, to notice a server that lost part of it.
-    pub(super) known_log: Vec<cryptiom_guild_state::GuildEvent>,
+    pub(super) known_log: Vec<guild_state::GuildEvent>,
     /// Where the guild's server says it moved to (and the event that said so), when it is somewhere else than here: the next look follows it.
-    pub(super) moved: Option<cryptiom_guild_state::MovedTo>,
+    pub(super) moved: Option<guild_state::MovedTo>,
     /// A standing problem with this server's history, in words for the person.
     pub(super) warning: Option<String>,
     pub(crate) id: GuildId,

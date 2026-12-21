@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-server-pki"
+name = "server-pki"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,10 +9,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-pinned-tls = { workspace = true }
-cryptiom-server-trust = { workspace = true }
+constants = { workspace = true }
+shared-core = { workspace = true }
+pinned-tls = { workspace = true }
+server-trust = { workspace = true }
 rcgen = { workspace = true }
 rustls = { workspace = true }
 thiserror = { workspace = true }

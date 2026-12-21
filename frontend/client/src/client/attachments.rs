@@ -47,13 +47,13 @@ impl Client {
             self.notices.push(format!("The hidden details (location, camera, time and the like) were taken out of {cleaned_pictures} picture{} before sending.", if cleaned_pictures == 1 { "" } else { "s" }));
         }
         // First pass: learn each file's key and the hash of its ciphertext (its id). Nothing is kept; the file is encrypted again to send it.
-        let mut prepared: Vec<(AttachmentRef, cryptiom_attachments::Sealer, FileSource)> = Vec::with_capacity(files.len());
+        let mut prepared: Vec<(AttachmentRef, shared_attachments::Sealer, FileSource)> = Vec::with_capacity(files.len());
         for f in files {
             let media = media_type_for(&f.name);
             let size = f.source.len().map_err(|e| local(format!("cannot read {}: {e}", f.name)))?;
-            let sealer = cryptiom_attachments::Sealer::new(size, cryptiom_attachments::MAX_FILE_BYTES).map_err(|e| {
+            let sealer = shared_attachments::Sealer::new(size, shared_attachments::MAX_FILE_BYTES).map_err(|e| {
                 local(match e {
-                    cryptiom_attachments::AttachmentError::TooLarge => format!("{} is too large (the limit is 1 GB)", f.name),
+                    shared_attachments::AttachmentError::TooLarge => format!("{} is too large (the limit is 1 GB)", f.name),
                     other => other.to_string(),
                 })
             })?;
@@ -109,7 +109,7 @@ impl Client {
     /// Makes sure the file's ciphertext is on this computer (downloading it once if not) and says where.
     pub(super) fn cached_ciphertext(&mut self, guild: &GuildId, file_id: &str) -> Result<(AttachmentRef, std::path::PathBuf)> {
         let (gi, file) = self.file_reference(guild, file_id)?;
-        if file.plaintext_size > cryptiom_attachments::MAX_FILE_BYTES {
+        if file.plaintext_size > shared_attachments::MAX_FILE_BYTES {
             return Err(local(format!("{} is larger than the 1 GB a file may be", file.file_name)));
         }
         let dir = crate::filecache::cache_dir();
@@ -119,7 +119,7 @@ impl Client {
         }
         crate::filecache::ensure_dir(&dir).map_err(|e| local(format!("cannot make the folder for downloaded files: {e}")))?;
         let part = path.with_extension("part");
-        let most = cryptiom_attachments::Sealer::new(file.plaintext_size, u64::MAX).map_err(local)?.ciphertext_len();
+        let most = shared_attachments::Sealer::new(file.plaintext_size, u64::MAX).map_err(local)?.ciphertext_len();
         let downloaded = self.with_retry(gi, |c| {
             c.with_conn(gi, |conn, session, _| {
                 // A fresh file each try; a half-finished one is never mistaken for a whole one.
@@ -155,7 +155,7 @@ impl Client {
         }
         let mut plain = Vec::with_capacity(usize::try_from(file.plaintext_size).unwrap_or(0));
         let source = std::fs::File::open(&path).map_err(|e| local(format!("cannot read the downloaded file: {e}")))?;
-        cryptiom_attachments::decrypt_to(&file, std::io::BufReader::new(source), &mut plain).map_err(|e| ClientError::BadReply(format!("the file is damaged: {e}")))?;
+        shared_attachments::decrypt_to(&file, std::io::BufReader::new(source), &mut plain).map_err(|e| ClientError::BadReply(format!("the file is damaged: {e}")))?;
         Ok(plain)
     }
 
@@ -165,7 +165,7 @@ impl Client {
         let (file, path) = self.cached_ciphertext(guild, file_id)?;
         let source = std::fs::File::open(&path).map_err(|e| local(format!("cannot read the downloaded file: {e}")))?;
         let out = std::fs::File::options().write(true).create_new(true).open(dest).map_err(|e| local(format!("could not save: {e}")))?;
-        let result = cryptiom_attachments::decrypt_to(&file, std::io::BufReader::new(source), std::io::BufWriter::new(out));
+        let result = shared_attachments::decrypt_to(&file, std::io::BufReader::new(source), std::io::BufWriter::new(out));
         if let Err(e) = result {
             let _ = std::fs::remove_file(dest);
             return Err(ClientError::BadReply(format!("the file is damaged: {e}")));
@@ -185,7 +185,7 @@ fn clean_source(name: &str, source: &FileSource) -> Result<Option<(Vec<u8>, usiz
         return Ok(None);
     }
     let mut bytes = Vec::new();
-    source.open().map_err(|e| local(format!("cannot read {name}: {e}")))?.take(cryptiom_constants::frontend::client::picture::MAX_PICTURE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| local(format!("cannot read {name}: {e}")))?;
+    source.open().map_err(|e| local(format!("cannot read {name}: {e}")))?.take(constants::frontend::client::picture::MAX_PICTURE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| local(format!("cannot read {name}: {e}")))?;
     match crate::picture::clean(&bytes).map_err(shown)? {
         crate::picture::Cleaned::Picture { bytes, removed, .. } => Ok(Some((bytes, removed))),
         crate::picture::Cleaned::NotAPicture => Ok(None),

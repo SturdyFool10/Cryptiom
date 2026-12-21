@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-detect` (frontend/detect), by the module they were in.
+//! Constants of `detect` (frontend/detect), by the module they were in.
 
 pub mod classes {
     /// The classes whose scores decide what is hidden, for the log.

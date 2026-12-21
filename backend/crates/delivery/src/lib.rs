@@ -9,8 +9,8 @@
 //! accepted therefore still stops delivery, and an audience that cannot answer fails the attempt
 //! (the item is retried) instead of delivering to a guess.
 
-use cryptiom_core::{AccountRef, ChannelId, GuildId, ProtocolError};
-use cryptiom_storage::{Outbox, OutboxItem};
+use shared_core::{AccountRef, ChannelId, GuildId, ProtocolError};
+use storage::{Outbox, OutboxItem};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -20,7 +20,7 @@ pub enum DeliveryError {
     #[error("dispatch failed: {0}")]
     Dispatch(String),
     #[error(transparent)]
-    Store(#[from] cryptiom_storage::StoreError),
+    Store(#[from] storage::StoreError),
 }
 
 /// Who may read a channel right now, from the current Guild State Log.

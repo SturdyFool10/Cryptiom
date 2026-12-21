@@ -7,7 +7,7 @@ use super::*;
 pub fn install(commands: Sender<Command>, events: Receiver<Event>, theme: Theme, custom_chrome: bool) {
     // What was chosen last time: the theme and how text looks.
     let saved = text_settings::load();
-    let store = cryptiom_client_model::theme::store();
+    let store = client_model::theme::store();
     let themes = text_settings::load_themes();
     match themes.iter().find(|t| t.name == saved.theme) {
         Some(chosen) => {
@@ -18,24 +18,24 @@ pub fn install(commands: Sender<Command>, events: Receiver<Event>, theme: Theme,
         }
     }
     let mut view = ClientView::blank(commands, events, store.get(), custom_chrome, saved.text);
-    view.themes = themes;
-    view.typing_hidden = saved.typing_hidden;
-    view.censor_level = cryptiom_client_model::censor::Level::from_key(&saved.censor);
-    view.censor_gore = saved.hide_gore;
-    view.blur_quality = cryptiom_client_model::censor::BlurQuality::from_key(&saved.blur);
-    view.reply_ping_off = saved.reply_ping_off;
-    view.zone = text_settings::zone_from_key(&saved.zone);
-    view.displayed_time = saved.displayed_time;
-    view.audio = saved.audio;
-    view.graphics = saved.graphics.clamped();
-    view.autolock_minutes = saved.autolock_minutes;
-    view.crown_facing = cryptiom_client_model::app::CrownFacing::from_key(&saved.crown_facing);
+    view.appearance.themes = themes;
+    view.composer.typing_hidden = saved.typing_hidden;
+    view.censor.level = client_model::censor::Level::from_key(&saved.censor);
+    view.censor.gore = saved.hide_gore;
+    view.censor.blur = client_model::censor::BlurQuality::from_key(&saved.blur);
+    view.composer.reply_ping_off = saved.reply_ping_off;
+    view.time.zone = text_settings::zone_from_key(&saved.zone);
+    view.time.displayed_time = saved.displayed_time;
+    view.sound.settings = saved.audio;
+    view.gfx.settings = saved.graphics.clamped();
+    view.security.autolock_minutes = saved.autolock_minutes;
+    view.appearance.crown_facing = client_model::app::CrownFacing::from_key(&saved.crown_facing);
     ui::install_draw_hook(move |ui| {
         // Times are written in the chosen zone, by what the computer's clock says for each moment where that is the choice.
-        cryptiom_client_model::app::set_system_offset(system_offset);
-        cryptiom_client_model::app::set_zone(view.zone);
-        cryptiom_client_model::app::set_displayed_time(view.displayed_time.clone());
-        cryptiom_client_model::app::set_now_micros(now_micros());
+        client_model::app::set_system_offset(system_offset);
+        client_model::app::set_zone(view.time.zone);
+        client_model::app::set_displayed_time(view.time.displayed_time.clone());
+        client_model::app::set_now_micros(now_micros());
         view.frame(ui);
         view.start_animation(ui);
         WANTED_CURSOR.store(ui.desired_cursor().repr, std::sync::atomic::Ordering::Relaxed);
@@ -61,9 +61,9 @@ pub(super) fn save_private_file(path: &std::path::Path, contents: &str) -> Resul
 }
 
 /// Devices chosen before the engine took over the sound were kept by another kind of id, which the engine cannot find: those choices become the system's default.
-pub(super) fn migrate_device_names(audio: &mut cryptiom_client_model::audio::Audio) {
+pub(super) fn migrate_device_names(audio: &mut client_model::audio::Audio) {
     let fix = |name: &mut Option<String>, _output: bool| {
-        if name.as_deref().is_some_and(cryptiom_audio::is_legacy_id) {
+        if name.as_deref().is_some_and(frontend_audio::is_legacy_id) {
             *name = None;
         }
     };

@@ -10,7 +10,7 @@
 /// The Tabler licence text; show it wherever the app lists third-party notices.
 pub const LICENSE: &str = include_str!("../LICENSE-TABLER.txt");
 
-pub use cryptiom_constants::shared::icons::NOTICE;
+pub use constants::shared::icons::NOTICE;
 
 macro_rules! icons {
     ($($variant:ident => $file:literal, $purpose:literal;)+) => {

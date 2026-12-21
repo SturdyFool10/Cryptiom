@@ -1,20 +1,20 @@
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use cryptiom_account_keys::{AccountKeyLog, DeviceKind};
+use account_keys::{AccountKeyLog, DeviceKind};
 
-use cryptiom_account_vault::VaultEntry;
+use account_vault::VaultEntry;
 
-use cryptiom_adapter_sqlite::SqliteStore;
+use adapter_sqlite::SqliteStore;
 
-use cryptiom_auth_recovery::{AccountSecretBundle, RecoveryCode, RecoveryKit, unwrap_recovery_key};
+use auth_recovery::{AccountSecretBundle, RecoveryCode, RecoveryKit, unwrap_recovery_key};
 
-use cryptiom_crypto_suite::hpke;
+use crypto_suite::hpke;
 
-use cryptiom_wire::Value;
+use wire::Value;
 
-use cryptiom_auth_passkey::RelyingParty;
+use auth_passkey::RelyingParty;
 
 use super::*;
 
@@ -25,7 +25,7 @@ const FAST_HASH: Argon2Params = Argon2Params { memory_kib: 64, iterations: 1, pa
 
 /// The device-side hash of a test account's password (what a client would send).
 fn verifier_for(handle: &str, password: &str) -> [u8; 32] {
-    cryptiom_crypto_suite::password::derive_verifier(password, "test", handle, cryptiom_crypto_suite::password::ClientCost::clamped(FAST_HASH).unwrap()).map(|v| *v).unwrap()
+    crypto_suite::password::derive_verifier(password, "test", handle, crypto_suite::password::ClientCost::clamped(FAST_HASH).unwrap()).map(|v| *v).unwrap()
 }
 
 struct Fixture {
@@ -98,7 +98,7 @@ fn register_with_answers(f: &Fixture, handle: &str, invite: Option<&[u8]>, pow: 
         verifiers: kit.verifiers().unwrap(),
         realm_invite_code: invite.map(<[u8]>::to_vec),
         pow_nonce: pow.map(|(bits, p)| solve_pow(&challenge, bits, p).unwrap()),
-        eula_version: cryptiom_eula::VERSION,
+        eula_version: eula::VERSION,
         application,
         ip_prefix_key: [9; 16],
     })?;
@@ -130,8 +130,8 @@ fn invite_only() -> Fixture {
 
 // ---- pings -------------------------------------------------------------------------------
 
-fn a_ping(guild: cryptiom_core::GuildId, sender: AccountRef) -> cryptiom_pings::Ping {
-    cryptiom_pings::Ping { guild, channel: cryptiom_core::ChannelId::from_bytes([2; 16]), message: cryptiom_core::MessageId::from_bytes([3; 16]), channel_seq: 5, sender, reason: cryptiom_pings::Reason::Mention, at: f_now() }
+fn a_ping(guild: shared_core::GuildId, sender: AccountRef) -> shared_pings::Ping {
+    shared_pings::Ping { guild, channel: shared_core::ChannelId::from_bytes([2; 16]), message: shared_core::MessageId::from_bytes([3; 16]), channel_seq: 5, sender, reason: shared_pings::Reason::Mention, at: f_now() }
 }
 
 fn f_now() -> UtcMicros {

@@ -11,15 +11,15 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let (Some(model), Some(input)) = (args.get(1), args.get(2)) else { return Err("usage: raw MODEL.onnx INPUT [OUTPUT | --letterbox OUTPUT]".into()) };
     // A model with 640 in its name is the large one.
-    let side = if model.contains("640") { cryptiom_detect::infer::LARGE_SIDE } else { cryptiom_detect::infer::SIDE };
-    let detector = cryptiom_detect::Detector::load_sized(Path::new(model), side).map_err(|e| e.to_string())?;
+    let side = if model.contains("640") { detect::infer::LARGE_SIDE } else { detect::infer::SIDE };
+    let detector = detect::Detector::load_sized(Path::new(model), side).map_err(|e| e.to_string())?;
     let bytes = std::fs::read(input).map_err(|e| e.to_string())?;
     let write = |path: Option<&String>, floats: &[f32]| -> Result<(), String> {
         std::fs::write(path.ok_or("an output file is needed")?, floats.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>()).map_err(|e| e.to_string())
     };
     if args.get(3).map(String::as_str) == Some("--letterbox") {
         let rgb = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgb8();
-        return write(args.get(4), &cryptiom_detect::infer::letterbox_to(&rgb, side));
+        return write(args.get(4), &detect::infer::letterbox_to(&rgb, side));
     }
     if args.get(3).is_some_and(|a| a != "--scores") {
         let floats: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c.first().copied().unwrap_or(0), c.get(1).copied().unwrap_or(0), c.get(2).copied().unwrap_or(0), c.get(3).copied().unwrap_or(0)])).collect();
@@ -29,7 +29,7 @@ fn run() -> Result<(), String> {
         return scores(&detector, &bytes);
     }
     for d in detector.detections(&bytes).map_err(|e| e.to_string())? {
-        println!("{:<28} {:.3} {:?}", cryptiom_detect::classes::LABELS.get(d.class).copied().unwrap_or("?"), d.score, d.bbox);
+        println!("{:<28} {:.3} {:?}", detect::classes::LABELS.get(d.class).copied().unwrap_or("?"), d.score, d.bbox);
     }
     println!("features: {:?}", detector.look(&bytes).map_err(|e| e.to_string())?);
     Ok(())
@@ -37,8 +37,8 @@ fn run() -> Result<(), String> {
 
 /// The best score of the classes that matter, anywhere in the picture however faint, for the picture whole and for views of it the model
 /// might see better: turned the other way, and its four corners and center at 60% of the size (a small thing is bigger in a crop).
-fn scores(detector: &cryptiom_detect::Detector, bytes: &[u8]) -> Result<(), String> {
-    use cryptiom_detect::classes::LABELS;
+fn scores(detector: &detect::Detector, bytes: &[u8]) -> Result<(), String> {
+    use detect::classes::LABELS;
     let whole = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgb8();
     let (w, h) = whole.dimensions();
     let (cw, ch) = ((w as f32 * 0.6) as u32, (h as f32 * 0.6) as u32);

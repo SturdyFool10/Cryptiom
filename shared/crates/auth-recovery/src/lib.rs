@@ -4,17 +4,17 @@
 //! device. No administrator can reset an account, and the server never sees a code: it stores a
 //! lookup tag, a hash of a derived auth value, and the recovery key wrapped under a derived key.
 
-use cryptiom_crypto_suite::aead::{self, AeadKey, NONCE_LEN};
-use cryptiom_crypto_suite::{CryptoError, hash, kdf, random};
-use cryptiom_wire::{Obj, Reader, cbor};
+use crypto_suite::aead::{self, AeadKey, NONCE_LEN};
+use crypto_suite::{CryptoError, hash, kdf, random};
+use wire::{Obj, Reader, cbor};
 use thiserror::Error;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-pub use cryptiom_constants::shared::auth_recovery::CODES_PER_KIT;
-use cryptiom_constants::shared::auth_recovery::CODE_BYTES;
-use cryptiom_constants::shared::auth_recovery::CODE_CHARS;
-use cryptiom_constants::shared::auth_recovery::HKDF_SALT;
-use cryptiom_constants::shared::auth_recovery::ALPHABET;
+pub use constants::shared::auth_recovery::CODES_PER_KIT;
+use constants::shared::auth_recovery::CODE_BYTES;
+use constants::shared::auth_recovery::CODE_CHARS;
+use constants::shared::auth_recovery::HKDF_SALT;
+use constants::shared::auth_recovery::ALPHABET;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RecoveryError {
@@ -200,11 +200,11 @@ impl AccountSecretBundle {
     }
 }
 
-fn wipe_bundle_fields(value: &mut cryptiom_wire::Value) {
-    if let cryptiom_wire::Value::Map(entries) = value {
+fn wipe_bundle_fields(value: &mut wire::Value) {
+    if let wire::Value::Map(entries) = value {
         for (key, value) in entries {
-            if matches!(key, cryptiom_wire::Value::Uint(1..=3))
-                && let cryptiom_wire::Value::Bytes(bytes) = value
+            if matches!(key, wire::Value::Uint(1..=3))
+                && let wire::Value::Bytes(bytes) = value
             {
                 bytes.zeroize();
             }

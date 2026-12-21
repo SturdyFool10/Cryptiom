@@ -1,4 +1,4 @@
-use cryptiom_storage::{StoreError, conformance};
+use storage::{StoreError, conformance};
 
 use super::SqliteStore;
 
@@ -34,20 +34,20 @@ fn acknowledged_data_survives_a_reopen_and_the_file_is_in_wal_mode() {
     let path = dir.path().join("guild.db");
     let (scope, head) = {
         let s = SqliteStore::open_guild(&path).unwrap();
-        let o = cryptiom_crypto_suite::sign::SigningKey::generate().unwrap();
-        let acct = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::random(), cryptiom_core::SubjectId::random());
-        let g = cryptiom_guild_state::GuildEvent::new(
+        let o = crypto_suite::sign::SigningKey::generate().unwrap();
+        let acct = shared_core::AccountRef::new(shared_core::IssuerId::random(), shared_core::SubjectId::random());
+        let g = guild_state::GuildEvent::new(
             &o,
             acct,
             None,
-            cryptiom_core::UtcMicros::from_unix_micros(0),
-            cryptiom_guild_state::EventBody::GuildCreate { guild_id: cryptiom_core::GuildId::new_v7(), meta: vec![], min_suite: cryptiom_crypto_suite::SuiteId::V1, everyone_permissions: 0 },
+            shared_core::UtcMicros::from_unix_micros(0),
+            guild_state::EventBody::GuildCreate { guild_id: shared_core::GuildId::new_v7(), meta: vec![], min_suite: crypto_suite::SuiteId::V1, everyone_permissions: 0 },
         );
-        use cryptiom_storage::GuildStore;
+        use storage::GuildStore;
         (s.create_guild(&g).unwrap(), g.head())
     };
     let s = SqliteStore::open_guild(&path).unwrap();
-    use cryptiom_storage::GuildStore;
+    use storage::GuildStore;
     assert_eq!(s.guild_head(&scope).unwrap(), Some(head));
     let mode: String = s.lock().pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
     let sync: i64 = s.lock().pragma_query_value(None, "synchronous", |r| r.get(0)).unwrap();
@@ -90,8 +90,8 @@ fn the_identity_schema_has_no_email_or_phone() {
 
 #[test]
 fn blobs_and_reports_are_tenant_scoped_bound_swept_and_quota_counted() {
-    use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
-    use cryptiom_storage::{BlobMeta, BlobStore, ReportRecord, ReportStore};
+    use shared_core::{AccountRef, ChannelId, GuildId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
+    use storage::{BlobMeta, BlobStore, ReportRecord, ReportStore};
     let s = SqliteStore::open_guild_in_memory().unwrap();
     let (g1, g2) = (GuildScope::new(GuildId::new_v7()), GuildScope::new(GuildId::new_v7()));
     let up = AccountRef::new(IssuerId::random(), SubjectId::random());
@@ -121,16 +121,16 @@ fn blobs_and_reports_are_tenant_scoped_bound_swept_and_quota_counted() {
 }
 
 /// Capacity benchmark for the bundled-SQLite profile (RFC 0001 sections 19.1 and 22 phase 3).
-/// `cargo test --release -p cryptiom-adapter-sqlite bench -- --ignored --nocapture`
+/// `cargo test --release -p adapter-sqlite bench -- --ignored --nocapture`
 #[test]
 #[ignore = "benchmark: run in release mode with --ignored --nocapture"]
 fn bench_message_acceptance_and_history_reads() {
-    use cryptiom_core::{AccountRef, ChannelId, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
-    use cryptiom_crypto_suite::SuiteId;
-    use cryptiom_crypto_suite::sign::SigningKey;
-    use cryptiom_guild_state::{EventBody, GuildEvent};
-    use cryptiom_messaging::{Header, Receipt, SecurityMode, VisibleKind};
-    use cryptiom_storage::{GuildStore, MessageStore, NewMessage};
+    use shared_core::{AccountRef, ChannelId, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
+    use crypto_suite::SuiteId;
+    use crypto_suite::sign::SigningKey;
+    use guild_state::{EventBody, GuildEvent};
+    use messaging::{Header, Receipt, SecurityMode, VisibleKind};
+    use storage::{GuildStore, MessageStore, NewMessage};
     use std::time::Instant;
 
     let dir = tempfile::tempdir().unwrap();
@@ -152,7 +152,7 @@ fn bench_message_acceptance_and_history_reads() {
     let start = Instant::now();
     for i in 0..n {
         let h = mk(channels[(i % 10) as usize], i);
-        let sign = |d: &cryptiom_storage::ReceiptDraft| Receipt::issue(&server, d.message_id, d.channel_id, d.channel_seq, &envelope, UtcMicros::now(), UtcMicros::now(), 0, &d.prev_chain_hash);
+        let sign = |d: &storage::ReceiptDraft| Receipt::issue(&server, d.message_id, d.channel_id, d.channel_seq, &envelope, UtcMicros::now(), UtcMicros::now(), 0, &d.prev_chain_hash);
         store.accept(&scope, &NewMessage { header: &h, envelope: &envelope, received_at: UtcMicros::now(), accepted_at: UtcMicros::now(), guild_seq: 0 }, &sign).unwrap();
     }
     let secs = start.elapsed().as_secs_f64();
@@ -178,18 +178,18 @@ fn bench_message_acceptance_and_history_reads() {
 
 #[test]
 fn a_backup_is_a_consistent_private_copy_that_opens_as_a_database() {
-    use cryptiom_storage::{Backup, IdentityStore};
+    use storage::{Backup, IdentityStore};
     let dir = tempfile::tempdir().unwrap();
     let live = SqliteStore::open_identity(&dir.path().join("identity.db")).unwrap();
-    live.create_realm(&cryptiom_storage::RealmRecord { issuer: cryptiom_core::IssuerId::from_bytes([1; 16]), public_key: [2; 32] }).unwrap();
+    live.create_realm(&storage::RealmRecord { issuer: shared_core::IssuerId::from_bytes([1; 16]), public_key: [2; 32] }).unwrap();
     let dest = dir.path().join("snapshot.db");
     live.backup_to(&dest).unwrap();
     assert!(live.backup_to(&dest).is_err(), "never overwrites");
-    live.create_realm(&cryptiom_storage::RealmRecord { issuer: cryptiom_core::IssuerId::from_bytes([3; 16]), public_key: [4; 32] }).unwrap();
+    live.create_realm(&storage::RealmRecord { issuer: shared_core::IssuerId::from_bytes([3; 16]), public_key: [4; 32] }).unwrap();
     // The copy is the state at the time of the snapshot, and opens like any other database.
     let copy = SqliteStore::open_identity(&dest).unwrap();
-    assert!(copy.realm(&cryptiom_core::IssuerId::from_bytes([1; 16])).unwrap().is_some());
-    assert!(copy.realm(&cryptiom_core::IssuerId::from_bytes([3; 16])).unwrap().is_none());
+    assert!(copy.realm(&shared_core::IssuerId::from_bytes([1; 16])).unwrap().is_some());
+    assert!(copy.realm(&shared_core::IssuerId::from_bytes([3; 16])).unwrap().is_none());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -200,9 +200,9 @@ fn a_backup_is_a_consistent_private_copy_that_opens_as_a_database() {
 
 #[test]
 fn uploaded_files_are_kept_on_disk_as_they_arrived_checked_and_removed_with_their_message() {
-    use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
-    use cryptiom_crypto_suite::hash::sha256;
-    use cryptiom_storage::{BlobMeta, BlobStore, BlobWrite};
+    use shared_core::{AccountRef, ChannelId, GuildId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
+    use crypto_suite::hash::sha256;
+    use storage::{BlobMeta, BlobStore, BlobWrite};
     use std::io::Read;
     let dir = tempfile::tempdir().unwrap();
     let s = SqliteStore::open_guild(&dir.path().join("guild.db")).unwrap();
@@ -245,7 +245,7 @@ fn uploaded_files_are_kept_on_disk_as_they_arrived_checked_and_removed_with_thei
 
 // ---- SQL injection -------------------------------------------------------------------------------------------------------------------------------------------------
 
-/// Every call that runs SQL passes the text of the query as one of the `cryptiom-sql` crate's embedded files (or says, on the same line, why it is one of the program's own fixed texts: `sql-static`).
+/// Every call that runs SQL passes the text of the query as one of the `sql` crate's embedded files (or says, on the same line, why it is one of the program's own fixed texts: `sql-static`).
 /// So nothing that came from outside (a handle, a name, a search) can ever become part of a query's text: it can only be a bound value. This reads the adapters' own source.
 #[test]
 fn no_query_is_built_from_text_that_could_have_come_from_outside() {
@@ -296,8 +296,8 @@ fn no_query_is_built_from_text_that_could_have_come_from_outside() {
 /// Hostile text is only ever data: it is stored and found as it is, and nothing else happens.
 #[test]
 fn text_made_to_break_a_query_is_stored_and_found_as_it_is_and_breaks_nothing() {
-    use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
-    use cryptiom_storage::{AccountRecord, AccountStatus, IdentityStore, RealmRecord};
+    use shared_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
+    use storage::{AccountRecord, AccountStatus, IdentityStore, RealmRecord};
     let store = SqliteStore::open_identity_in_memory().unwrap();
     let issuer = IssuerId::from_bytes([9; 16]);
     store.create_realm(&RealmRecord { issuer, public_key: [3; 32] }).unwrap();

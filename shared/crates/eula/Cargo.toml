@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-eula"
+name = "eula"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,5 +9,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
+constants = { workspace = true }
+crypto-suite = { workspace = true }

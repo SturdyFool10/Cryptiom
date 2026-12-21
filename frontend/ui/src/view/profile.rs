@@ -1,6 +1,6 @@
 //! Profiles: the avatar, the editor in Settings, and the card that opens when you click a member.
 
-use cryptiom_client_model::app::{CardSnap, GuildSnap, MemberSnap, accent_for, perm};
+use client_model::app::{CardSnap, GuildSnap, MemberSnap, accent_for, perm};
 
 use super::*;
 
@@ -48,7 +48,7 @@ impl ClientView {
     /// circle and a rounded square).
     #[allow(clippy::too_many_arguments)] // a picture, who it is of, and its shape
     pub(super) fn avatar_shaped(&self, ui: &mut Ui<'_>, id: &str, account: &str, name: &str, card: Option<&CardSnap>, size: f32, radius: f32) {
-        let shown = card.and_then(|c| c.avatar.as_deref()).and_then(|a| self.images.get(&format!("avatar.{a}")));
+        let shown = card.and_then(|c| c.avatar.as_deref()).and_then(|a| self.media.images.get(&format!("avatar.{a}")));
         let round = CornerRadius::all(radius);
         if let Some(img) = shown {
             // Scaled to cover the square and cropped from the middle: a picture that is not square is not stretched.
@@ -64,15 +64,15 @@ impl ClientView {
     /// Settings > your profile: what you show other people in every server you are in.
     pub(super) fn profile_editor(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let account_card = self.snapshot.my_card.clone();
-        let guild_persona = self.profile_guild.as_deref().and_then(|id| self.snapshot.guild(id)).and_then(|g| g.members.iter().find(|m| m.is_me)).and_then(|m| m.card.clone());
-        let editing_persona = self.profile_guild.is_some();
+        let guild_persona = self.profile.profile_guild.as_deref().and_then(|id| self.snapshot.guild(id)).and_then(|g| g.members.iter().find(|m| m.is_me)).and_then(|m| m.card.as_deref().cloned());
+        let editing_persona = self.profile.profile_guild.is_some();
         let card = guild_persona.clone().unwrap_or_else(|| account_card.clone());
         // The fields start from the selected public card, once; after that they are the person's to edit.
-        if !self.card_loaded && !self.snapshot.handle.is_empty() {
-            self.card_loaded = true;
-            self.card_accent = card.accent;
+        if !self.profile.card_loaded && !self.snapshot.handle.is_empty() {
+            self.profile.card_loaded = true;
+            self.profile.card_accent = card.accent;
             for (id, value) in [("card.name", card.display_name.clone()), ("card.status", card.status_text.clone()), ("card.about", card.about.clone()), ("card.clan", card.clan_tag.clone())] {
-                self.fields.entry(id.to_owned()).or_default().set_text(&value);
+                self.inputs.fields.entry(id.to_owned()).or_default().set_text(&value);
             }
         }
         ui.text(if editing_persona { "Your persona in this server" } else { "Your profile" }, &text(t, 22, false));
@@ -81,7 +81,7 @@ impl ClientView {
         let shown_name = { let n = self.value("card.name"); if n.trim().is_empty() { self.snapshot.handle.clone() } else { n } };
         {
             let _row = ui.element(&ElementDesc::new().id("card.preview".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::all(12)).child_gap(14).background(c(t.raised)).corner_radius(CornerRadius::all(10.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-            let preview = CardSnap { accent: self.card_accent, avatar: card.avatar.clone(), ..card.clone() };
+            let preview = CardSnap { accent: self.profile.card_accent, avatar: card.avatar.clone(), ..card.clone() };
             self.avatar(ui, "card.preview.avatar", me_account, &shown_name, Some(&preview), 72.0);
             let _col = ui.element(&ElementDesc::new().id("card.preview.text".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2));
             ui.text(&shown_name, &text(t, 20, false));
@@ -102,15 +102,15 @@ impl ClientView {
         ui.text("Profile color", &text(t, 13, false));
         {
             let _row = ui.element(&ElementDesc::new().id("card.color.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(12).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-            let shown = rgb(accent_for("me", self.card_accent));
+            let shown = rgb(accent_for("me", self.profile.card_accent));
             {
                 let _swatch = ui.element(&ElementDesc::new().id("card.color.swatch".into()).width(Sizing::Fixed(40.0)).height(Sizing::Fixed(40.0)).background(c(shown)).corner_radius(CornerRadius::all(10.0)).border(Border::all(c(t.divider), 1)));
             }
-            if button(ui, t, "card.color.change", "Change Color", false) && self.color_dialog.is_none() {
-                let start = rgb(accent_for("me", self.card_accent));
-                self.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(start[0], start[1], start[2], 1.0), target: super::typography::ColorTarget::Profile });
+            if button(ui, t, "card.color.change", "Change Color", false) && self.profile.color_dialog.is_none() {
+                let start = rgb(accent_for("me", self.profile.card_accent));
+                self.profile.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(start[0], start[1], start[2], 1.0), target: super::typography::ColorTarget::Profile });
             }
-            ui.text(if self.card_accent == 0 { "Automatic" } else { "Chosen" }, &text(t, 12, true));
+            ui.text(if self.profile.card_accent == 0 { "Automatic" } else { "Chosen" }, &text(t, 12, true));
         }
         self.field(ui, t, "card.avatar", "Picture: the path of a PNG, JPEG, GIF or WebP file (up to 192 KiB)", false);
         {
@@ -118,20 +118,20 @@ impl ClientView {
             if button(ui, t, "card.save", "Save profile", true) && self.busy.is_none() {
                 self.error = None;
                 let avatar_path = self.value("card.avatar");
-                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan"), avatar_path, clear_avatar: false });
+                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.profile.card_accent, clan_tag: self.value("card.clan"), avatar_path, clear_avatar: false });
                 self.clear("card.avatar");
             }
             if card.avatar.is_some() && button(ui, t, "card.avatar.clear", "Remove my picture", false) && self.busy.is_none() {
-                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan"), avatar_path: String::new(), clear_avatar: true });
+                self.cmd(Command::SaveCard { display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.profile.card_accent, clan_tag: self.value("card.clan"), avatar_path: String::new(), clear_avatar: true });
             }
         }
-        if let Some(guild) = self.profile_guild.clone() {
+        if let Some(guild) = self.profile.profile_guild.clone() {
             let _row = ui.element(&ElementDesc::new().id("persona.buttons".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if button(ui, t, "persona.save", "Save persona for this server", true) && self.busy.is_none() {
-                self.cmd(Command::SaveGuildPersona { guild, display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.card_accent, clan_tag: self.value("card.clan") });
+                self.cmd(Command::SaveGuildPersona { guild, display_name: self.value("card.name"), status_text: self.value("card.status"), about: self.value("card.about"), accent: self.profile.card_accent, clan_tag: self.value("card.clan") });
             }
             if guild_persona.is_some() && button(ui, t, "persona.clear", "Remove server persona", false) && self.busy.is_none() {
-                self.cmd(Command::ClearGuildPersona { guild: self.profile_guild.clone().unwrap_or_default() });
+                self.cmd(Command::ClearGuildPersona { guild: self.profile.profile_guild.clone().unwrap_or_default() });
             }
         }
         self.status(ui, t);
@@ -139,7 +139,7 @@ impl ClientView {
 
     /// The color picker, over everything. "Use this color" sets the profile color; nothing is saved until Save profile.
     pub(super) fn color_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(dialog) = self.color_dialog.as_mut() else { return };
+        let Some(dialog) = self.profile.color_dialog.as_mut() else { return };
         let target = dialog.target;
         let alpha = matches!(target, super::typography::ColorTarget::Text(slot) if slot.has_alpha());
         ui.text(match target { super::typography::ColorTarget::Profile => "Profile color".to_owned(), super::typography::ColorTarget::Text(slot) => slot.label().to_owned(), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Seed(i)) => format!("Theme color {}", i + 1), super::typography::ColorTarget::Theme(super::typography::ThemeColor::Slot(slot)) => slot.label().to_owned(), super::typography::ColorTarget::Role(_) => "Role color".to_owned() }.as_str(), &text(t, 18, false));
@@ -168,21 +168,21 @@ impl ClientView {
         if let Some(outcome) = done {
             if let Some(v) = outcome {
                 match target {
-                    super::typography::ColorTarget::Profile => self.card_accent = v,
+                    super::typography::ColorTarget::Profile => self.profile.card_accent = v,
                     super::typography::ColorTarget::Text(slot) => {
                         self.settings.set_color(slot, if theme_default { None } else { Some(v) });
                         self.save_settings();
                     }
-                    super::typography::ColorTarget::Theme(which) => self.apply_theme_color(which, cryptiom_client_model::theme::Color { r: (v >> 24) as u8, g: (v >> 16) as u8, b: (v >> 8) as u8, a: 255 }),
+                    super::typography::ColorTarget::Theme(which) => self.apply_theme_color(which, client_model::theme::Color { r: (v >> 24) as u8, g: (v >> 16) as u8, b: (v >> 8) as u8, a: 255 }),
                     // The picked color is red, green, blue and alpha, from the top.
                     super::typography::ColorTarget::Role(i) => {
-                        if let Some(edit) = self.role_edit.as_mut() {
+                        if let Some(edit) = self.forms.role_edit.as_mut() {
                             edit.set_color(i, v >> 8);
                         }
                     }
                 }
             }
-            self.color_dialog = None;
+            self.profile.color_dialog = None;
         }
     }
 
@@ -234,7 +234,7 @@ impl ClientView {
     pub(super) fn nickname_editor(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap, account: &str) {
         let field = format!("nick.{}.{}", g.id, account);
         let current = g.members.iter().find(|m| m.account == account).and_then(|m| m.nickname.clone());
-        if !self.fields.contains_key(&field) {
+        if !self.inputs.fields.contains_key(&field) {
             self.set_field(&field, current.as_deref().unwrap_or(""));
         }
         ui.text("Nickname in this server", &text(t, 12, true));
@@ -251,11 +251,11 @@ impl ClientView {
             let _row = ui.element(&ElementDesc::new().id(format!("member.mod.{account}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
             if g.can(perm::KICK) && button(ui, t, &format!("member.kick.{account}"), "Kick", false) {
                 self.cmd(Command::Kick { guild: g.id.clone(), member: account.to_owned() });
-                self.person_card = None;
+                self.overlays.person_card = None;
             }
             if g.can(perm::BAN) && button(ui, t, &format!("member.ban.{account}"), "Ban", false) {
                 self.cmd(Command::Ban { guild: g.id.clone(), member: account.to_owned() });
-                self.person_card = None;
+                self.overlays.person_card = None;
             }
         }
         // The owner can hand the server to another member (and cannot leave until they have).
@@ -264,14 +264,14 @@ impl ClientView {
             let (message, command) = (format!("Hand \"{}\" over to {}? They become its owner and you become an ordinary member. This cannot be undone by you.", g.name, heir.name), Command::TransferGuild { guild: g.id.clone(), member: account.to_owned() });
             if button(ui, t, &format!("member.owner.{account}"), "Make owner", false) {
                 self.ask(message, command);
-                self.person_card = None;
+                self.overlays.person_card = None;
             }
         }
         if g.can(perm::MODERATE_MEMBERS) {
             let until = g.members.iter().find(|m| m.account == account).and_then(|m| m.timed_out_until);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX));
             let left = until.filter(|u| *u > now).map(|u| (u - now) / 1_000_000);
-            ui.text(&match left { Some(s) => format!("Timed out for another {}", cryptiom_client_model::app::duration_words(s)), None => "Timeout: no sending, reacting or speaking for".to_owned() }, &text(t, 12, true));
+            ui.text(&match left { Some(s) => format!("Timed out for another {}", client_model::app::duration_words(s)), None => "Timeout: no sending, reacting or speaking for".to_owned() }, &text(t, 12, true));
             let _row = ui.element(&ElementDesc::new().id(format!("member.timeout.{account}")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
             for (label, secs) in [("1m", 60u64), ("10m", 600), ("1h", 3600), ("1d", 86_400), ("1w", 604_800)] {
                 if chip_button(ui, t, &format!("member.timeout.{account}.{secs}"), label, false) {
@@ -314,22 +314,17 @@ impl ClientView {
         // Outside the button, which has a rounded shape of its own: the dot must not be part of what that clips.
         layout::status_dot(ui, t, "rail.account.avatar", ICON, status, t.rail, 50);
         // In a call: a green mark on the picture, so it can be seen from any page that this button is where the call is run.
-        if self.call.is_some() {
-            let mut badge = Floating::new(FloatTarget::Element(id.to_owned()));
-            badge.element_attach_point = AttachPoint::RightTop;
-            badge.parent_attach_point = AttachPoint::RightTop;
-            badge.offset = Vec2::new(2.0, -2.0);
-            badge.z_index = UiLayer::Popover.z(5);
-            badge.capture_pointer = false;
+        if self.calls.call.is_some() {
+            let badge = overlay(FloatTarget::Element(id.to_owned()), AttachPoint::RightTop, Vec2::new(2.0, -2.0), UiLayer::Popover.z(5));
             let _b = ui.element(&ElementDesc::new().id("rail.account.call".into()).width(Sizing::Fixed(16.0)).height(Sizing::Fixed(16.0)).background(c(t.success)).border(Border::all(c(t.rail), 2)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::center()).floating(Some(badge)));
             self.icons.draw(ui, "rail.account.call.icon", Icon::Volume, t.rail, 9.0);
         }
         // Your card stays up for a moment after the pointer leaves, so it can be crossed over to without it closing.
         let now = std::time::Instant::now();
         if hovered || ui.hovered("accountcard") {
-            self.account_card_until = Some(now + std::time::Duration::from_millis(250));
+            self.panels.account_card_until = Some(now + std::time::Duration::from_millis(250));
         }
-        if self.account_card_until.is_some_and(|until| now < until) {
+        if self.panels.account_card_until.is_some_and(|until| now < until) {
             self.account_card(ui, t, &name, card);
         }
         ui.clicked(id)
@@ -362,26 +357,26 @@ impl ClientView {
 impl ClientView {
     /// Mute: the microphone off. Muting while deafened ends the deafening, as in other chat apps.
     pub(super) fn toggle_mute(&mut self) {
-        if self.pref_deafened {
-            self.pref_deafened = false;
-            self.pref_muted = false;
+        if self.calls.pref_deafened {
+            self.calls.pref_deafened = false;
+            self.calls.pref_muted = false;
         } else {
-            self.pref_muted = !self.pref_muted;
+            self.calls.pref_muted = !self.calls.pref_muted;
         }
         self.apply_call_prefs();
     }
 
     /// Deafen: hear nothing, which also mutes you.
     pub(super) fn toggle_deafen(&mut self) {
-        self.pref_deafened = !self.pref_deafened;
-        self.pref_muted = self.pref_deafened;
+        self.calls.pref_deafened = !self.calls.pref_deafened;
+        self.calls.pref_muted = self.calls.pref_deafened;
         self.apply_call_prefs();
     }
 
     /// Tells the call you are in (if any) what the buttons say; calls you join later start the same way.
     pub(super) fn apply_call_prefs(&mut self) {
-        if self.call.is_some() {
-            self.cmd(Command::SetCallState { muted: self.pref_muted, deafened: self.pref_deafened, live: self.pref_live, priority: self.pref_priority });
+        if self.calls.call.is_some() {
+            self.cmd(Command::SetCallState { muted: self.calls.pref_muted, deafened: self.calls.pref_deafened, live: self.calls.pref_live, priority: self.calls.pref_priority });
         }
     }
 
@@ -392,7 +387,7 @@ impl ClientView {
         }
         // In a call: where, and a way out. Mute and deafen below are the call's as well. This is how the call is run from a page with no navigation panel
         // (settings, the inbox), where the call bar is not shown.
-        if let Some(call) = self.call.clone() {
+        if let Some(call) = self.calls.call.clone() {
             let (guild, channel) = self.snapshot.guild(&call.guild).map(|g| (g.name.clone(), g.channels.iter().find(|c| c.id == call.channel).map(|c| c.name.clone()).unwrap_or_default())).unwrap_or_default();
             let _row = ui.element(&ElementDesc::new().id("accountbar.call".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(10, 6)).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             {
@@ -409,18 +404,18 @@ impl ClientView {
         }
         {
             let _row = ui.element(&ElementDesc::new().id("accountbar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Center, AlignY::Center)));
-            let game = if self.pref_game_activity { Icon::Gamepad } else { Icon::GamepadOff };
-            if bar_tool(ui, t, &mut self.icons, "accountbar.game", game, !self.pref_game_activity) {
-                self.pref_game_activity = !self.pref_game_activity;
+            let game = if self.calls.pref_game_activity { Icon::Gamepad } else { Icon::GamepadOff };
+            if bar_tool(ui, t, &mut self.icons, "accountbar.game", game, !self.calls.pref_game_activity) {
+                self.calls.pref_game_activity = !self.calls.pref_game_activity;
             }
-            if bar_tool(ui, t, &mut self.icons, "accountbar.mic", Icon::microphone(self.pref_muted), self.pref_muted) {
+            if bar_tool(ui, t, &mut self.icons, "accountbar.mic", Icon::microphone(self.calls.pref_muted), self.calls.pref_muted) {
                 self.toggle_mute();
             }
-            if bar_tool(ui, t, &mut self.icons, "accountbar.deafen", Icon::headphones(self.pref_deafened), self.pref_deafened) {
+            if bar_tool(ui, t, &mut self.icons, "accountbar.deafen", Icon::headphones(self.calls.pref_deafened), self.calls.pref_deafened) {
                 self.toggle_deafen();
             }
             if bar_tool(ui, t, &mut self.icons, "accountbar.settings", Icon::Settings, false) {
-                self.act(Action::Go(Destination::Settings(cryptiom_client_model::SettingsPage::MyAccount)));
+                self.act(Action::Go(Destination::Settings(client_model::SettingsPage::MyAccount)));
             }
         }
         // Other accounts kept on this computer. Switching locks this one and asks for the other's passphrase.
@@ -475,7 +470,7 @@ pub(super) struct CardInfo {
     /// The username, when it is worth showing next to the display name.
     handle: Option<String>,
     card: CardSnap,
-    status: Option<cryptiom_client_model::app::Status>,
+    status: Option<client_model::app::Status>,
     roles: Vec<String>,
     owner: bool,
 }
@@ -483,11 +478,11 @@ pub(super) struct CardInfo {
 impl CardInfo {
     /// A card for `account` from what is known of them as a member (their card, status, roles), or just a name.
     pub(super) fn new(account: &str, name: &str, member: Option<&MemberSnap>) -> Self {
-        Self { account: account.to_owned(), name: name.to_owned(), handle: None, card: member.and_then(|m| m.card.clone()).unwrap_or_default(), status: member.and_then(|m| m.status), roles: member.map(|m| m.roles.clone()).unwrap_or_default(), owner: member.is_some_and(|m| m.is_owner) }
+        Self { account: account.to_owned(), name: name.to_owned(), handle: None, card: member.and_then(|m| m.card.as_deref().cloned()).unwrap_or_default(), status: member.and_then(|m| m.status), roles: member.map(|m| m.roles.clone()).unwrap_or_default(), owner: member.is_some_and(|m| m.is_owner) }
     }
 }
 
 /// Whether a clan tag can be kept: nothing, or up to six letters or digits.
 pub(super) fn valid_clan_tag(tag: &str) -> bool {
-    tag.chars().count() <= cryptiom_constants::frontend::client::card::MAX_CLAN_TAG && tag.chars().all(char::is_alphanumeric)
+    tag.chars().count() <= constants::frontend::client::card::MAX_CLAN_TAG && tag.chars().all(char::is_alphanumeric)
 }

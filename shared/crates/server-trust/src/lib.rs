@@ -4,23 +4,23 @@
 //! a proof back (server) or checks one (client). The private-mode CA lives in the server-only
 //! `server-pki` crate.
 
-use cryptiom_core::{InstallationId, UtcMicros};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::{CryptoError, hash};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, cbor};
+use shared_core::{InstallationId, UtcMicros};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::{CryptoError, hash};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, cbor};
 use data_encoding::BASE32_NOPAD;
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::server_trust::EXPORTER_LABEL;
-pub use cryptiom_constants::shared::server_trust::EXPORTER_LEN;
-use cryptiom_constants::shared::server_trust::MAX_CERT_LEN;
+pub use constants::shared::server_trust::EXPORTER_LABEL;
+pub use constants::shared::server_trust::EXPORTER_LEN;
+use constants::shared::server_trust::MAX_CERT_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TrustError {
     #[error(transparent)]
     Crypto(#[from] CryptoError),
     #[error(transparent)]
-    Wire(#[from] cryptiom_wire::WireError),
+    Wire(#[from] wire::WireError),
     #[error("rotation chain does not lead from the pinned key")]
     BrokenChain,
     #[error("installation proof is invalid")]
@@ -116,10 +116,10 @@ impl InstallationCert {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, TrustError> {
-        let v = cbor::decode(bytes, cbor::Limits::new(MAX_CERT_LEN)).map_err(cryptiom_wire::WireError::from)?;
+        let v = cbor::decode(bytes, cbor::Limits::new(MAX_CERT_LEN)).map_err(wire::WireError::from)?;
         let r = Reader::new(&v, Self::KEYS)?;
         if r.u64(0)? != 1 {
-            return Err(cryptiom_wire::WireError::Schema("unsupported installation-cert version").into());
+            return Err(wire::WireError::Schema("unsupported installation-cert version").into());
         }
         Ok(Self {
             old_id: InstallationId::from_bytes(r.bytes_n(1)?),
@@ -183,7 +183,7 @@ pub fn fingerprint(key: &VerifyingKey) -> String {
 /// Compares a user-typed fingerprint, ignoring case, spaces, and hyphens.
 pub fn fingerprint_matches(key: &VerifyingKey, typed: &str) -> bool {
     let norm = |s: &str| s.chars().filter(|c| !matches!(c, '-' | ' ')).flat_map(char::to_uppercase).collect::<String>();
-    cryptiom_crypto_suite::kdf::ct_eq(norm(&fingerprint(key)).as_bytes(), norm(typed).as_bytes())
+    crypto_suite::kdf::ct_eq(norm(&fingerprint(key)).as_bytes(), norm(typed).as_bytes())
 }
 
 #[cfg(test)]

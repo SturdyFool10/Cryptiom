@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::Sender;
 
-use cryptiom_client::{MadePasskey, PasskeyCreate, PasskeyProvider, PasskeySign, SignedPasskey};
+use frontend_client::{MadePasskey, PasskeyCreate, PasskeyProvider, PasskeySign, SignedPasskey};
 
 use crate::{Authenticator, Ceremony, CreateRequest, GetRequest, PasskeyError, Prompt, RelyingParty};
 

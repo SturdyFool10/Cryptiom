@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-group-keys` (shared/crates/group-keys), by the module they were in.
+//! Constants of `group-keys` (shared/crates/group-keys), by the module they were in.
 
 pub mod epoch {
     pub const MAX_RECORD_LEN: usize = 512 * 1024;

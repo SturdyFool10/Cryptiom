@@ -4,12 +4,12 @@
 //! what, while recipients and reporters do. AEAD authentication proves only that the sender holds
 //! the epoch secret, so the signature is always checked.
 
-use cryptiom_crypto_suite::aead;
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::padding;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_group_keys::ratchet::MessageKey;
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
+use crypto_suite::aead;
+use crypto_suite::hash::sha256;
+use crypto_suite::padding;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use group_keys::ratchet::MessageKey;
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
 
 use crate::error::MessagingError;
 use crate::header::{Header, SecurityMode};

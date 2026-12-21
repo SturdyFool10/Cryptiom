@@ -106,7 +106,7 @@ impl Client {
     /// log through this session. A computer that is used keeps itself in date this way; one that was off for months comes back with an expired certificate, which the identity
     /// server lets sign in just for this (with the password), and which is renewed here before anything else needs it. Returns whether it renewed.
     pub fn renew_device_cert(&mut self) -> Result<bool> {
-        use cryptiom_constants::frontend::client::identity::{DAY_MICROS, RENEW_CERT_WITHIN_DAYS};
+        use constants::frontend::client::identity::{DAY_MICROS, RENEW_CERT_WITHIN_DAYS};
         self.renew_cert_within(RENEW_CERT_WITHIN_DAYS * DAY_MICROS)
     }
 
@@ -117,14 +117,14 @@ impl Client {
     }
 
     fn renew_cert_within(&mut self, within_micros: i64) -> Result<bool> {
-        use cryptiom_constants::frontend::client::identity::{DAY_MICROS, DEVICE_CERT_DAYS};
+        use constants::frontend::client::identity::{DAY_MICROS, DEVICE_CERT_DAYS};
         let now = UtcMicros::now();
         let Some(entry) = self.me.log.device(&self.me.device_id()) else { return Ok(false) };
         if entry.cert.expires_at.as_unix_micros().saturating_sub(now.as_unix_micros()) > within_micros {
             return Ok(false);
         }
         let mut log = self.me.log.clone();
-        log.add_device(&self.me.ark, self.me.account, &self.me.device.verifying_key(), self.me.device_hpke.public_key().to_bytes(), cryptiom_account_keys::DeviceKind::Person, now, DEVICE_CERT_DAYS * DAY_MICROS)
+        log.add_device(&self.me.ark, self.me.account, &self.me.device.verifying_key(), self.me.device_hpke.public_key().to_bytes(), account_keys::DeviceKind::Person, now, DEVICE_CERT_DAYS * DAY_MICROS)
             .map_err(|e| local(format!("renewing this computer's certificate: {e}")))?;
         let event = log.events().last().map(|e| e.encode()).ok_or_else(|| local("the renewal made no event"))?;
         let access = self.fresh_access()?;

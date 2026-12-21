@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-video` (frontend/video), by the module they were in.
+//! Constants of `frontend-video` (frontend/video), by the module they were in.
 
 /// The speeds the player offers.
 pub const SPEEDS: [f32; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];

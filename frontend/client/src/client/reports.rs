@@ -10,12 +10,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cryptiom_core::{ChannelId, DeviceId};
-use cryptiom_crypto_suite::hpke::HpkePublicKey;
-use cryptiom_group_keys::ratchet::MessageKey;
-use cryptiom_messaging::{EncryptedEnvelope, Inner, InnerKind, peek_header};
-use cryptiom_moderation::{Report, ReportedItem, VerifyContext, verify_item};
-use cryptiom_wire::{Reader, Value};
+use shared_core::{ChannelId, DeviceId};
+use crypto_suite::hpke::HpkePublicKey;
+use group_keys::ratchet::MessageKey;
+use messaging::{EncryptedEnvelope, Inner, InnerKind, peek_header};
+use shared_moderation::{Report, ReportedItem, VerifyContext, verify_item};
+use wire::{Reader, Value};
 
 use super::*;
 use crate::profile::StoredReport;
@@ -89,11 +89,11 @@ pub(super) struct ReportState {
     checked: Option<Instant>,
 }
 
-use cryptiom_constants::frontend::client::client::reports::HANDLE_REPORTS;
+use constants::frontend::client::client::reports::HANDLE_REPORTS;
 
-use cryptiom_constants::frontend::client::client::reports::CHECK_EVERY;
+use constants::frontend::client::client::reports::CHECK_EVERY;
 
-fn devices_of(log: &cryptiom_account_keys::AccountKeyLog) -> Vec<(DeviceId, HpkePublicKey)> {
+fn devices_of(log: &account_keys::AccountKeyLog) -> Vec<(DeviceId, HpkePublicKey)> {
     let now = UtcMicros::now();
     log.devices()
         .filter(|d| d.revoked_at.is_none() && d.cert.expires_at > now)
@@ -381,7 +381,7 @@ impl Client {
         gi: usize,
         guild: &GuildId,
         item: &ReportedItem,
-        installation: Option<&cryptiom_crypto_suite::sign::VerifyingKey>,
+        installation: Option<&crypto_suite::sign::VerifyingKey>,
     ) -> ReportItemView {
         let mut out = ReportItemView::default();
         let header = peek_header(&item.envelope).ok();

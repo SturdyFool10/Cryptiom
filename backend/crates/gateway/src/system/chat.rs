@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_client_library_registers_logs_in_refreshes_and_exchanges_dms_over_pinned_tls() {
-    use cryptiom_client::{IdentityServer, PinnedTls, RegisterOptions};
+    use frontend_client::{IdentityServer, PinnedTls, RegisterOptions};
     let s = start().await;
     let (addr, root, key, id_pub) = (s.identity_addr, s.identity_root.clone(), s.identity_pub, s.identity_pub);
     let _ = key;
@@ -15,7 +15,7 @@ async fn the_client_library_registers_logs_in_refreshes_and_exchanges_dms_over_p
 
         // A server that is not the one we pinned is refused before anything is sent.
         match IdentityServer::open(transport(&root), wrong_pin) {
-            Err(cryptiom_client::ClientError::WrongServer(_)) => {}
+            Err(frontend_client::ClientError::WrongServer(_)) => {}
             Err(e) => panic!("unexpected error: {e}"),
             Ok(_) => panic!("accepted an unpinned server"),
         }
@@ -24,7 +24,7 @@ async fn the_client_library_registers_logs_in_refreshes_and_exchanges_dms_over_p
         let alice = a_srv.register("alice", "test-password", &RegisterOptions { invite: Some(b"welcome-code"), ..Default::default() }).unwrap();
         // The realm rejects a second registration with a used-up/absent invite, with a typed error.
         match a_srv.register("mallory", "test-password", &RegisterOptions::default()) {
-            Err(cryptiom_client::ClientError::Server { code: ErrorCode::Forbidden, .. }) => {}
+            Err(frontend_client::ClientError::Server { code: ErrorCode::Forbidden, .. }) => {}
             other => panic!("expected a refusal, got {:?}", other.err().map(|e| e.to_string())),
         }
         let t1 = a_srv.login(&alice, "test-password").unwrap();
@@ -38,21 +38,21 @@ async fn the_client_library_registers_logs_in_refreshes_and_exchanges_dms_over_p
         let bt = b_srv.login(&bob, "test-password").unwrap();
         // alice's family was revoked by the reuse above, so she signs in again.
         let at = a_srv.login(&alice, "test-password").unwrap();
-        let env = cryptiom_dm::DmEnvelope::sign(&alice.device, alice.account, bob.account, UtcMicros::now(), b"hello bob".to_vec()).unwrap();
+        let env = shared_dm::DmEnvelope::sign(&alice.device, alice.account, bob.account, UtcMicros::now(), b"hello bob".to_vec()).unwrap();
         assert!(a_srv.dm_send(&at.access, &env.encode()).unwrap(), "same realm: delivered, not queued");
         let reqs = b_srv.dm_requests(&bt.access, 0, 0).unwrap();
         assert_eq!(reqs.len(), 1);
-        let got = cryptiom_dm::DmEnvelope::decode(&reqs[0].envelope).unwrap();
+        let got = shared_dm::DmEnvelope::decode(&reqs[0].envelope).unwrap();
         got.verify(&alice.device.verifying_key()).unwrap();
         assert_eq!((got.payload.as_slice(), reqs[0].sender), (&b"hello bob"[..], alice.account));
         assert!(b_srv.dm_inbox(&bt.access, 0, 0).unwrap().is_empty(), "a stranger is not in the inbox yet");
         b_srv.dm_accept(&bt.access, &alice.account).unwrap();
-        let env2 = cryptiom_dm::DmEnvelope::sign(&alice.device, alice.account, bob.account, UtcMicros::now(), b"second".to_vec()).unwrap();
+        let env2 = shared_dm::DmEnvelope::sign(&alice.device, alice.account, bob.account, UtcMicros::now(), b"second".to_vec()).unwrap();
         a_srv.dm_send(&at.access, &env2.encode()).unwrap();
         assert_eq!(b_srv.dm_inbox(&bt.access, 0, 0).unwrap().len(), 2, "accepting moves the earlier request into the inbox");
         // Signed out when the token is wrong.
         match b_srv.dm_inbox("00".repeat(32).as_str(), 0, 0) {
-            Err(e @ cryptiom_client::ClientError::Server { .. }) => assert!(e.user_message().contains("signed out")),
+            Err(e @ frontend_client::ClientError::Server { .. }) => assert!(e.user_message().contains("signed out")),
             other => panic!("{:?}", other.err().map(|e| e.to_string())),
         }
     })
@@ -62,8 +62,8 @@ async fn the_client_library_registers_logs_in_refreshes_and_exchanges_dms_over_p
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_restarts() {
-    use cryptiom_client::{ChannelSession, GuildServer, IdentityServer, PeerKeys, PinnedTls, RegisterOptions, mls_device};
-    use cryptiom_guild_state::{Channel, ChannelKind, EventBody, HistoryPolicy, Permissions};
+    use frontend_client::{ChannelSession, GuildServer, IdentityServer, PeerKeys, PinnedTls, RegisterOptions, mls_device};
+    use guild_state::{Channel, ChannelKind, EventBody, HistoryPolicy, Permissions};
     let s = start().await;
     let (ia, iroot, ipub) = (s.identity_addr, s.identity_root.clone(), s.identity_pub);
     let (ga, groot, gpub) = (s.guild_addr, s.guild_root.clone(), s.guild_pub);
@@ -89,7 +89,7 @@ async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_rest
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
         let mut a_chan = a_g.open_channel(&a_s, &alice, &a_dev, &state, channel).unwrap();
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
-        let (_, link) = a_g.create_invite(&a_s, &alice, &state, &ga.to_string(), &cryptiom_client::InviteSettings { expires_in: Some(std::time::Duration::from_secs(3600)), max_uses: 5, requires_approval: false, role: None }, b"Lowlevel".to_vec(), None).unwrap();
+        let (_, link) = a_g.create_invite(&a_s, &alice, &state, &ga.to_string(), &frontend_client::InviteSettings { expires_in: Some(std::time::Duration::from_secs(3600)), max_uses: 5, requires_approval: false, role: None }, b"Lowlevel".to_vec(), None).unwrap();
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
         a_g.send_text(&a_s, &alice, &a_dev, &a_peers, &state, &mut a_chan, "before bob", "tester").unwrap();
 
@@ -97,13 +97,13 @@ async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_rest
         let (mut b_id, mut b_g, b_s, bob) = reg("bob");
         let (b_dev, mut b_peers) = (mls_device(&bob).unwrap(), PeerKeys::default());
         // The link is a host and a code; the signed invite is fetched by the id the code gives, with no sign-in, and has to match the code.
-        let short = cryptiom_invites::parse_short_link(&link).unwrap();
+        let short = shared_invites::parse_short_link(&link).unwrap();
         let found = b_g.find_invite(&short.code.id()).unwrap();
         found.check_code(&short.code).unwrap();
         assert_eq!(found.open_preview(&short.code).as_deref(), Some(b"Lowlevel".as_slice()));
-        assert!(found.check_code(&cryptiom_invites::InviteCode::random().unwrap()).is_err());
-        assert!(b_g.find_invite(&cryptiom_invites::InviteCode::random().unwrap().id()).is_err(), "an id nobody made is not found");
-        let parsed = cryptiom_invites::ParsedLink { address: short.address, installation: found.server_installation, guild: found.guild_id, invite_id: found.invite_id, secret: short.code.secret() };
+        assert!(found.check_code(&shared_invites::InviteCode::random().unwrap()).is_err());
+        assert!(b_g.find_invite(&shared_invites::InviteCode::random().unwrap().id()).is_err(), "an id nobody made is not found");
+        let parsed = shared_invites::ParsedLink { address: short.address, installation: found.server_installation, guild: found.guild_id, invite_id: found.invite_id, secret: short.code.secret() };
         let bstate = b_g.state(&b_s, &parsed.guild, &mut b_id, &mut b_peers);
         let bstate = match bstate {
             Ok(st) => st,
@@ -138,8 +138,8 @@ async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_rest
         let (snap, mls_state) = (a_chan.snapshot().encode(), a_dev.export_state().unwrap());
         drop(a_chan);
         let cert = alice.log.devices().find(|d| d.cert.device_id == alice.device_id()).unwrap().cert.clone();
-        let a_dev2 = cryptiom_group_keys::mls::MlsDevice::restore(&alice.device, &cert, &mls_state).unwrap();
-        let mut a_chan2 = ChannelSession::restore(cryptiom_client::ChannelSnapshot::decode(&snap).unwrap(), &a_dev2, &alice).unwrap();
+        let a_dev2 = group_keys::mls::MlsDevice::restore(&alice.device, &cert, &mls_state).unwrap();
+        let mut a_chan2 = ChannelSession::restore(frontend_client::ChannelSnapshot::decode(&snap).unwrap(), &a_dev2, &alice).unwrap();
         let state = a_g.state(&a_s, &gid, &mut a_id, &mut a_peers).unwrap();
         a_g.send_text(&a_s, &alice, &a_dev2, &a_peers, &state, &mut a_chan2, "after my restart", "tester").unwrap();
         let bstate = b_g.state(&b_s, &gid, &mut b_id, &mut b_peers).unwrap();
@@ -155,8 +155,8 @@ async fn two_people_chat_through_an_invite_with_no_admin_online_and_survive_rest
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_client_object_runs_a_whole_conversation_from_enrollment_links_and_survives_a_restart() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -214,8 +214,8 @@ async fn the_client_object_runs_a_whole_conversation_from_enrollment_links_and_s
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn replies_edits_reactions_and_deletes_reach_everyone() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -275,8 +275,8 @@ async fn replies_edits_reactions_and_deletes_reach_everyone() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn files_are_encrypted_uploaded_downloaded_and_die_with_their_message() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -306,7 +306,7 @@ async fn files_are_encrypted_uploaded_downloaded_and_die_with_their_message() {
         assert!(bob.fetch_file(&gid, "00".repeat(32).as_str()).is_err(), "unknown file");
 
         // Too large is refused before anything is uploaded.
-        let e = alice.send_attachments(&gid, &ch, vec![("big.bin".into(), vec![0u8; cryptiom_attachments::MAX_FILE_BYTES as usize + 1], false)], "").unwrap_err();
+        let e = alice.send_attachments(&gid, &ch, vec![("big.bin".into(), vec![0u8; shared_attachments::MAX_FILE_BYTES as usize + 1], false)], "").unwrap_err();
         assert!(e.to_string().contains("too large"), "{e}");
         assert!(alice.send_files(&gid, &ch, &[(dir.join("missing.txt"), false)], "").is_err());
 
@@ -339,7 +339,7 @@ async fn files_are_encrypted_uploaded_downloaded_and_die_with_their_message() {
         // Once bob has seen the deletion the file is no longer in any message, so it cannot be fetched (not even from his cache).
         bob.poll().unwrap();
         assert!(bob.fetch_file(&gid, &msg.files[0].id).is_err(), "the blob goes with its message");
-        std::fs::remove_file(cryptiom_client::filecache::cache_dir().join(&msg.files[0].id)).ok();
+        std::fs::remove_file(frontend_client::filecache::cache_dir().join(&msg.files[0].id)).ok();
         std::fs::remove_dir_all(&dir).ok();
     })
     .await
@@ -348,9 +348,9 @@ async fn files_are_encrypted_uploaded_downloaded_and_die_with_their_message() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn threads_and_polls_work_between_members_and_follow_the_permissions() {
-    use cryptiom_client::{Client, RoleSpec};
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, RoleSpec};
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -455,7 +455,7 @@ async fn threads_and_polls_work_between_members_and_follow_the_permissions() {
         assert!(bob.send_in_thread(&gid, &general, &root, "nor this").is_err());
 
         // Events: the owner plans one, bob (who may not) cannot, but can say he is coming.
-        let when = cryptiom_core::UtcMicros::now().as_unix_micros() + 3_600_000_000;
+        let when = shared_core::UtcMicros::now().as_unix_micros() + 3_600_000_000;
         alice.save_event(&gid, None, "Game night", "Bring snacks", when, 0, "Voice 1", Some(&general)).unwrap();
         bob.poll().unwrap();
         assert!(bob.save_event(&gid, None, "Mine", "", when, 0, "", None).is_err(), "bob may not plan events");
@@ -471,14 +471,14 @@ async fn threads_and_polls_work_between_members_and_follow_the_permissions() {
 
         // Reminders: bob is interested, so he is told when it is near and again when it starts - once each.
         assert!(bob.event_reminders().is_empty(), "an hour away is too early");
-        let near = cryptiom_core::UtcMicros::now().as_unix_micros() + 600_000_000;
+        let near = shared_core::UtcMicros::now().as_unix_micros() + 600_000_000;
         alice.save_event(&gid, Some(&seen.id), "Game night", "Bring snacks", near, 0, "Voice 1", Some(&general)).unwrap();
         bob.poll().unwrap();
         let said = bob.event_reminders();
         assert_eq!(said.len(), 1);
         assert!(said[0].contains("Game night") && said[0].contains("minutes") && said[0].contains("Voice 1"), "{said:?}");
         assert!(bob.event_reminders().is_empty(), "only once");
-        let now_ish = cryptiom_core::UtcMicros::now().as_unix_micros() - 1_000_000;
+        let now_ish = shared_core::UtcMicros::now().as_unix_micros() - 1_000_000;
         alice.save_event(&gid, Some(&seen.id), "Game night", "Bring snacks", now_ish, 0, "Voice 1", Some(&general)).unwrap();
         bob.poll().unwrap();
         assert!(bob.event_reminders().iter().any(|r| r.contains("starting now")));
@@ -494,8 +494,8 @@ async fn threads_and_polls_work_between_members_and_follow_the_permissions() {
 /// Large files: sent a piece at a time, kept as ciphertext on the server's disk and on the receiver's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn large_videos_travel_in_pieces_and_rest_as_ciphertext_on_both_disks() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -534,10 +534,10 @@ async fn large_videos_travel_in_pieces_and_rest_as_ciphertext_on_both_disks() {
         assert_eq!(std::fs::read(&out).unwrap(), video);
         assert!(bob.save_file(&gid, &msg.files[0].id, &out).is_err(), "saving never overwrites");
         // What the receiver keeps in its cache is ciphertext too (named by the hash of what is in it).
-        let cached = std::fs::read(cryptiom_client::filecache::cache_dir().join(&msg.files[0].id)).unwrap();
+        let cached = std::fs::read(frontend_client::filecache::cache_dir().join(&msg.files[0].id)).unwrap();
         assert_eq!(cached, on_server, "the same bytes the server holds");
         assert!(!cached.windows(32).any(|w| w == marker));
-        std::fs::remove_file(cryptiom_client::filecache::cache_dir().join(&msg.files[0].id)).ok();
+        std::fs::remove_file(frontend_client::filecache::cache_dir().join(&msg.files[0].id)).ok();
 
         // Any kind of file may be large: the same bytes as a zip go too.
         let zip = dir.join("archive.zip");
@@ -548,7 +548,7 @@ async fn large_videos_travel_in_pieces_and_rest_as_ciphertext_on_both_disks() {
         assert_eq!((zip_msg.files[0].name.as_str(), zip_msg.files[0].size), ("archive.zip", 30_000_000));
         assert_eq!(walk(store.blob_dir()).len(), 2);
         alice.delete(&gid, &ch, &zip_msg.id).unwrap();
-        std::fs::remove_file(cryptiom_client::filecache::cache_dir().join(&zip_msg.files[0].id)).ok();
+        std::fs::remove_file(frontend_client::filecache::cache_dir().join(&zip_msg.files[0].id)).ok();
 
         // Deleting the message removes the file from the server's disk.
         alice.delete(&gid, &ch, &msg.id).unwrap();
@@ -561,8 +561,8 @@ async fn large_videos_travel_in_pieces_and_rest_as_ciphertext_on_both_disks() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn text_in_every_script_travels_unchanged_in_messages_names_and_cards() {
-    use cryptiom_client::Client;
-    use cryptiom_client::card::Card;
+    use frontend_client::Client;
+    use frontend_client::card::Card;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -600,7 +600,7 @@ async fn text_in_every_script_travels_unchanged_in_messages_names_and_cards() {
         alice.set_my_card(Card { display_name: name.clone(), status_text: "状態 😀".into(), about: "ö".repeat(600), accent: 0, ..Default::default() }, None).unwrap();
         assert!(alice.set_my_card(Card { display_name: "日".repeat(33), ..Default::default() }, None).is_err(), "33 characters is too many");
         // Cards are exchanged at each presence beat (about every 30 seconds); changing status makes one happen now.
-        bob.set_status(cryptiom_client::Presence::Online);
+        bob.set_status(frontend_client::Presence::Online);
         assert_eq!(bob.display_name(&alice.my_sender_id()), name);
         assert_eq!(bob.guilds()[0].name, "Ünïcødé 日本語 العربية 🎉");
         // The same text in a direct message.
@@ -618,7 +618,7 @@ async fn text_in_every_script_travels_unchanged_in_messages_names_and_cards() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_can_go_to_everyone_to_chosen_people_only_or_unencrypted() {
-    use cryptiom_client::{Client, SendMode};
+    use frontend_client::{Client, SendMode};
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -670,7 +670,7 @@ async fn a_message_can_go_to_everyone_to_chosen_people_only_or_unencrypted() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_lets_moderators_read_and_verify_a_message_they_were_never_given_the_key_to() {
-    use cryptiom_client::{Client, SendMode};
+    use frontend_client::{Client, SendMode};
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -738,7 +738,7 @@ async fn a_report_lets_moderators_read_and_verify_a_message_they_were_never_give
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_person_typing_shows_to_the_other_until_they_stop_and_never_to_themselves() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -773,7 +773,7 @@ async fn one_person_typing_shows_to_the_other_until_they_stop_and_never_to_thems
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_names_people_by_name_or_everyone_and_only_they_are_flagged() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -828,7 +828,7 @@ async fn a_message_names_people_by_name_or_everyone_and_only_they_are_flagged() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_picture_leaves_this_computer_without_the_details_hidden_in_it() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -891,7 +891,7 @@ async fn a_picture_leaves_this_computer_without_the_details_hidden_in_it() {
         png.extend(chunk(b"eXIf", b"GPS-OF-MY-HOME"));
         png.extend(chunk(b"IDAT", &[1, 2, 3]));
         png.extend(chunk(b"IEND", &[]));
-        alice.set_my_card(cryptiom_client::card::Card::default(), Some(png)).unwrap();
+        alice.set_my_card(frontend_client::card::Card::default(), Some(png)).unwrap();
         let kept = alice.my_card().1.expect("the picture was kept");
         assert!(!has(&kept, b"GPS-OF-MY-HOME") && has(&kept, b"IDAT"));
         std::fs::remove_dir_all(&dir).ok();
@@ -902,8 +902,8 @@ async fn a_picture_leaves_this_computer_without_the_details_hidden_in_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_channel_opens_on_its_newest_messages_and_older_ones_come_a_chunk_at_a_time_with_their_edits_and_reactions() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -981,8 +981,8 @@ async fn a_channel_opens_on_its_newest_messages_and_older_ones_come_a_chunk_at_a
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_computer_far_behind_reads_the_newest_chunk_first_and_scrolling_back_fills_the_gap_in_order() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -1044,8 +1044,8 @@ async fn a_computer_far_behind_reads_the_newest_chunk_first_and_scrolling_back_f
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn messages_in_a_channel_that_expires_disappear_from_the_server_and_from_everyones_screen() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));

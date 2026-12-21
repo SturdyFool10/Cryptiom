@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-guild-service` (backend/crates/guild-service), by the module they were in.
+//! Constants of `guild-service` (backend/crates/guild-service), by the module they were in.
 
 pub mod pings {
     /// A subscription not renewed in this long is dropped.

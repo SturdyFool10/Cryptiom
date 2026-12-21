@@ -10,19 +10,19 @@
 //! * [`RelayFrame`]: signed by the sender's Identity Server installation key. The recipient's server
 //!   trusts it only for the claim "this envelope came from one of *my* accounts, and I authenticated it".
 
-use cryptiom_core::{AccountRef, DeviceId, IssuerId, UtcMicros};
-use cryptiom_crypto_suite::hash::sha256_parts;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::{CryptoError, random};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
+use shared_core::{AccountRef, DeviceId, IssuerId, UtcMicros};
+use crypto_suite::hash::sha256_parts;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::{CryptoError, random};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::dm::MAX_PAYLOAD;
-use cryptiom_constants::shared::dm::MAX_ENVELOPE;
-use cryptiom_constants::shared::dm::MAX_FRAME;
-pub use cryptiom_constants::shared::dm::ENVELOPE_TTL_MICROS;
-pub use cryptiom_constants::shared::dm::RELAY_TTL_MICROS;
-use cryptiom_constants::shared::dm::SKEW_MICROS;
+pub use constants::shared::dm::MAX_PAYLOAD;
+use constants::shared::dm::MAX_ENVELOPE;
+use constants::shared::dm::MAX_FRAME;
+pub use constants::shared::dm::ENVELOPE_TTL_MICROS;
+pub use constants::shared::dm::RELAY_TTL_MICROS;
+use constants::shared::dm::SKEW_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DmError {
@@ -43,7 +43,7 @@ pub fn dm_id(a: &AccountRef, b: &AccountRef) -> [u8; 16] {
     let key = |x: &AccountRef| [x.issuer.as_bytes().as_slice(), x.subject.as_bytes().as_slice()].concat();
     let (ka, kb) = (key(a), key(b));
     let (lo, hi) = if ka <= kb { (ka, kb) } else { (kb, ka) };
-    cryptiom_core::prefix(&sha256_parts(&[b"RFC0001 dm", &lo, &hi]))
+    shared_core::prefix(&sha256_parts(&[b"RFC0001 dm", &lo, &hi]))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub struct DmEnvelope {
     ext: Vec<(Value, Value)>,
 }
 
-pub use cryptiom_constants::shared::dm::MAX_GROUP_MEMBERS;
+pub use constants::shared::dm::MAX_GROUP_MEMBERS;
 
 impl DmEnvelope {
     const KEYS: &'static [u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -215,7 +215,7 @@ impl RelayFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::SubjectId;
+    use shared_core::SubjectId;
 
     fn t(s: i64) -> UtcMicros {
         UtcMicros::from_unix_micros(s * 1_000_000)
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn a_friend_request_is_a_dm_request_with_a_signed_flag() {
         let k = SigningKey::generate().unwrap();
-        let (me, you) = (AccountRef::new(cryptiom_core::IssuerId::random(), cryptiom_core::SubjectId::random()), AccountRef::new(cryptiom_core::IssuerId::random(), cryptiom_core::SubjectId::random()));
+        let (me, you) = (AccountRef::new(shared_core::IssuerId::random(), shared_core::SubjectId::random()), AccountRef::new(shared_core::IssuerId::random(), shared_core::SubjectId::random()));
         let plain = DmEnvelope::sign(&k, me, you, t(100), b"hi".to_vec()).unwrap();
         assert!(!plain.friend && !DmEnvelope::decode(&plain.encode()).unwrap().friend);
         let f = DmEnvelope::sign_friend_request(&k, me, you, t(100), b"hi".to_vec()).unwrap();

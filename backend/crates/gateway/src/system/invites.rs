@@ -4,8 +4,8 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_application_is_answered_reviewed_and_the_applicant_finishes_joining_once_accepted() {
-    use cryptiom_client::{Client, InviteSettings};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, InviteSettings};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -18,7 +18,7 @@ async fn an_application_is_answered_reviewed_and_the_applicant_finishes_joining_
         let gid = alice.create_guild(&guild_link, "Club").unwrap();
         let general = alice.guilds()[0].channels[0].id;
         alice.set_application_questions(&gid, vec!["Why do you want to join?".into(), "  ".into()]).unwrap();
-        alice.set_server_profile(&gid, &cryptiom_client::ServerProfile { name: "Club".into(), description: "A friendly club.".into(), traits: vec!["Chill".into()], default_notify: None }).unwrap();
+        alice.set_server_profile(&gid, &frontend_client::ServerProfile { name: "Club".into(), description: "A friendly club.".into(), traits: vec!["Chill".into()], default_notify: None }).unwrap();
         let invite = alice.create_invite(&gid, &InviteSettings { requires_approval: true, ..InviteSettings::default() }).unwrap();
 
         // The invite does not let anyone straight in; the applicant sees the questions first.
@@ -69,8 +69,8 @@ async fn an_application_is_answered_reviewed_and_the_applicant_finishes_joining_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_short_invite_is_a_host_and_a_code_that_shows_the_name_and_fails_clearly() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -98,7 +98,7 @@ async fn a_short_invite_is_a_host_and_a_code_that_shows_the_name_and_fails_clear
         }
         let mistyped = format!("{host}/{}", String::from_utf8(bytes).unwrap());
         assert!(Client::invite_name(&mistyped).unwrap_err().to_string().contains("mistyped"));
-        let made_up = format!("{host}/{}", cryptiom_invites::InviteCode::random().unwrap().text());
+        let made_up = format!("{host}/{}", shared_invites::InviteCode::random().unwrap().text());
         assert!(Client::invite_name(&made_up).unwrap_err().to_string().contains("does not exist"));
         assert!(Client::invite_name(&format!("127.0.0.1:1/{code}")).is_err());
 
@@ -116,8 +116,8 @@ async fn a_short_invite_is_a_host_and_a_code_that_shows_the_name_and_fails_clear
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_short_invite_is_refused_through_a_person_in_the_middle_even_with_the_right_code() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -145,8 +145,8 @@ async fn a_short_invite_is_refused_through_a_person_in_the_middle_even_with_the_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_pasted_invite_link_makes_an_account_and_joins_the_community() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -176,8 +176,8 @@ async fn one_pasted_invite_link_makes_an_account_and_joins_the_community() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn invites_have_options_and_statuses_are_declared_by_the_client() {
-    use cryptiom_client::{Client, InviteSettings, Presence};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, InviteSettings, Presence};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -204,7 +204,7 @@ async fn invites_have_options_and_statuses_are_declared_by_the_client() {
         assert_eq!(alice.admin(&gid).unwrap().invites.len(), 1);
 
         // A link can hand out a role: whoever joins through it holds the role.
-        alice.create_role(&gid, "Guests", 0, cryptiom_guild_state::Permissions::VIEW_CHANNEL.bits()).unwrap();
+        alice.create_role(&gid, "Guests", 0, guild_state::Permissions::VIEW_CHANNEL.bits()).unwrap();
         let role = alice.admin(&gid).unwrap().roles.iter().find(|r| r.name == "Guests").map(|r| r.id.clone()).unwrap();
         let role: [u8; 16] = std::array::from_fn(|i| u8::from_str_radix(role.get(i * 2..i * 2 + 2).unwrap(), 16).unwrap());
         let with_role = alice.create_invite(&gid, &InviteSettings { expires_in: None, max_uses: 0, requires_approval: false, role: Some(role) }).unwrap();
@@ -246,8 +246,8 @@ async fn invites_have_options_and_statuses_are_declared_by_the_client() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_link_with_several_addresses_uses_the_one_that_answers() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     // The way a home server is advertised: a local address first, then the public one. Here the first is dead (as the
     // local address is from outside the home network) and only the second answers.

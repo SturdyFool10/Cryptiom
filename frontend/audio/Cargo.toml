@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-audio"
+name = "frontend-audio"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

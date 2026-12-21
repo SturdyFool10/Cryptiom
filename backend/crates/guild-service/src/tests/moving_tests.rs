@@ -1,11 +1,11 @@
 //! Moving a guild between two servers, at the level of the service.
 
-use cryptiom_messaging::{TransferItem, TransferPage};
+use messaging::{TransferItem, TransferPage};
 
 use super::*;
 
 /// A second server for the same realm: its own store and key, the same accounts.
-fn another_server(g: &Guild) -> (GuildService<SqliteStore>, cryptiom_crypto_suite::sign::VerifyingKey) {
+fn another_server(g: &Guild) -> (GuildService<SqliteStore>, crypto_suite::sign::VerifyingKey) {
     let key = InstallationKey::generate().unwrap();
     let public = key.public();
     let svc = GuildService::new(Arc::new(SqliteStore::open_guild_in_memory().unwrap()), Arc::new(LocalBus::new(64)), g.w.dir.clone(), GuildServiceConfig { installation_key: key });

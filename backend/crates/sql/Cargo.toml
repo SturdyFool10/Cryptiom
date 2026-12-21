@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-sql"
+name = "sql"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

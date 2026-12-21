@@ -1,6 +1,6 @@
-use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, MessageId, UtcMicros};
-use cryptiom_guild_state::GuildEvent;
-use cryptiom_messaging::{Header, Receipt};
+use shared_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, MessageId, UtcMicros};
+use guild_state::GuildEvent;
+use messaging::{Header, Receipt};
 
 use crate::Result;
 
@@ -59,10 +59,10 @@ pub struct MessageLife {
     pub channel_seq: u64,
     pub message_id: MessageId,
     /// When the server accepted it (its receipt says).
-    pub accepted_at: cryptiom_core::UtcMicros,
+    pub accepted_at: shared_core::UtcMicros,
     pub pinned: bool,
     /// When its timer was last started over (a report does that), if it ever was; else the timer started when it was accepted.
-    pub restarted_at: Option<cryptiom_core::UtcMicros>,
+    pub restarted_at: Option<shared_core::UtcMicros>,
     /// How many times the channel's expiry it lives: 1, or 2 once it has been reported.
     pub factor: u32,
 }
@@ -98,7 +98,7 @@ pub trait MessageStore: Send + Sync {
 
     /// The first report of a message starts its timer over and makes it live twice as long as its channel's messages do. Later reports change nothing. Gives how many
     /// times its channel's expiry it lives now (1 or 2), or 0 for a message that is not in that channel or has already lost its ciphertext.
-    fn restart_life(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16], now: cryptiom_core::UtcMicros) -> Result<u32>;
+    fn restart_life(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16], now: shared_core::UtcMicros) -> Result<u32>;
 
     /// Expires a message: tombstones it and notes it in the channel's list of expired messages, in one step. Returns whether there was one to expire.
     fn expire(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16]) -> Result<bool>;

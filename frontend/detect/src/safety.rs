@@ -13,8 +13,8 @@ use tract_onnx::prelude::*;
 use crate::DetectError;
 use crate::infer::{Plan, load_plan};
 
-use cryptiom_constants::frontend::detect::safety::SIDE;
-pub use cryptiom_constants::frontend::detect::safety::GORE_MIN;
+use constants::frontend::detect::safety::SIDE;
+pub use constants::frontend::detect::safety::GORE_MIN;
 
 /// How likely the model thinks a picture is each kind, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +93,7 @@ mod tests {
         assert!(Odds::from_output(&[0.1, 0.9]).is_none() && Odds::from_output(&[]).is_none());
     }
 
-    /// The real model on a plain portrait: it must say safe. `CRYPTIOM_SAFETY_MODEL=... CRYPTIOM_TEST_PORTRAIT=... cargo test -p cryptiom-detect -- --ignored`.
+    /// The real model on a plain portrait: it must say safe. `CRYPTIOM_SAFETY_MODEL=... CRYPTIOM_TEST_PORTRAIT=... cargo test -p detect -- --ignored`.
     #[test]
     #[ignore = "needs the model file and a portrait"]
     fn the_real_model_calls_a_portrait_safe() {

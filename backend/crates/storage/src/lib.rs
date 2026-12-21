@@ -33,7 +33,7 @@ pub trait Backup: Send + Sync {
 
 pub use outbox::{MAX_DELIVERY_ATTEMPTS, Outbox, OutboxItem};
 
-use cryptiom_core::ErrorCode;
+use shared_core::ErrorCode;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

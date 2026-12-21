@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-gateway` (backend/crates/gateway), by the module they were in.
+//! Constants of `gateway` (backend/crates/gateway), by the module they were in.
 
 pub mod api {
     pub const MAX_BODY: usize = 128 * 1024;

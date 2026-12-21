@@ -32,7 +32,7 @@ impl ClientView {
                 if let RailItem::Server(id) = item {
                     let name = self.dir.servers.iter().find(|s| &s.id == id).map_or("?", |s| s.name.as_str()).to_owned();
                     let sel = matches!(&self.shell.here, Destination::Server(s) | Destination::Channel { server: s, .. } if s == id);
-                    let new_here: usize = self.snapshot.guild(id).map_or(0, |g| g.channels.iter().map(|c| if sel && self.selected.as_ref().is_some_and(|(_, s)| s == &c.id) { 0 } else { unread(&c.messages, self.seen.get(&c.id).copied().unwrap_or(c.messages.len())) }).sum());
+                    let new_here: usize = self.snapshot.guild(id).map_or(0, |g| g.channels.iter().map(|c| if sel && self.selected.as_ref().is_some_and(|(_, s)| s == &c.id) { 0 } else { unread(&c.messages, self.history.seen.get(&c.id).copied().unwrap_or(c.messages.len())) }).sum());
                     let pinged = self.snapshot.guild(id).map_or(0, |g| g.pings);
                     let label = if new_here > 0 { format!("{}*", initials(&name)) } else { initials(&name) };
                     if rail_button(ui, t, &mut self.icons, &format!("rail.server.{id}"), &label, None, sel, false) {
@@ -40,12 +40,12 @@ impl ClientView {
                     }
                     // Pings you have not seen: a red number at the top right. Anyone in a voice channel: a speaker in an orb at the bottom right, green when you are in one there.
                     let anyone_talking = self.snapshot.guild(id).is_some_and(|g| g.channels.iter().any(|c| !c.participants.is_empty()));
-                    let me_talking = self.call.as_ref().is_some_and(|k| k.guild == *id);
+                    let me_talking = self.calls.call.as_ref().is_some_and(|k| k.guild == *id);
                     self.rail_badges(ui, t, &format!("rail.server.{id}"), pinged, anyone_talking, me_talking);
                     if let Some(at) = self.right_click(ui, &format!("rail.server.{id}"))
-                        && let Some(g) = self.snapshot.guild(id).cloned()
+                        && let Some(g) = self.snapshot.guild_arc(id)
                     {
-                        let replies_ping = !self.reply_ping_off.contains(&g.id);
+                        let replies_ping = !self.composer.reply_ping_off.contains(&g.id);
                         self.open_menu(at, menu::server_entries(&g, replies_ping));
                     }
                 }
@@ -69,8 +69,8 @@ impl ClientView {
                 RailItem::Account => {
                     // Profile and settings: one button, opens settings (profile is its first page).
                     if self.account_button(ui, t) {
-                        self.profile_guild = None;
-                        self.card_loaded = false;
+                        self.profile.profile_guild = None;
+                        self.profile.card_loaded = false;
                         self.act(Action::Go(Destination::Profile));
                     }
                 }
@@ -83,15 +83,7 @@ impl ClientView {
     /// The badges on a server's button in the rail: how many pings are unseen (a red number, top right; 99 and over is `99+`), and a speaker in a round orb at the bottom right when
     /// anyone is in a voice channel of the server, whose background is the theme's good color when you are the one in it.
     fn rail_badges(&mut self, ui: &mut Ui<'_>, t: &Theme, target: &str, pings: u32, anyone_talking: bool, me_talking: bool) {
-        let corner = |attach: AttachPoint, offset: Vec2, z: u16| {
-            let mut badge = Floating::new(FloatTarget::Element(target.to_owned()));
-            badge.element_attach_point = attach;
-            badge.parent_attach_point = attach;
-            badge.offset = offset;
-            badge.z_index = UiLayer::Popover.z(z);
-            badge.capture_pointer = false;
-            badge
-        };
+        let corner = |attach: AttachPoint, offset: Vec2, z: u16| overlay(FloatTarget::Element(target.to_owned()), attach, offset, UiLayer::Popover.z(z));
         if pings > 0 {
             let words = if pings > 99 { "99+".to_owned() } else { pings.to_string() };
             let wide = if words.len() > 2 { 26.0 } else if words.len() > 1 { 22.0 } else { 18.0 };
@@ -160,11 +152,11 @@ impl ClientView {
             Destination::Server(id) | Destination::Channel { server: id, .. } => Some(id.clone()),
             _ => None,
         };
-        match guild_id.and_then(|id| self.snapshot.guild(&id).cloned()) {
+        match guild_id.and_then(|id| self.snapshot.guild_arc(&id)) {
             Some(g) => self.channel_sidebar(ui, t, &g),
             None if matches!(self.shell.here, Destination::DirectMessages | Destination::Conversation(_)) => {
                 self.home_tabs(ui, t);
-                if self.home_tab == layout::HomeTab::Friends {
+                if self.panels.home_tab == layout::HomeTab::Friends {
                     self.friends_list(ui, t);
                     return;
                 }
@@ -221,7 +213,7 @@ impl ClientView {
     /// with what they are doing (muted, deafened, live), and mute, deafen, live and leave.
     /// The width the sidebar is drawn at: as wide as the person made it, but never narrower than the call controls need, or the last button is cut off at the right.
     pub(super) fn sidebar_width(&self) -> f32 {
-        self.sidebar_w.max(self.call_min_width()).max(SIDEBAR_MIN_W)
+        self.panels.sidebar_w.max(self.call_min_width()).max(SIDEBAR_MIN_W)
     }
 
     pub(super) fn content(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -235,7 +227,7 @@ impl ClientView {
             }
         }
         if let Some(g) = members_for
-            && self.show_members
+            && self.panels.show_members
         {
             self.resize_handle(ui, t, "resize.members");
             self.member_panel(ui, t, &g);
@@ -244,8 +236,8 @@ impl ClientView {
 
     /// Who is in the guild, with moderation controls for those you may moderate.
     pub(super) fn member_panel(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str) {
-        let Some(g) = self.snapshot.guild(gid).cloned() else { return };
-        let _p = ui.element(&ElementDesc::new().id("members".into()).width(Sizing::Fixed(self.members_w)).height(Sizing::Grow).direction(Direction::TopToBottom).padding(Padding::all(12)).child_gap(6).background(c(t.sidebar)).clip(Clip::vertical()));
+        let Some(g) = self.snapshot.guild_arc(gid) else { return };
+        let _p = ui.element(&ElementDesc::new().id("members".into()).width(Sizing::Fixed(self.panels.members_w)).height(Sizing::Grow).direction(Direction::TopToBottom).padding(Padding::all(12)).child_gap(6).background(c(t.sidebar)).clip(Clip::vertical()));
         ui.text(&format!("MEMBERS - {}", g.members.len()), &text(t, 12, true));
         // Like Discord's list: roles listed apart first, then who is online, then everyone else (see `member_groups`). A status dot is cut into the picture of each online
         // person: green online, orange AFK, red do not disturb.
@@ -256,7 +248,7 @@ impl ClientView {
             }
             // The heading folds its people away when it is clicked, and says so with an arrow, so what is not needed can be hidden.
             let fold_key = format!("members.{gid}.{key}");
-            let closed = self.collapsed.contains(&fold_key);
+            let closed = self.panels.collapsed.contains(&fold_key);
             {
                 let head_id = format!("members.head.{key}");
                 let hot = ui.hovered(&head_id);
@@ -265,8 +257,8 @@ impl ClientView {
                     self.icons.draw(ui, &format!("{head_id}.arrow"), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, t.text_muted, 14.0);
                     ui.text(&format!("{title} - {}", group.len()), &text(t, 12, true));
                 }
-                if ui.clicked(&head_id) && !self.collapsed.remove(&fold_key) {
-                    self.collapsed.insert(fold_key);
+                if ui.clicked(&head_id) && !self.panels.collapsed.remove(&fold_key) {
+                    self.panels.collapsed.insert(fold_key);
                 }
             }
             if closed {
@@ -275,12 +267,12 @@ impl ClientView {
             for m in group {
                 let id = format!("member.{}", m.account);
                 let name = if m.name.is_empty() { short(&m.account) } else { m.name.clone() };
-                let open = self.person_card.as_ref().is_some_and(|c| c.is_for(&m.account));
+                let open = self.overlays.person_card.as_ref().is_some_and(|c| c.is_for(&m.account));
                 let hot = ui.hovered(&id);
                 let row_bg = if open { t.selected } else if hot { t.hover } else { t.sidebar };
                 {
                     let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(6, 4)).child_gap(10).background(c(if open || hot { row_bg } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
-                    self.avatar_with_status(ui, t, &format!("{id}.avatar"), &m.account, &name, m.card.as_ref(), 32.0, m.status, row_bg, 16.0, 50);
+                    self.avatar_with_status(ui, t, &format!("{id}.avatar"), &m.account, &name, m.card.as_deref(), 32.0, m.status, row_bg, 16.0, 50);
                     let _col = ui.element(&ElementDesc::new().id(format!("{id}.text")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).clip(Clip::horizontal()));
                     // Their name in the color of their highest colored role (a gradient moves, a role can make it glow), the icon of their role and their clan tag; the offline
                     // are shown fainter, as on Discord.
@@ -302,7 +294,7 @@ impl ClientView {
                             let crown_id = format!("{id}.crown");
                             {
                                 let _crown = ui.element(&ElementDesc::new().id(crown_id.clone()).width(Sizing::Fixed(16.0)).height(Sizing::Fixed(16.0)).align(ChildAlignment::center()));
-                                self.icons.draw_turned(ui, &format!("{crown_id}.icon"), Icon::Crown, color, 16.0, self.crown_facing.degrees());
+                                self.icons.draw_turned(ui, &format!("{crown_id}.icon"), Icon::Crown, color, 16.0, self.appearance.crown_facing.degrees());
                             }
                             if ui.hovered(&crown_id) {
                                 layout::tooltip(ui, t, &crown_id, words, "");
@@ -339,7 +331,7 @@ impl ClientView {
             return;
         }
         // A page of the moderation group takes the place of the channel while the server it belongs to is open.
-        if let Some(gid) = self.member_admin.as_ref().map(|m| m.guild.clone())
+        if let Some(gid) = self.forms.member_admin.as_ref().map(|m| m.guild.clone())
             && matches!(&self.shell.here, Destination::Server(s) | Destination::Channel { server: s, .. } if *s == gid)
         {
             self.member_admin_page(ui, t, &gid);
@@ -380,8 +372,8 @@ impl ClientView {
 
 /// How the member list is divided, from the top: for each role that is listed apart (highest first) the online people whose highest such role it is, then the rest of the
 /// online, then everyone offline (invisible people have declared nothing, so they sit with the offline). Each is (key, heading, people, shown faint).
-pub(super) fn member_groups(g: &cryptiom_client_model::app::GuildSnap) -> Vec<(String, String, Vec<&cryptiom_client_model::app::MemberSnap>, bool)> {
-    use cryptiom_client_model::app::Status;
+pub(super) fn member_groups(g: &client_model::app::GuildSnap) -> Vec<(String, String, Vec<&client_model::app::MemberSnap>, bool)> {
+    use client_model::app::Status;
     let (online, offline): (Vec<_>, Vec<_>) = g.members.iter().partition(|m| m.status.is_some_and(|s| s != Status::Invisible));
     let mut groups = Vec::new();
     let mut rest = online;
@@ -398,7 +390,7 @@ pub(super) fn member_groups(g: &cryptiom_client_model::app::GuildSnap) -> Vec<(S
 #[cfg(test)]
 mod member_group_tests {
     use super::member_groups;
-    use cryptiom_client_model::app::{GuildSnap, MemberSnap, RoleSnap, Status};
+    use client_model::app::{GuildSnap, MemberSnap, RoleSnap, Status};
 
     fn person(name: &str, status: Option<Status>, hoisted: &str) -> MemberSnap {
         MemberSnap { account: name.into(), name: name.into(), status, hoisted: hoisted.into(), ..Default::default() }

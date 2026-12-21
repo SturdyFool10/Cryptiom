@@ -1,6 +1,6 @@
 //! AV1 on the processor, with rav1e (Rust, so nothing is linked from the system), set for live calls: no lookahead, no reordering, one packet for each picture.
 
-use cryptiom_client_model::video::{Engine, VideoFormat};
+use client_model::video::{Engine, VideoFormat};
 use rav1e::prelude::{ChromaSamplePosition, ChromaSampling, Config, Context, EncoderConfig, EncoderStatus, FrameParameters, FrameType, FrameTypeOverride, Rational, SpeedSettings};
 use zeroize::Zeroizing;
 

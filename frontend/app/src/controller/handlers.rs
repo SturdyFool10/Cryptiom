@@ -8,6 +8,7 @@ mod guilds;
 mod members;
 mod messages;
 mod people;
+mod web;
 mod window;
 
 /// What the window is told once a command is done.
@@ -32,10 +33,10 @@ pub(super) struct Env<'a> {
     pub(super) kick_typing: &'a mut bool,
 }
 
-type Handler = fn(&mut Client, &mut Env<'_>, Command) -> Result<Flow, cryptiom_client::ClientError>;
+type Handler = fn(&mut Client, &mut Env<'_>, Command) -> Result<Flow, frontend_client::ClientError>;
 
 /// Gives a command to each part in turn until one takes it.
-pub(super) fn dispatch(c: &mut Client, env: &mut Env<'_>, mut cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(super) fn dispatch(c: &mut Client, env: &mut Env<'_>, mut cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let parts: [Handler; 7] = [account::handle, calls::handle, guilds::handle, members::handle, messages::handle, people::handle, window::handle];
     for part in parts {
         match part(c, env, cmd)? {
@@ -43,5 +44,5 @@ pub(super) fn dispatch(c: &mut Client, env: &mut Env<'_>, mut cmd: Command) -> R
             done => return Ok(done),
         }
     }
-    Err(cryptiom_client::ClientError::Local("internal error: a sign-in command reached the signed-in handler".into()))
+    Err(frontend_client::ClientError::Local("internal error: a sign-in command reached the signed-in handler".into()))
 }

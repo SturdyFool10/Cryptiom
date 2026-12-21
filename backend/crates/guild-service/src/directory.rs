@@ -5,15 +5,15 @@
 //! against its realm policy (RFC 0001 sections 7.4, 8.3, 8.4). An account whose log it has not
 //! verified simply has no devices, so every request from it fails closed.
 
-use cryptiom_core::RwLockExt;
+use shared_core::RwLockExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use cryptiom_account_keys::{AccountBinding, AccountKeyError, AccountKeyLog, LogEvent, PinCheck, check_pin};
-use cryptiom_core::{AccountRef, DeviceId, Head, IssuerId, UtcMicros};
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_guild_state::DeviceKeys;
+use account_keys::{AccountBinding, AccountKeyError, AccountKeyLog, LogEvent, PinCheck, check_pin};
+use shared_core::{AccountRef, DeviceId, Head, IssuerId, UtcMicros};
+use crypto_suite::sign::VerifyingKey;
+use guild_state::DeviceKeys;
 use thiserror::Error;
 
 pub type Clock = Arc<dyn Fn() -> UtcMicros + Send + Sync>;

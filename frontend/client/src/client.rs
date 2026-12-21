@@ -3,22 +3,22 @@
 //! Blocking and single-threaded: the UI runs it on a worker thread and talks to it by messages. Every
 //! change is saved to the encrypted profile before the call returns.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
-use cryptiom_core::{ChannelId, ErrorCode, GuildId, UtcMicros};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_group_keys::mls::MlsDevice;
-use cryptiom_guild_state::{
+use shared_core::{ChannelId, ErrorCode, GuildId, UtcMicros};
+use crypto_suite::hash::sha256;
+use crypto_suite::sign::VerifyingKey;
+use group_keys::mls::MlsDevice;
+use guild_state::{
     Channel, ChannelKind, EventBody, GuildState, HistoryPolicy, Permissions, Role,
 };
 
-use cryptiom_invites::{InviteId, parse_link};
+use shared_invites::{InviteId, parse_link};
 use invite_links::resolve_invite;
 use names::{Kind, NameRing};
-use cryptiom_pinned_tls::enroll::{Enrollment, parse_share_link, share_link};
-use cryptiom_wire::{Obj, Value, cbor};
+use pinned_tls::enroll::{Enrollment, parse_share_link, share_link};
+use wire::{Obj, Value, cbor};
 use crate::audio::EngineAudio;
 use crate::call::{CallHandle, CallSetup};
 use crate::dm::{open_payload, seal_payload};
@@ -33,10 +33,10 @@ use crate::profile::{ChannelEntry, DmEntry, GuildEntry, Profile, ProfileStore, S
 use crate::profile::{ModKind, StoredFile, StoredMod, StoredPoll, StoredReaction, StoredSystem, StoredVote};
 use crate::transport::PinnedTls;
 use crate::{ClientError, Result};
-use cryptiom_attachments::AttachmentRef;
-use cryptiom_core::AccountRef;
-use cryptiom_dm::DmEnvelope;
-use cryptiom_constants::frontend::client::client::TIMEOUT;
+use shared_attachments::AttachmentRef;
+use shared_core::AccountRef;
+use shared_dm::DmEnvelope;
+use constants::frontend::client::client::TIMEOUT;
 
 #[macro_use]
 mod macros;
@@ -84,17 +84,17 @@ pub mod pings;
 
 pub mod reports;
 
-use cryptiom_constants::frontend::client::client::MAX_FILES_PER_MESSAGE;
-use cryptiom_constants::frontend::client::client::GUILD_LIST_ENTRY;
+use constants::frontend::client::client::MAX_FILES_PER_MESSAGE;
+use constants::frontend::client::client::GUILD_LIST_ENTRY;
 
-pub(crate) use cryptiom_constants::frontend::client::client::PASSWORD_SEAL_ENTRY;
+pub(crate) use constants::frontend::client::client::PASSWORD_SEAL_ENTRY;
 
-use cryptiom_constants::frontend::client::client::VAULT_PIN_PREFIX;
-use cryptiom_constants::frontend::client::client::BEAT;
+use constants::frontend::client::client::VAULT_PIN_PREFIX;
+use constants::frontend::client::client::BEAT;
 
 pub struct Client {
-    /// Where sound goes and how loud each person in a call is, as the window last said (see `cryptiom_client_model::audio`).
-    audio_settings: cryptiom_client_model::audio::Audio,
+    /// Where sound goes and how loud each person in a call is, as the window last said (see `client_model::audio`).
+    audio_settings: client_model::audio::Audio,
     store: ProfileStore,
     profile: Profile,
     pub(crate) me: DeviceIdentity,
@@ -138,7 +138,7 @@ pub struct Client {
     /// The connections that bring news from the guild servers as it happens.
     push: crate::push::Push,
     /// How a camera is used (the settings this computer was given).
-    video: cryptiom_client_model::video::Video,
+    video: client_model::video::Video,
     /// The camera being tried out from the settings (see `camera_test`).
     camera_test: Option<camera_test::CameraTest>,
     /// When the notes left at the identity server about guilds that moved were last looked at, and when each guild's standby servers were last tried.
@@ -275,7 +275,7 @@ impl Client {
                     .log
                     .iter()
                     .filter_map(|h| {
-                        unhex_vec(h).and_then(|b| cryptiom_guild_state::GuildEvent::decode(&b).ok())
+                        unhex_vec(h).and_then(|b| guild_state::GuildEvent::decode(&b).ok())
                     })
                     .collect(),
                 warning: None,

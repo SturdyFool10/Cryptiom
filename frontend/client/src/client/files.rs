@@ -2,7 +2,7 @@
 
 
 /// The most a picture may be, decrypted, to be shown in the window (it is held in memory and decoded).
-pub(super) const MAX_SHOWN_BYTES: u64 = cryptiom_attachments::MAX_FILE_BYTES;
+pub(super) const MAX_SHOWN_BYTES: u64 = shared_attachments::MAX_FILE_BYTES;
 
 /// What a file to send is read from.
 pub(super) enum FileSource {

@@ -8,9 +8,9 @@
 //!
 //! Sign-in is a username and a password, plus a passkey when the account has one (owner decision). The realm never
 //! sees a password: the client sends a hash of it, and the realm stores a salted hash of that (see
-//! `cryptiom_crypto_suite::password`). Sessions last by refresh token, which only the device's own key can use.
+//! `crypto_suite::password`). Sessions last by refresh token, which only the device's own key can use.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -23,19 +23,19 @@ pub mod registration;
 pub mod removal;
 pub mod team;
 
-use cryptiom_account_keys::{AccountBinding, AccountKeyLog, EventBody, LogEvent};
-use cryptiom_account_vault::{DEFAULT_QUOTA_BYTES, VaultEntry};
-use cryptiom_auth_native::ChallengeIssuer;
-use cryptiom_auth_recovery::Verifier;
-use cryptiom_core::{AccountRef, DeviceId, ErrorCode, InstallationId, IssuerId, ProtocolError, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::passphrase::Argon2Params;
-use cryptiom_crypto_suite::password::StoredPassword;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::random;
-use cryptiom_rate_limit::{Limit, RateLimiter};
-use cryptiom_sessions::{AccessAssertion, AccountStatus as AssertStatus, Assurance, SessionInfo, SessionManager, Token, Tokens};
-use cryptiom_storage::{AccountRecord, AccountStatus, Credential, CredentialKind, IdentityStore, RealmRecord, RecoveryUpdate, StoreError, TeamRole};
+use account_keys::{AccountBinding, AccountKeyLog, EventBody, LogEvent};
+use account_vault::{DEFAULT_QUOTA_BYTES, VaultEntry};
+use auth_native::ChallengeIssuer;
+use auth_recovery::Verifier;
+use shared_core::{AccountRef, DeviceId, ErrorCode, InstallationId, IssuerId, ProtocolError, SubjectId, UtcMicros};
+use crypto_suite::hash::sha256;
+use crypto_suite::passphrase::Argon2Params;
+use crypto_suite::password::StoredPassword;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::random;
+use rate_limit::{Limit, RateLimiter};
+use sessions::{AccessAssertion, AccountStatus as AssertStatus, Assurance, SessionInfo, SessionManager, Token, Tokens};
+use storage::{AccountRecord, AccountStatus, Credential, CredentialKind, IdentityStore, RealmRecord, RecoveryUpdate, StoreError, TeamRole};
 
 /// What the authenticator returned for a login.
 pub struct PasskeyAssertion<'a> {
@@ -58,7 +58,7 @@ pub enum RegistrationPolicy {
     Approval { pow_bits: u32, pow_params: Argon2Params, per_prefix_per_day: u32, max_pending: usize },
 }
 
-/// How passwords are hashed (see `cryptiom_crypto_suite::password`).
+/// How passwords are hashed (see `crypto_suite::password`).
 #[derive(Clone, Copy, Debug)]
 pub struct PasswordConfig {
     /// The cost clients use to hash a password before sending it. Published in the realm's hello.
@@ -69,7 +69,7 @@ pub struct PasswordConfig {
 
 impl Default for PasswordConfig {
     fn default() -> Self {
-        Self { client_cost: cryptiom_crypto_suite::password::DEFAULT_CLIENT_COST, stored_cost: cryptiom_crypto_suite::password::STORED_COST }
+        Self { client_cost: crypto_suite::password::DEFAULT_CLIENT_COST, stored_cost: crypto_suite::password::STORED_COST }
     }
 }
 
@@ -129,9 +129,9 @@ struct Ticket {
     expires_at: UtcMicros,
 }
 
-pub use cryptiom_constants::backend::identity_service::PASSWORD_CREDENTIAL_ID;
-use cryptiom_constants::backend::identity_service::MFA_TTL;
-use cryptiom_constants::backend::identity_service::MAX_PENDING_MFA;
+pub use constants::backend::identity_service::PASSWORD_CREDENTIAL_ID;
+use constants::backend::identity_service::MFA_TTL;
+use constants::backend::identity_service::MAX_PENDING_MFA;
 
 /// A password that was right for an account that has a passkey: waiting for the passkey.
 struct PendingMfa {
@@ -161,9 +161,9 @@ pub enum PasswordLogin {
     Mfa(MfaRequest),
 }
 
-use cryptiom_constants::backend::identity_service::RESERVATION_TTL;
-use cryptiom_constants::backend::identity_service::TICKET_TTL;
-use cryptiom_constants::backend::identity_service::ASSERTION_TTL;
+use constants::backend::identity_service::RESERVATION_TTL;
+use constants::backend::identity_service::TICKET_TTL;
+use constants::backend::identity_service::ASSERTION_TTL;
 
 pub struct IdentityService<S> {
     /// The code the first account has to present, while the server has none. See [`IdentityService::arm_setup_code`].
@@ -182,7 +182,7 @@ pub struct IdentityService<S> {
     federation: std::sync::OnceLock<dm::Federation>,
     dm_listener: std::sync::OnceLock<dm::Listener>,
     /// The relying party passkeys are scoped to, or none when passkeys are off. The team can change it while the server runs (see `passkey_policy`).
-    passkeys: std::sync::RwLock<Option<cryptiom_auth_passkey::RelyingParty>>,
+    passkeys: std::sync::RwLock<Option<auth_passkey::RelyingParty>>,
     /// What guild servers have told each person (see `pings`).
     pings: pings::Mailboxes,
 }
@@ -195,7 +195,7 @@ impl<S: IdentityStore> IdentityService<S> {
     pub fn new(store: Arc<S>, cfg: IdentityConfig, clock: Clock) -> Result<Self, ProtocolError> {
         let public_key = cfg.realm_key.verifying_key().to_bytes();
         // One realm per service instance; its id comes from its address, so a restart finds the same realm.
-        let realm_address = cryptiom_core::normalize_realm_address(&cfg.realm_address).map_err(|m| perr(ErrorCode::Forbidden, &format!("realm_address: {m}")))?;
+        let realm_address = shared_core::normalize_realm_address(&cfg.realm_address).map_err(|m| perr(ErrorCode::Forbidden, &format!("realm_address: {m}")))?;
         let issuer = IssuerId::from_address(&realm_address).map_err(|m| perr(ErrorCode::Forbidden, m))?;
         let cfg = IdentityConfig { realm_address, ..cfg };
         if let Some(existing) = store.only_realm().map_err(store_err)?
@@ -302,7 +302,7 @@ impl<S: IdentityStore> IdentityService<S> {
             return Ok(None);
         }
         let raw: [u8; 12] = random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;
-        let hex = cryptiom_core::hex::encode(&raw);
+        let hex = shared_core::hex::encode(&raw);
         let code = hex.as_bytes().chunks(6).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("-");
         *self.setup_code.lock_or_recover() = Some(code.clone());
         Ok(Some(code))
@@ -337,8 +337,8 @@ impl<S: IdentityStore> IdentityService<S> {
     fn register_account(&self, req: Registration, setup: bool) -> Result<AccountRef, ProtocolError> {
         // Usernames are not case sensitive: Sturdyfool10 and sturdyfool10 are the same account, stored in lower case.
         let req = Registration { handle: req.handle.to_lowercase(), ..req };
-        if req.eula_version != cryptiom_eula::VERSION {
-            return Err(perr(ErrorCode::Forbidden, &format!("the End User License Agreement (version {}) has to be accepted to make an account", cryptiom_eula::VERSION)));
+        if req.eula_version != eula::VERSION {
+            return Err(perr(ErrorCode::Forbidden, &format!("the End User License Agreement (version {}) has to be accepted to make an account", eula::VERSION)));
         }
         let now = self.now();
         let reservation = self.reservations.lock_or_recover().remove(&req.subject).filter(|r| r.expires_at > now).ok_or_else(|| perr(ErrorCode::Forbidden, "unknown or expired reservation"))?;
@@ -451,7 +451,7 @@ impl<S: IdentityStore> IdentityService<S> {
         let handle = handle.as_str();
         let now = self.now();
         // Attempts are counted per username, so guessing one account's password is slow whoever is guessing.
-        self.rate(5, cryptiom_core::prefix(&sha256(handle.as_bytes())), Limit::new(10, 600, 10))?;
+        self.rate(5, shared_core::prefix(&sha256(handle.as_bytes())), Limit::new(10, 600, 10))?;
         let wrong = || perr(ErrorCode::Unauthenticated, "wrong username or password");
         let Some(rec) = self.store.account_by_handle(&self.issuer, handle).map_err(store_err)? else {
             StoredPassword::dummy_verify(verifier, self.cfg.password.stored_cost);
@@ -499,7 +499,7 @@ impl<S: IdentityStore> IdentityService<S> {
         let now = self.now();
         let rp = self.passkey_rp()?;
         // Counted per credential, so a stolen credential id cannot be used to flood one account, and per realm for unknown ids.
-        self.rate(7, cryptiom_core::prefix(&sha256(credential_id)), Limit::new(20, 600, 20))?;
+        self.rate(7, shared_core::prefix(&sha256(credential_id)), Limit::new(20, 600, 20))?;
         self.challenges.lock_or_recover().consume(challenge, now).map_err(|_| perr(ErrorCode::Unauthenticated, "the passkey challenge expired; start the sign-in again"))?;
         let unknown = || perr(ErrorCode::Unauthenticated, "this passkey is not on any account on this server");
         let accounts = self.store.accounts_by_passkey(&self.issuer, credential_id).map_err(store_err)?;
@@ -509,12 +509,12 @@ impl<S: IdentityStore> IdentityService<S> {
             _ => return Err(perr(ErrorCode::Forbidden, "more than one account on this server holds that passkey id, so it cannot be used to sign in alone; use a username and password")),
         };
         let cred = self.store.credentials(&account).map_err(store_err)?.into_iter().find(|c| c.id == credential_id && c.kind == CredentialKind::Passkey).ok_or_else(unknown)?;
-        let stored = cryptiom_auth_passkey::StoredPasskey::decode(&cred.data).map_err(|e| perr(ErrorCode::Forbidden, &format!("the stored passkey cannot be read: {e}")))?;
-        let outcome = cryptiom_auth_passkey::verify_assertion(&rp, challenge, &stored, assertion.client_data_json, assertion.authenticator_data, assertion.signature).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?;
+        let stored = auth_passkey::StoredPasskey::decode(&cred.data).map_err(|e| perr(ErrorCode::Forbidden, &format!("the stored passkey cannot be read: {e}")))?;
+        let outcome = auth_passkey::verify_assertion(&rp, challenge, &stored, assertion.client_data_json, assertion.authenticator_data, assertion.signature).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?;
         if !outcome.user_verified {
             return Err(perr(ErrorCode::Unauthenticated, "signing in with a passkey alone needs the passkey unlocked with its PIN or fingerprint; enter the key's PIN when asked, or sign in with your username and password"));
         }
-        let updated = cryptiom_auth_passkey::StoredPasskey { sign_count: outcome.new_sign_count, ..stored }.encode();
+        let updated = auth_passkey::StoredPasskey { sign_count: outcome.new_sign_count, ..stored }.encode();
         if !self.store.replace_credential_data(&account, credential_id, &cred.data, &updated).map_err(store_err)? {
             return Err(perr(ErrorCode::Unauthenticated, "the passkey was used at the same moment elsewhere (a copied passkey?)"));
         }
@@ -535,10 +535,10 @@ impl<S: IdentityStore> IdentityService<S> {
         let pending = self.mfa.lock_or_recover().remove(&sha256(ticket)).filter(|p| p.expires_at > now).ok_or_else(|| perr(ErrorCode::Unauthenticated, "this sign-in expired or was already used; enter the password again"))?;
         self.challenges.lock_or_recover().consume(&pending.challenge, now).map_err(|_| perr(ErrorCode::Unauthenticated, "the passkey challenge expired; enter the password again"))?;
         let cred = self.store.credentials(&pending.account).map_err(store_err)?.into_iter().find(|c| c.id == credential_id && c.kind == CredentialKind::Passkey).ok_or_else(|| perr(ErrorCode::Unauthenticated, "that passkey is not on this account"))?;
-        let stored = cryptiom_auth_passkey::StoredPasskey::decode(&cred.data).map_err(|e| perr(ErrorCode::Forbidden, &format!("the stored passkey cannot be read: {e}")))?;
-        let outcome = cryptiom_auth_passkey::verify_assertion(&rp, &pending.challenge, &stored, assertion.client_data_json, assertion.authenticator_data, assertion.signature).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?;
+        let stored = auth_passkey::StoredPasskey::decode(&cred.data).map_err(|e| perr(ErrorCode::Forbidden, &format!("the stored passkey cannot be read: {e}")))?;
+        let outcome = auth_passkey::verify_assertion(&rp, &pending.challenge, &stored, assertion.client_data_json, assertion.authenticator_data, assertion.signature).map_err(|e| perr(ErrorCode::Unauthenticated, &e.to_string()))?;
         // Advance the counter atomically; if another sign-in raced us with the same counter, refuse (cloned credential).
-        let updated = cryptiom_auth_passkey::StoredPasskey { sign_count: outcome.new_sign_count, ..stored }.encode();
+        let updated = auth_passkey::StoredPasskey { sign_count: outcome.new_sign_count, ..stored }.encode();
         if !self.store.replace_credential_data(&pending.account, credential_id, &cred.data, &updated).map_err(store_err)? {
             return Err(perr(ErrorCode::Unauthenticated, "the passkey was used at the same moment elsewhere (a copied passkey?)"));
         }
@@ -549,7 +549,7 @@ impl<S: IdentityStore> IdentityService<S> {
     /// lock the owner out. Other sessions are ended.
     pub fn change_password(&self, access: &Token, current: &[u8; 32], new: &[u8; 32]) -> Result<(), ProtocolError> {
         let info = self.authenticate(access)?;
-        self.rate(5, cryptiom_core::prefix(&sha256(info.account.subject.as_bytes())), Limit::new(10, 600, 10))?;
+        self.rate(5, shared_core::prefix(&sha256(info.account.subject.as_bytes())), Limit::new(10, 600, 10))?;
         let creds = self.store.credentials(&info.account).map_err(store_err)?;
         let old = creds.iter().find(|c| c.kind == CredentialKind::Password).ok_or_else(|| perr(ErrorCode::NotFound, "this account has no password to change"))?;
         let ok = StoredPassword::from_bytes(&old.data).and_then(|s| s.verify(current)).map_err(|e| perr(ErrorCode::Forbidden, &format!("the stored password cannot be read: {e}")))?;
@@ -573,8 +573,8 @@ impl<S: IdentityStore> IdentityService<S> {
             (Err(_), Some(key)) if key.device_id() == *device && log.devices().all(|d| d.cert.device_id != *device) => *key,
             // A computer whose certificate ran out a while ago (it was off) may sign in with its password so it can renew the certificate: never one that was revoked, and
             // not one that has been out of date for years. Every guild server still holds the old certificate to its dates until the renewal is in the log.
-            (Err(cryptiom_account_keys::AccountKeyError::CertExpired), _) => match log.device(device) {
-                Some(entry) if entry.revoked_at.is_none() && now.since(entry.cert.expires_at) <= cryptiom_constants::backend::identity_service::certs::EXPIRED_SIGN_IN_GRACE_MICROS => entry.cert.verifying_key().map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?,
+            (Err(account_keys::AccountKeyError::CertExpired), _) => match log.device(device) {
+                Some(entry) if entry.revoked_at.is_none() && now.since(entry.cert.expires_at) <= constants::backend::identity_service::certs::EXPIRED_SIGN_IN_GRACE_MICROS => entry.cert.verifying_key().map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?,
                 _ => return Err(perr(ErrorCode::Unauthenticated, "device certificate is not valid at this time")),
             },
             (Err(e), _) => return Err(perr(ErrorCode::Unauthenticated, &e.to_string())),
@@ -588,16 +588,16 @@ impl<S: IdentityStore> IdentityService<S> {
     // ---- passkeys (WebAuthn, browser or native platform API) ----
 
     /// Turns passkeys on for this realm. Call once at start-up with the relying-party id and every accepted origin.
-    pub fn enable_passkeys(&self, rp: cryptiom_auth_passkey::RelyingParty) {
+    pub fn enable_passkeys(&self, rp: auth_passkey::RelyingParty) {
         *self.passkeys.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rp);
     }
 
     /// `(rp_id, origins)` for clients deciding whether this realm offers passkeys.
-    pub fn passkey_relying_party(&self) -> Option<cryptiom_auth_passkey::RelyingParty> {
+    pub fn passkey_relying_party(&self) -> Option<auth_passkey::RelyingParty> {
         self.passkeys.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
-    fn passkey_rp(&self) -> Result<cryptiom_auth_passkey::RelyingParty, ProtocolError> {
+    fn passkey_rp(&self) -> Result<auth_passkey::RelyingParty, ProtocolError> {
         self.passkey_relying_party().ok_or_else(|| perr(ErrorCode::Forbidden, "passkeys are not enabled on this server"))
     }
 
@@ -607,7 +607,7 @@ impl<S: IdentityStore> IdentityService<S> {
         let info = self.authenticate(access)?;
         let rp = self.passkey_rp()?;
         self.challenges.lock_or_recover().consume(challenge, self.now()).map_err(|_| perr(ErrorCode::Unauthenticated, "bad challenge"))?;
-        let reg = cryptiom_auth_passkey::verify_registration(&rp, challenge, client_data_json, attestation_object).map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?;
+        let reg = auth_passkey::verify_registration(&rp, challenge, client_data_json, attestation_object).map_err(|e| perr(ErrorCode::Forbidden, &e.to_string()))?;
         let credential = Credential { id: reg.credential_id.clone(), kind: CredentialKind::Passkey, data: reg.passkey.encode(), user_verification: reg.user_verified, created_at: self.now() };
         self.add_credential_checked(&info.account, &credential)?;
         Ok(reg.credential_id)
@@ -645,12 +645,12 @@ impl<S: IdentityStore> IdentityService<S> {
 
     /// Appends an ARK-signed event. The service verifies it extends the current log and cannot create or
     /// alter one: the signatures are the user's. Revoking a device ends its sessions immediately.
-    pub fn append_log_event(&self, access: &Token, event: &[u8]) -> Result<cryptiom_core::Head, ProtocolError> {
+    pub fn append_log_event(&self, access: &Token, event: &[u8]) -> Result<shared_core::Head, ProtocolError> {
         let info = self.authenticate(access)?;
         self.append_verified(&info.account, event)
     }
 
-    fn append_verified(&self, account: &AccountRef, event: &[u8]) -> Result<cryptiom_core::Head, ProtocolError> {
+    fn append_verified(&self, account: &AccountRef, event: &[u8]) -> Result<shared_core::Head, ProtocolError> {
         let mut log = self.load_log(account)?;
         let ev = LogEvent::decode(event).map_err(|e| perr(ErrorCode::InvalidSignature, &e.to_string()))?;
         let seq = ev.seq;
@@ -881,7 +881,7 @@ impl<S: IdentityStore> IdentityService<S> {
     }
 }
 
-pub use cryptiom_crypto_suite::pow::{pow_ok, solve_pow};
+pub use crypto_suite::pow::{pow_ok, solve_pow};
 
 #[cfg(test)]
 mod tests;

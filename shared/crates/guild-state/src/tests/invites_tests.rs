@@ -62,7 +62,7 @@ fn approval_required_invites_need_a_signed_approval() {
     let (inv, secret) = w.new_invite(&owner, 0, true, vec![], 100);
     let joiner = user(&mut w.keys);
     assert_eq!(w.join(&joiner, &inv, &secret), Err(GuildError::InvalidInvite("this invite needs an admission_approve")));
-    w.ok(&joiner, EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: cryptiom_core::Head::new(3, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec![], wraps: vec![] });
+    w.ok(&joiner, EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: shared_core::Head::new(3, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec![], wraps: vec![] });
 
     let nobody = user(&mut w.keys);
     let (open_inv, open_secret) = w.new_invite(&owner, 0, false, vec![], 100);
@@ -102,7 +102,7 @@ fn an_application_answers_the_questions_waits_in_a_queue_and_is_accepted_or_turn
     assert_eq!(w.state.application_questions(), &questions[..]);
 
     // An application must answer every question.
-    let request = |answers: Vec<String>| EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: cryptiom_core::Head::new(3, [1; 32]), certs: vec![vec![1]], answers, wraps: vec![] };
+    let request = |answers: Vec<String>| EventBody::JoinRequest { invite_id: inv.invite_id, account_log_head: shared_core::Head::new(3, [1; 32]), certs: vec![vec![1]], answers, wraps: vec![] };
     assert!(w.submit(&applicant, request(vec!["only one".into()])).is_err());
     let answers = vec!["I like it".to_owned(), "a friend".to_owned()];
     w.ok(&applicant, request(answers.clone()));

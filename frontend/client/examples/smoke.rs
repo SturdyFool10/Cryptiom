@@ -1,8 +1,8 @@
-//! Two accounts talk through a real, running server: `cargo run -p cryptiom-client --example smoke -- <identity link> <guild link> <setup code of a brand-new server, or a realm invite code>`.
+//! Two accounts talk through a real, running server: `cargo run -p frontend-client --example smoke -- <identity link> <guild link> <setup code of a brand-new server, or a realm invite code>`.
 //! A quick check that a deployment works end to end. Uses throw-away profiles in the temp directory.
 //! Every failure says which step failed and why, so an operator can act on it; the exit code is 1.
 
-use cryptiom_client::Client;
+use frontend_client::Client;
 
 /// Adds the step that failed to an error.
 trait Step<T> {
@@ -68,7 +68,7 @@ fn run(dir: &std::path::Path, identity: &str, guild: &str, code: &str, voice: bo
 
     // Voice, if the deployment has a relay (a fourth argument of "voice" asks for it).
     if voice {
-        use cryptiom_client::audio::SyntheticAudio;
+        use frontend_client::audio::SyntheticAudio;
         let lounge = alice.add_voice_channel(&gid, "lounge").step("alice making a voice channel")?;
         bob.poll().step("bob seeing the voice channel")?;
         let (mic, _) = SyntheticAudio::new(Some(440.0));
@@ -81,7 +81,7 @@ fn run(dir: &std::path::Path, identity: &str, guild: &str, code: &str, voice: bo
             bob.poll().step("bob polling during the call")?;
         }
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        let loud = heard.lock().map_or(0, |h| h.iter().filter(|(_, p)| cryptiom_client::media::level(p) > 0.1).count());
+        let loud = heard.lock().map_or(0, |h| h.iter().filter(|(_, p)| frontend_client::media::level(p) > 0.1).count());
         check(loud >= 15, format!("bob hearing alice through the relay (heard {loud} loud frames, need 15; is UDP reachable between the clients and the relay?)"))?;
         let _ = alice.leave_call();
         let _ = bob.leave_call();

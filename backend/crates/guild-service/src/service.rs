@@ -1,13 +1,13 @@
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, GuildScope, Head, ProtocolError, UtcMicros, time};
-use cryptiom_eventing::{Event, EventPublisher};
-use cryptiom_guild_state::{GuildEvent, GuildState, Permissions};
-use cryptiom_messaging::{Accepted, EpochView, Header, Receipt, SecurityMode, SubmissionCtx, VisibleKind, peek_header, validate_submission};
-use cryptiom_rate_limit::{Operation, RateLimiter, Request, Scope};
-use cryptiom_storage::{BlobMeta, GuildBackend, NewMessage, ReportRecord, StoredMessage};
+use shared_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, GuildScope, Head, ProtocolError, UtcMicros, time};
+use eventing::{Event, EventPublisher};
+use guild_state::{GuildEvent, GuildState, Permissions};
+use messaging::{Accepted, EpochView, Header, Receipt, SecurityMode, SubmissionCtx, VisibleKind, peek_header, validate_submission};
+use rate_limit::{Operation, RateLimiter, Request, Scope};
+use storage::{BlobMeta, GuildBackend, NewMessage, ReportRecord, StoredMessage};
 
 use crate::directory::DeviceDirectory;
 
@@ -21,7 +21,7 @@ pub struct Session {
 }
 
 pub struct GuildServiceConfig {
-    pub installation_key: cryptiom_server_trust::InstallationKey,
+    pub installation_key: server_trust::InstallationKey,
 }
 
 /// The server's view of each channel's epochs (RFC 0001 sections 10.4 and 11.4 step 4).
@@ -30,7 +30,7 @@ pub struct ChannelEpochs {
     views: Mutex<HashMap<(GuildId, ChannelId), EpochView>>,
 }
 
-use cryptiom_constants::backend::guild_service::service::PREVIOUS_EPOCH_GRACE_MICROS;
+use constants::backend::guild_service::service::PREVIOUS_EPOCH_GRACE_MICROS;
 
 impl ChannelEpochs {
     pub fn view(&self, guild: &GuildId, channel: &ChannelId) -> Option<EpochView> {
@@ -68,11 +68,11 @@ pub struct GuildService<S> {
     store: Arc<S>,
     publisher: Arc<dyn EventPublisher>,
     directory: Arc<DeviceDirectory>,
-    installation: cryptiom_server_trust::InstallationKey,
+    installation: server_trust::InstallationKey,
     limiter: Mutex<RateLimiter<(Operation, Scope)>>,
     states: Mutex<HashMap<GuildId, GuildState>>,
     /// Which guild an invite is in, learned as invites are looked up (an invite id is derived from its code, so it cannot be guessed to be enumerated).
-    invite_index: Mutex<HashMap<cryptiom_invites::InviteId, GuildId>>,
+    invite_index: Mutex<HashMap<shared_invites::InviteId, GuildId>>,
     /// When the guilds were last searched for an invite no index entry named, and how many searches that second: a search of every guild is the one costly thing a stranger can ask for.
     invite_scans: Mutex<(i64, u32)>,
     epochs: ChannelEpochs,
@@ -88,14 +88,14 @@ pub struct GuildService<S> {
     recovery: Mutex<Option<(UtcMicros, UtcMicros)>>,
 }
 
-use cryptiom_constants::backend::guild_service::service::MAX_GROUP_INFO;
-use cryptiom_constants::backend::guild_service::service::MAX_MLS_MESSAGE;
+use constants::backend::guild_service::service::MAX_GROUP_INFO;
+use constants::backend::guild_service::service::MAX_MLS_MESSAGE;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
 }
 
-fn store_err(e: cryptiom_storage::StoreError) -> ProtocolError {
+fn store_err(e: storage::StoreError) -> ProtocolError {
     perr(e.code(), &e.to_string())
 }
 
@@ -141,13 +141,13 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     }
 
     /// The key that signs this server's media tickets; a relay is configured to trust it.
-    pub fn installation_public_key(&self) -> cryptiom_crypto_suite::sign::VerifyingKey {
+    pub fn installation_public_key(&self) -> crypto_suite::sign::VerifyingKey {
         self.installation.public()
     }
 
     /// For tests: the guild's current head and the kind of every event in its log, oldest first.
     #[doc(hidden)]
-    pub fn state_for_test(&self, guild: &GuildId) -> Result<(cryptiom_core::Head, Vec<&'static str>), ProtocolError> {
+    pub fn state_for_test(&self, guild: &GuildId) -> Result<(shared_core::Head, Vec<&'static str>), ProtocolError> {
         let events = self.store.guild_log(&GuildScope::new(*guild), None, 100_000).map_err(store_err)?;
         let kinds = events.iter().map(|e| e.body.kind_name()).collect();
         Ok((self.state(guild)?.head(), kinds))
@@ -170,7 +170,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.media.get()
     }
 
-    pub(crate) fn installation_signing_key(&self) -> &cryptiom_crypto_suite::sign::SigningKey {
+    pub(crate) fn installation_signing_key(&self) -> &crypto_suite::sign::SigningKey {
         self.installation.signing_key()
     }
 
@@ -261,7 +261,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
     fn rate_limit(&self, req: &Request) -> Result<(), ProtocolError> {
         let now = self.directory.now().as_unix_micros();
-        cryptiom_rate_limit::check(&mut self.limiter.lock_or_recover(), now, req).map_err(|d| ProtocolError {
+        rate_limit::check(&mut self.limiter.lock_or_recover(), now, req).map_err(|d| ProtocolError {
             retry_after_ms: Some(d.retry_after_ms),
             scope: Some(if d.cooldown { "cooldown" } else { "account" }.to_owned()),
             ..perr(ErrorCode::RateLimited, "rate limited")
@@ -298,7 +298,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
     /// The signed invite with this id, for someone who holds its code and so can ask for it by id without being a member (or signed in): they check it against
     /// the code themselves, which is what makes it safe to hand to anyone. Revoked, expired and used-up invites are not found.
-    pub fn find_invite(&self, id: &cryptiom_invites::InviteId) -> Result<cryptiom_invites::Invite, ProtocolError> {
+    pub fn find_invite(&self, id: &shared_invites::InviteId) -> Result<shared_invites::Invite, ProtocolError> {
         let missing = || perr(ErrorCode::NotFound, "no such invite");
         let now = self.directory.now();
         let usable = |state: &GuildState| {
@@ -315,7 +315,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
                 *scans = (second, 0);
             }
             scans.1 += 1;
-            if scans.1 > cryptiom_constants::backend::guild_service::invites::SCANS_PER_SECOND {
+            if scans.1 > constants::backend::guild_service::invites::SCANS_PER_SECOND {
                 return Err(ProtocolError { retry_after_ms: Some(1000), ..perr(ErrorCode::RateLimited, "too many invite lookups") });
             }
         }
@@ -363,7 +363,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         self.refuse_while_recovering(Some(ev.client_sent_at))?;
         // Adding emoji and sounds is not throttled: a guild may have as many as it likes, and importing a whole set must not take an hour. Only
         // members the guild trusted with the right to add (checked below, by the state) get that far.
-        if !matches!(ev.body, cryptiom_guild_state::EventBody::ExpressionUpsert { .. }) {
+        if !matches!(ev.body, guild_state::EventBody::ExpressionUpsert { .. }) {
             self.rate_limit(&Request { op: Operation::GuildEvent, account: session.account, device: session.device, channel: None, guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
         }
 
@@ -379,14 +379,14 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let head = state.head();
         // A removal ends the old epoch for the removed party: until a newer epoch is published, nothing
         // may be accepted under the current one (RFC 0001 section 10.5).
-        if matches!(ev.body, cryptiom_guild_state::EventBody::Remove { .. } | cryptiom_guild_state::EventBody::Ban { .. } | cryptiom_guild_state::EventBody::Leave) {
+        if matches!(ev.body, guild_state::EventBody::Remove { .. } | guild_state::EventBody::Ban { .. } | guild_state::EventBody::Leave) {
             for c in state.channels().map(|c| c.id).collect::<Vec<_>>() {
                 let _ = self.epoch_view(guild, &c);
                 self.epochs.mark_removal_pending(*guild, c);
             }
         }
         // A single-shard channel's epoch advances with the `shard_commit` that carries the new `ces_commit`.
-        if let cryptiom_guild_state::EventBody::ShardCommit { channel_id, shard_epoch, ces_commit: Some(_), .. } = &ev.body {
+        if let guild_state::EventBody::ShardCommit { channel_id, shard_epoch, ces_commit: Some(_), .. } = &ev.body {
             let pending = self.epoch_view(guild, channel_id)?.is_some_and(|v| v.removal_pending);
             if self.epoch_view(guild, channel_id)?.is_none_or(|v| *shard_epoch > v.current) {
                 self.epochs.advance(*guild, *channel_id, *shard_epoch, self.directory.now(), pending);
@@ -459,7 +459,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         };
         let now = self.directory.now();
 
-        let lookup_hash = |_: &cryptiom_core::MessageId| stored_hash;
+        let lookup_hash = |_: &shared_core::MessageId| stored_hash;
         let lookup_author = |_: &[u8; 16]| target_author;
         let rate = |h: &Header| {
             self.rate_limit(&Request { op, account: h.sender, device: h.sender_device, channel: Some(h.channel_id), guild: Some(*guild), override_limit: None, slow_mode_secs: slow })
@@ -483,7 +483,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
         let accepted_at = self.directory.now();
         let guild_seq = state.head().seq;
-        let sign = |d: &cryptiom_storage::ReceiptDraft| Receipt::issue(self.installation.signing_key(), d.message_id, d.channel_id, d.channel_seq, envelope, now, accepted_at, guild_seq, &d.prev_chain_hash);
+        let sign = |d: &storage::ReceiptDraft| Receipt::issue(self.installation.signing_key(), d.message_id, d.channel_id, d.channel_seq, envelope, now, accepted_at, guild_seq, &d.prev_chain_hash);
         let out = self.store.accept(&scope, &NewMessage { header: &header, envelope, received_at: now, accepted_at, guild_seq }, &sign).map_err(store_err)?;
 
         if !out.duplicate {
@@ -493,7 +493,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
                     VisibleKind::Delete => {
                         self.store.tombstone(&scope, &target).map_err(store_err)?;
                         // Blobs bound to a deleted message go with it (RFC 0001 section 15.2).
-                        self.store.delete_blobs_for_message(&scope, &cryptiom_core::MessageId::from_bytes(target)).map_err(store_err)?;
+                        self.store.delete_blobs_for_message(&scope, &shared_core::MessageId::from_bytes(target)).map_err(store_err)?;
                     }
                     VisibleKind::Pin => {
                         self.store.set_pinned(&scope, &target, true).map_err(store_err)?;
@@ -544,7 +544,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     }
 }
 
-impl<S: GuildBackend + 'static> cryptiom_delivery::Audience for GuildService<S> {
+impl<S: GuildBackend + 'static> delivery::Audience for GuildService<S> {
     fn viewers(&self, guild: &GuildId, channel: &ChannelId) -> Result<Vec<AccountRef>, ProtocolError> {
         GuildService::viewers(self, guild, channel)
     }
@@ -555,17 +555,17 @@ impl<S: GuildBackend + 'static> cryptiom_delivery::Audience for GuildService<S> 
 }
 
 /// Largest attachment accepted by default (RFC 0001 section 15.1; operators set the ceiling).
-pub const MAX_ATTACHMENT_BYTES: usize = cryptiom_attachments::MAX_STORED_BYTES;
+pub const MAX_ATTACHMENT_BYTES: usize = shared_attachments::MAX_STORED_BYTES;
 /// What `begin_upload` has checked, for `finish_upload` to store.
 pub struct UploadSlot {
     scope: GuildScope,
     meta: BlobMeta,
 }
 
-pub use cryptiom_constants::backend::guild_service::service::UPLOAD_BYTES_PER_HOUR;
-pub use cryptiom_constants::backend::guild_service::service::UNBOUND_UPLOAD_TTL_MICROS;
-use cryptiom_constants::backend::guild_service::service::MAX_REPORT_BYTES;
-pub use cryptiom_constants::backend::guild_service::service::MAX_EXPRESSION_BYTES;
+pub use constants::backend::guild_service::service::UPLOAD_BYTES_PER_HOUR;
+pub use constants::backend::guild_service::service::UNBOUND_UPLOAD_TTL_MICROS;
+use constants::backend::guild_service::service::MAX_REPORT_BYTES;
+pub use constants::backend::guild_service::service::MAX_EXPRESSION_BYTES;
 
 impl<S: GuildBackend + 'static> GuildService<S> {
     fn require_in_channel(&self, session: &Session, guild: &GuildId, channel: &ChannelId, need: Permissions) -> Result<GuildState, ProtocolError> {
@@ -607,9 +607,9 @@ impl<S: GuildBackend + 'static> GuildService<S> {
     /// server never learns the file's content, name or key: it is ciphertext, written to disk as it arrives).
     pub fn finish_upload(&self, slot: UploadSlot, source: &mut dyn std::io::Read) -> Result<(), ProtocolError> {
         match self.store.put_blob_stream(&slot.scope, &slot.meta, source).map_err(store_err)? {
-            cryptiom_storage::BlobWrite::Stored => Ok(()),
-            cryptiom_storage::BlobWrite::WrongHash => Err(perr(ErrorCode::Forbidden, "the upload does not hash to its declared id")),
-            cryptiom_storage::BlobWrite::WrongLength => Err(perr(ErrorCode::Forbidden, "the upload is not the length it was declared to be")),
+            storage::BlobWrite::Stored => Ok(()),
+            storage::BlobWrite::WrongHash => Err(perr(ErrorCode::Forbidden, "the upload does not hash to its declared id")),
+            storage::BlobWrite::WrongLength => Err(perr(ErrorCode::Forbidden, "the upload is not the length it was declared to be")),
         }
     }
 
@@ -625,11 +625,11 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         if bytes.is_empty() || bytes.len() > MAX_EXPRESSION_BYTES {
             return Err(perr(ErrorCode::PayloadTooLarge, "an emoji or sound file is over the size limit"));
         }
-        cryptiom_attachments::verify_upload(&hash, bytes).map_err(|_| perr(ErrorCode::Forbidden, "the upload does not hash to its declared id"))?;
+        shared_attachments::verify_upload(&hash, bytes).map_err(|_| perr(ErrorCode::Forbidden, "the upload does not hash to its declared id"))?;
         // No rate limit and no count limit: only members the guild trusted with CREATE_EXPRESSIONS get this far.
         // Stored like an attachment that is already bound to something, so the 24-hour sweep leaves it alone: its "channel" is the guild's own id
         // and its "message" is the start of its hash.
-        let message = cryptiom_core::MessageId::from_bytes(cryptiom_core::prefix(&hash));
+        let message = shared_core::MessageId::from_bytes(shared_core::prefix(&hash));
         let meta = BlobMeta { id: hash, channel: ChannelId::from_bytes(*guild.as_bytes()), uploader: session.account, len: bytes.len() as u64, message: Some(message), created_at: self.directory.now() };
         self.store.put_blob(&GuildScope::new(*guild), &meta, bytes).map_err(store_err)
     }
@@ -646,7 +646,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 
     /// Binds an upload to an accepted message by the same account. For encrypted messages the server
     /// cannot see attachment ids inside the ciphertext, so the client binds explicitly after acceptance.
-    pub fn bind_attachment(&self, session: &Session, guild: &GuildId, id: &[u8; 32], message: &cryptiom_core::MessageId) -> Result<(), ProtocolError> {
+    pub fn bind_attachment(&self, session: &Session, guild: &GuildId, id: &[u8; 32], message: &shared_core::MessageId) -> Result<(), ProtocolError> {
         self.authenticate(session)?;
         let scope = GuildScope::new(*guild);
         let meta = self.store.blob_meta(&scope, id).map_err(store_err)?.ok_or_else(|| perr(ErrorCode::NotFound, "unknown attachment"))?;
@@ -707,7 +707,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             return Err(Self::refusal(&state, &session.account, "membership"));
         }
         self.rate_limit(&Request { op: Operation::Report, account: session.account, device: session.device, channel: None, guild: Some(*guild), override_limit: None, slow_mode_secs: None })?;
-        let id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;
+        let id: [u8; 16] = crypto_suite::random::array().map_err(|_| perr(ErrorCode::Forbidden, "no randomness"))?;
         let rec = ReportRecord { id, destination, reporter: session.account, enc, ciphertext, created_at: self.directory.now() };
         // The one thing the server is told in the open about a report: which message, so its timer can start over if its channel's messages expire.
         if let Some((channel, message)) = about {
@@ -749,7 +749,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         let key = self.directory.active_key(&session.account, &session.device).ok_or_else(|| perr(ErrorCode::Unauthenticated, "unknown, expired, or revoked device"))?;
         let state = self.require_in_channel(session, guild, channel, Permissions::VIEW_CHANNEL)?;
         self.refuse_if_moved(&state)?;
-        let rec = cryptiom_group_keys::epoch::ChannelEpochRecord::decode(bytes).map_err(|e| perr(ErrorCode::UnsupportedCriticalField, &e.to_string()))?;
+        let rec = group_keys::epoch::ChannelEpochRecord::decode(bytes).map_err(|e| perr(ErrorCode::UnsupportedCriticalField, &e.to_string()))?;
         if rec.channel_id != *channel || rec.distributor != session.account || rec.distributor_device != session.device {
             return Err(perr(ErrorCode::Forbidden, "the record names another channel or distributor"));
         }

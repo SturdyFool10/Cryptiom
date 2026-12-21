@@ -4,8 +4,8 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn people_from_two_realms_share_a_guild_and_verify_each_other() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let f = start_federated().await;
     let id_link = |s: &System| Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     let (link_a, link_b) = (id_link(&f.a), id_link(&f.b));
@@ -40,8 +40,8 @@ async fn people_from_two_realms_share_a_guild_and_verify_each_other() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_guild_accepts_any_realm_except_the_ones_it_denies() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     for deny_b in [false, true] {
         let f = start_open_federated(deny_b).await;
         let id_link = |s: &System| Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
@@ -75,8 +75,8 @@ async fn a_guild_accepts_any_realm_except_the_ones_it_denies() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn people_on_different_realms_can_message_each_other_from_a_shared_guild() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let f = start_federated().await;
     // The two Identity Servers are connected to each other (their operators did this).
     f.a.federate(&[&f.b]);

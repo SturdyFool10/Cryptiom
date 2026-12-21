@@ -5,7 +5,7 @@ use super::*;
 impl<T: Transport> GuildServer<T> {
     /// Asks this guild's server to ping this account, through its realm, about what names it (or about everything, per `level`). `token` is
     /// the one the account's realm made for this guild. Renewing is the same call; the server forgets a subscription after two days.
-    pub fn ping_subscribe(&mut self, s: &GuildSession, guild: &GuildId, token: [u8; 32], level: cryptiom_pings::Level) -> Result<()> {
+    pub fn ping_subscribe(&mut self, s: &GuildSession, guild: &GuildId, token: [u8; 32], level: shared_pings::Level) -> Result<()> {
         let body = cbor::encode(&Obj::new().put(0, token.as_slice()).put(1, level.code()).build()).map_err(local)?;
         check(self.call("PUT", &format!("/v1/guilds/{}/pings", hex(guild.as_bytes())), Some(&s.token), &body)?, &[204]).map(|_| ())
     }

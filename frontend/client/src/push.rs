@@ -12,15 +12,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cryptiom_core::{ChannelId, GuildId, MutexExt};
-use cryptiom_crypto_suite::sign::Signature;
-use cryptiom_pinned_tls::enroll::Enrollment;
-use cryptiom_wire::{Obj, Reader, Value, cbor};
+use shared_core::{ChannelId, GuildId, MutexExt};
+use crypto_suite::sign::Signature;
+use pinned_tls::enroll::Enrollment;
+use wire::{Obj, Reader, Value, cbor};
 use tungstenite::Message;
 
 use crate::{ClientError, Result};
 
-use cryptiom_constants::frontend::client::push::{BEAT, FRAME_MAX, LOOK, MAX_WAIT, MIN_WAIT, SUBPROTOCOL};
+use constants::frontend::client::push::{BEAT, FRAME_MAX, LOOK, MAX_WAIT, MIN_WAIT, SUBPROTOCOL};
 
 // The gateway's ops (RFC 0001 section 6.5), the ones this side uses.
 const OP_HELLO: u64 = 0;
@@ -200,8 +200,8 @@ fn session(server: &Enrollment, stop: &AtomicBool, token: &Mutex<String>, subs: 
             OP_HELLO if !identified => {
                 // The server proves it is the one pinned, for this connection, before it is told who this is.
                 let proof: [u8; 64] = data.and_then(|d| d.get(2)).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or_else(|| net("HELLO has no proof"))?;
-                cryptiom_server_trust::verify_proof(&pinned, &exporter, &Signature::from_bytes(proof)).map_err(|_| ClientError::WrongServer("the gateway's binding proof does not verify"))?;
-                let t: [u8; 32] = cryptiom_core::hex::decode_array(&token.lock_or_recover()).ok_or_else(|| net("the session token is not usable"))?;
+                server_trust::verify_proof(&pinned, &exporter, &Signature::from_bytes(proof)).map_err(|_| ClientError::WrongServer("the gateway's binding proof does not verify"))?;
+                let t: [u8; 32] = shared_core::hex::decode_array(&token.lock_or_recover()).ok_or_else(|| net("the session token is not usable"))?;
                 ws.send(frame(OP_IDENTIFY, Some(Obj::new().put(0, t).build()))).map_err(net)?;
             }
             OP_READY => identified = true,

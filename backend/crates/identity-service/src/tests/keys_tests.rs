@@ -23,7 +23,7 @@ fn a_registration_must_name_the_reserved_account_and_include_a_recovery_kit() {
         verifiers,
         realm_invite_code: Some(b"c2".to_vec()),
         pow_nonce: None,
-        eula_version: cryptiom_eula::VERSION,
+        eula_version: eula::VERSION,
         application: vec![],
         ip_prefix_key: [1; 16],
     };

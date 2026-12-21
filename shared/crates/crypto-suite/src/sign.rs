@@ -1,19 +1,19 @@
 //! Ed25519 signatures with RFC 0001 domain separation (sections 5.4 and 7.1).
 //!
-//! Every signature goes through [`cryptiom_wire::signing_preimage`], so a signature made for one
+//! Every signature goes through [`wire::signing_preimage`], so a signature made for one
 //! object label cannot verify as another. Verification is strict (RFC 8032 section 5.1.7 with
 //! small-order and non-canonical points rejected), which removes signature malleability.
 
-use cryptiom_core::DeviceId;
-use cryptiom_wire::{Label, Value, cbor, signing_preimage};
+use shared_core::DeviceId;
+use wire::{Label, Value, cbor, signing_preimage};
 use ed25519_dalek::Signer;
 use zeroize::ZeroizeOnDrop;
 
 use crate::CryptoError;
 
-pub use cryptiom_constants::shared::crypto_suite::sign::PUBLIC_KEY_LEN;
-pub use cryptiom_constants::shared::crypto_suite::sign::SECRET_KEY_LEN;
-pub use cryptiom_constants::shared::crypto_suite::sign::SIGNATURE_LEN;
+pub use constants::shared::crypto_suite::sign::PUBLIC_KEY_LEN;
+pub use constants::shared::crypto_suite::sign::SECRET_KEY_LEN;
+pub use constants::shared::crypto_suite::sign::SIGNATURE_LEN;
 
 #[derive(ZeroizeOnDrop)]
 pub struct SigningKey(ed25519_dalek::SigningKey);
@@ -142,10 +142,10 @@ pub fn verify_map(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_wire::PROTOCOL_VERSION as V;
+    use wire::PROTOCOL_VERSION as V;
 
     fn hex(s: &str) -> Vec<u8> {
-        cryptiom_core::hex::decode(s).unwrap()
+        shared_core::hex::decode(s).unwrap()
     }
 
     /// RFC 8032 section 7.1, test 1: the key and the raw (empty-message) signature. This checks the

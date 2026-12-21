@@ -60,7 +60,7 @@ impl Parts {
     }
 }
 
-/// Everything logged also goes to the console that the settings page shows (see `cryptiom-console`).
+/// Everything logged also goes to the console that the settings page shows (see `frontend-console`).
 struct ToConsole;
 
 impl<S: Subscriber> tracing_subscriber::Layer<S> for ToConsole {
@@ -69,17 +69,17 @@ impl<S: Subscriber> tracing_subscriber::Layer<S> for ToConsole {
         let mut parts = Parts::default();
         event.record(&mut parts);
         let level = match *meta.level() {
-            tracing::Level::TRACE => cryptiom_console::Level::Trace,
-            tracing::Level::DEBUG => cryptiom_console::Level::Debug,
-            tracing::Level::INFO => cryptiom_console::Level::Info,
-            tracing::Level::WARN => cryptiom_console::Level::Warn,
-            tracing::Level::ERROR => cryptiom_console::Level::Error,
+            tracing::Level::TRACE => frontend_console::Level::Trace,
+            tracing::Level::DEBUG => frontend_console::Level::Debug,
+            tracing::Level::INFO => frontend_console::Level::Info,
+            tracing::Level::WARN => frontend_console::Level::Warn,
+            tracing::Level::ERROR => frontend_console::Level::Error,
         };
         let mut message = std::mem::take(&mut parts.message);
         for (name, value) in &parts.rest {
             message.push_str(&format!(" {name}={value}"));
         }
-        cryptiom_console::log(level, parts.place(meta), message);
+        frontend_console::log(level, parts.place(meta), message);
     }
 }
 

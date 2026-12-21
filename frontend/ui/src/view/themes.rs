@@ -11,42 +11,42 @@ pub(super) struct ThemeWork {
 }
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::themes::ROW;
-use cryptiom_constants::frontend::ui::view::themes::CARD_SQUARE;
-use cryptiom_constants::frontend::ui::view::themes::LIST_HEIGHT;
-use cryptiom_constants::frontend::ui::view::themes::DROP_WIDTH;
+use constants::frontend::ui::view::themes::ROW;
+use constants::frontend::ui::view::themes::CARD_SQUARE;
+use constants::frontend::ui::view::themes::LIST_HEIGHT;
+use constants::frontend::ui::view::themes::DROP_WIDTH;
 
 impl ClientView {
     /// The body of the Theme group: the dropdown and the buttons for the themes folder.
     pub(super) fn theme_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        if self.theme_editor.is_some() {
+        if self.pages.theme_editor.is_some() {
             self.theme_editor_body(ui, t);
             return;
         }
         ui.text("Themes are all free. The choice is kept on this computer. Gradient themes show a gradient behind the window.", &text(t, 13, true));
         let hot = ui.hovered("theme.drop");
         {
-            let _button = ui.element(&ElementDesc::new().id("theme.drop".into()).width(Sizing::Fixed(DROP_WIDTH)).height(Sizing::Fixed(38.0)).direction(Direction::LeftToRight).child_gap(8).padding(Padding::symmetric(12, 0)).background(c(if hot { t.hover } else { t.raised })).border(Border::all(c(if self.theme_menu { t.accent } else { t.divider }), 1)).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
+            let _button = ui.element(&ElementDesc::new().id("theme.drop".into()).width(Sizing::Fixed(DROP_WIDTH)).height(Sizing::Fixed(38.0)).direction(Direction::LeftToRight).child_gap(8).padding(Padding::symmetric(12, 0)).background(c(if hot { t.hover } else { t.raised })).border(Border::all(c(if self.pages.theme_menu { t.accent } else { t.divider }), 1)).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
             self.theme_swatch(ui, "theme.drop.swatch", &self.theme.clone(), 26.0);
             {
                 let _name = ui.element(&ElementDesc::new().id("theme.drop.name".into()).width(Sizing::Grow).height(Sizing::Fit));
                 ui.text(&self.theme.name, &TextStyle { wrap: sturdy::ui::TextWrap::None, ..text(t, 14, false) });
             }
-            self.icons.draw(ui, "theme.drop.chevron", if self.theme_menu { Icon::ChevronDown } else { Icon::ChevronRight }, t.text_muted, 16.0);
+            self.icons.draw(ui, "theme.drop.chevron", if self.pages.theme_menu { Icon::ChevronDown } else { Icon::ChevronRight }, t.text_muted, 16.0);
         }
         if ui.clicked("theme.drop") {
-            self.theme_menu = !self.theme_menu;
-            if self.theme_menu {
+            self.pages.theme_menu = !self.pages.theme_menu;
+            if self.pages.theme_menu {
                 self.clear("theme.search");
                 // Typing goes to the search box at once.
-                self.fields.entry("theme.search".to_owned()).or_default().set_focused(true);
+                self.inputs.fields.entry("theme.search".to_owned()).or_default().set_focused(true);
             }
         }
-        if self.theme_menu {
+        if self.pages.theme_menu {
             self.theme_list(ui, t);
         }
-        let mine = self.themes.len().saturating_sub(cryptiom_client_model::theme::builtin().len());
-        ui.text(&format!("{} themes, {mine} of them yours.", self.themes.len()), &text(t, 12, true));
+        let mine = self.appearance.themes.len().saturating_sub(client_model::theme::builtin().len());
+        ui.text(&format!("{} themes, {mine} of them yours.", self.appearance.themes.len()), &text(t, 12, true));
         if let Some(dir) = text_settings::themes_dir() {
             ui.text(&format!("Your own themes go in {} as .json files, one theme each.", dir.display()), &text(t, 12, true));
         }
@@ -84,10 +84,10 @@ impl ClientView {
     /// Reads the themes folder again, after writing `export` into it first if there is one (the theme, and whether it came from the editor, which closes
     /// when the theme is saved). Runs off the window thread; `jobs_tick` takes the answer. One at a time.
     pub(super) fn start_themes_job(&mut self, export: Option<(Theme, bool)>) {
-        if self.themes_job.is_some() {
+        if self.pages.themes_job.is_some() {
             return;
         }
-        self.themes_job = Some(exec::job(move || match export {
+        self.pages.themes_job = Some(exec::job(move || match export {
             Some((theme, from_editor)) => match text_settings::export_theme(&theme) {
                 Ok(file) => ThemeWork { notice: Some(format!("Saved the theme to {}", file.display())), themes: Some(text_settings::load_themes()), saved_from_editor: from_editor },
                 Err(e) => ThemeWork { notice: Some(e), themes: None, saved_from_editor: false },
@@ -118,14 +118,14 @@ impl ClientView {
     /// The engine effect that draws a gradient theme's gradient on its card (made once per theme, again if the theme's gradient changes).
     fn swatch_effect(&mut self, theme: &Theme) -> Option<sturdy::ui_effects::UiEffect> {
         let g = theme.gradient.as_ref()?;
-        if let Some((made_for, effect)) = self.theme_effects.get(&theme.name) {
+        if let Some((made_for, effect)) = self.appearance.theme_effects.get(&theme.name) {
             if made_for.colors == g.colors && made_for.angle == g.angle {
                 return Some(effect.clone());
             }
         }
         match gradient_effect(g, 100) {
             Ok(effect) => {
-                self.theme_effects.insert(theme.name.clone(), (g.clone(), effect.clone()));
+                self.appearance.theme_effects.insert(theme.name.clone(), (g.clone(), effect.clone()));
                 Some(effect)
             }
             Err(e) => {
@@ -138,11 +138,11 @@ impl ClientView {
     /// The open dropdown: a search box and the themes whose names have what was typed, only the rows in view drawn.
     fn theme_list(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         if ui.clicked_outside("theme.pop") && !ui.hovered("theme.drop") {
-            self.theme_menu = false;
+            self.pages.theme_menu = false;
             return;
         }
         let query = self.value("theme.search").trim().to_lowercase();
-        let shown: Vec<usize> = (0..self.themes.len()).filter(|&i| query.is_empty() || self.themes[i].name.to_lowercase().contains(&query)).collect();
+        let shown: Vec<usize> = (0..self.appearance.themes.len()).filter(|&i| query.is_empty() || self.appearance.themes[i].name.to_lowercase().contains(&query)).collect();
         let mut chosen: Option<usize> = None;
         // The card is its padding, the search box and the list; the list shrinks (and scrolls) when the window has no room for all of it.
         let list_wanted = LIST_HEIGHT.min(shown.len().max(1) as f32 * ROW);
@@ -164,10 +164,10 @@ impl ClientView {
                 }
                 for &i in &shown[first..last] {
                     let id = format!("theme.row.{i}");
-                    let (on, hot) = (self.themes[i].name == self.theme.name, ui.hovered(&id));
+                    let (on, hot) = (self.appearance.themes[i].name == self.theme.name, ui.hovered(&id));
                     {
                         let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fixed(ROW)).direction(Direction::LeftToRight).child_gap(10).padding(Padding::symmetric(8, 6)).background(c(if on { t.selected } else if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
-                        let theme = self.themes[i].clone();
+                        let theme = self.appearance.themes[i].clone();
                         self.theme_swatch(ui, &format!("{id}.swatch"), &theme, CARD_SQUARE);
                         {
                             let _words = ui.element(&ElementDesc::new().id(format!("{id}.words")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2));
@@ -189,11 +189,11 @@ impl ClientView {
             }
         }
         if let Some(i) = chosen {
-            let theme = self.themes[i].clone();
+            let theme = self.appearance.themes[i].clone();
             // One atomic switch for every thread; the frame after this one draws with it.
-            cryptiom_client_model::theme::store().set(theme.clone());
+            client_model::theme::store().set(theme.clone());
             self.theme = std::sync::Arc::new(theme);
-            self.theme_menu = false;
+            self.pages.theme_menu = false;
             self.clear("theme.search");
             self.save_settings();
         }

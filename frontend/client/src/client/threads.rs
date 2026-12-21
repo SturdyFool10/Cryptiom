@@ -5,7 +5,7 @@ use super::*;
 impl Client {
     /// What a thread says about itself (its name, whether it is private, its members, whether it is put away), if the channel has told this device.
     pub(super) fn thread_row(&self, guild: &GuildId, channel: &ChannelId, thread: &str) -> Option<(String, StoredSystem)> {
-        self.history(guild, channel).iter().find_map(|h| h.system.as_ref().filter(|s| s.kind == "thread" && s.subject == thread).map(|s| (h.sender.clone(), s.clone())))
+        self.history(guild, channel).iter().find_map(|h| h.system.as_ref().filter(|s| s.kind == "thread" && s.subject == thread).map(|s| (h.sender.clone(), (**s).clone())))
     }
 
     /// Writes in a thread. `thread` is the id of the message a public thread hangs from, or of a private thread. The first reply under a
@@ -105,7 +105,7 @@ impl Client {
         }
         let id: [u8; 16] = match (private, root.filter(|r| !r.is_empty())) {
             (false, Some(r)) => unhex(r)?,
-            _ => cryptiom_crypto_suite::random::array().map_err(local)?,
+            _ => crypto_suite::random::array().map_err(local)?,
         };
         let me = self.my_sender_id();
         let mut all: Vec<String> = members.iter().filter(|m| **m != me).cloned().collect();

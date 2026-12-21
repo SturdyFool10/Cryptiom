@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-pinned-tls"
+name = "pinned-tls"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,10 +9,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
+constants = { workspace = true }
 base64 = { workspace = true }
-cryptiom-server-trust = { workspace = true }
-cryptiom-wire = { workspace = true }
+server-trust = { workspace = true }
+wire = { workspace = true }
 rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 thiserror = { workspace = true }

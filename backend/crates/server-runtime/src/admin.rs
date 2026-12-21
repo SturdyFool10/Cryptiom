@@ -9,10 +9,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use cryptiom_adapter_sqlite::SqliteStore;
-use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
-use cryptiom_guild_service::DeviceDirectory;
-use cryptiom_identity_service::IdentityService;
+use adapter_sqlite::SqliteStore;
+use shared_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
+use guild_service::DeviceDirectory;
+use identity_service::IdentityService;
 // Only the Unix admin socket reads and writes lines; elsewhere `serve` and `send` are stubs.
 #[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -22,17 +22,17 @@ pub struct AdminCtx {
     /// Present when this process also runs a Guild Server, so a suspension reaches it immediately.
     pub directory: Option<Arc<DeviceDirectory>>,
     /// Databases this process can snapshot, by name (`identity`, `guild`).
-    pub backups: Vec<(&'static str, Arc<dyn cryptiom_storage::Backup>)>,
+    pub backups: Vec<(&'static str, Arc<dyn storage::Backup>)>,
     /// When set, backups are sealed to this key and the plaintext copy is removed.
-    pub backup_key: Option<cryptiom_crypto_suite::hpke::HpkePublicKey>,
+    pub backup_key: Option<crypto_suite::hpke::HpkePublicKey>,
 }
 
 fn id16(s: &str) -> Option<[u8; 16]> {
-    cryptiom_core::hex::decode_array(s)
+    shared_core::hex::decode_array(s)
 }
 
 fn hex(b: &[u8]) -> String {
-    cryptiom_core::hex::encode(b)
+    shared_core::hex::encode(b)
 }
 
 fn account(issuer: &str, subject: &str) -> Option<AccountRef> {
@@ -41,7 +41,7 @@ fn account(issuer: &str, subject: &str) -> Option<AccountRef> {
 
 /// Snapshots a database to `dest`. With a backup key the snapshot goes to a private temporary file next
 /// to `dest`, is sealed into `dest`, and the plaintext is deleted; `dest` is never overwritten.
-pub fn write_backup(db: &dyn cryptiom_storage::Backup, dest: &Path, key: Option<&cryptiom_crypto_suite::hpke::HpkePublicKey>) -> Result<(), String> {
+pub fn write_backup(db: &dyn storage::Backup, dest: &Path, key: Option<&crypto_suite::hpke::HpkePublicKey>) -> Result<(), String> {
     let Some(key) = key else { return db.backup_to(dest).map_err(|e| e.to_string()) };
     if dest.exists() {
         return Err("the backup destination already exists".into());
@@ -57,7 +57,7 @@ pub fn write_backup(db: &dyn cryptiom_storage::Backup, dest: &Path, key: Option<
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         let out = opts.open(dest)?;
-        cryptiom_storage::backup_crypt::seal(std::io::BufReader::new(input), std::io::BufWriter::new(&out), key)?;
+        storage::backup_crypt::seal(std::io::BufReader::new(input), std::io::BufWriter::new(&out), key)?;
         out.sync_all()
     })();
     let _ = std::fs::remove_file(&tmp);
@@ -67,7 +67,7 @@ pub fn write_backup(db: &dyn cryptiom_storage::Backup, dest: &Path, key: Option<
     result.map_err(|e| e.to_string())
 }
 
-pub use cryptiom_constants::backend::server_runtime::admin::HELP;
+pub use constants::backend::server_runtime::admin::HELP;
 
 /// Runs one command line and returns the reply (`ok ...` or `error ...`).
 pub fn handle(ctx: &AdminCtx, line: &str) -> String {
@@ -181,9 +181,9 @@ pub async fn send(_socket_path: &Path, _command: &str) -> std::io::Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::InstallationId;
-    use cryptiom_crypto_suite::sign::SigningKey;
-    use cryptiom_identity_service::{IdentityConfig, RegistrationPolicy};
+    use shared_core::InstallationId;
+    use crypto_suite::sign::SigningKey;
+    use identity_service::{IdentityConfig, RegistrationPolicy};
 
     fn ctx() -> (AdminCtx, Arc<IdentityService<SqliteStore>>) {
         let svc = Arc::new(

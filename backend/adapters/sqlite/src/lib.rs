@@ -15,8 +15,8 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::Mutex;
 
-use cryptiom_storage::{Result, StoreError};
-use cryptiom_sql as sql;
+use storage::{Result, StoreError};
+use sql as sql;
 use rusqlite::Connection;
 
 mod encryption;
@@ -90,7 +90,7 @@ impl SqliteStore {
     /// For tests: throws away every guild event after `keep_seq`, as if the database had been restored from a backup
     /// taken then.
     #[doc(hidden)]
-    pub fn discard_guild_events_after_for_test(&self, guild: &cryptiom_core::GuildId, keep_seq: u64) -> cryptiom_storage::Result<()> {
+    pub fn discard_guild_events_after_for_test(&self, guild: &shared_core::GuildId, keep_seq: u64) -> storage::Result<()> {
         self.lock().execute(sql::store::TRIM_GUILD_EVENTS, rusqlite::params![guild.as_bytes(), keep_seq as i64]).map_err(be)?;
         Ok(())
     }
@@ -131,7 +131,7 @@ pub fn verify_database_file(path: &Path, kind: &str) -> Result<String> {
     Ok(format!("{kind} database is intact ({rows} rows in {count_table})"))
 }
 
-impl cryptiom_storage::Backup for SqliteStore {
+impl storage::Backup for SqliteStore {
     /// `VACUUM INTO` takes a transactionally consistent snapshot under WAL without stopping writers for long.
     /// To restore, stop the server and put the copy where the database file was; the schema is created on open if missing.
     fn backup_to(&self, dest: &Path) -> Result<()> {

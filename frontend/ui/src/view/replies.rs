@@ -2,16 +2,16 @@
 //!
 //! `@nickname: what they said` when the reply pinged them, `nickname: what they said` when it did not. The nickname is in the person's own
 //! color. What they said is one line of inline Markdown only (links, bold, italic, strikethrough, code), never anything that would put
-//! content on a line of its own, and never a picture (see `cryptiom_client_model::reply`).
+//! content on a line of its own, and never a picture (see `client_model::reply`).
 
-use cryptiom_client_model::reply;
+use client_model::reply;
 use sturdy::markdown::inline_text;
 use sturdy::widgets::{RichSpan, ScrollAreaState, ScrollbarStyle, ScrollbarVisibility, TextEditState, TextInputStyle};
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::replies::LINE;
-use cryptiom_constants::frontend::ui::view::replies::KEEP;
+use constants::frontend::ui::view::replies::LINE;
+use constants::frontend::ui::view::replies::KEEP;
 
 /// The text and spans of a reply line: the lead (`@name: ` or `name: `, in `color`) and the inline-formatted words after it.
 pub(super) fn reply_text(name: &str, pinged: bool, color: Vec4, words: &sturdy::markdown::InlineText) -> (String, Vec<RichSpan>) {
@@ -25,23 +25,24 @@ pub(super) fn reply_text(name: &str, pinged: bool, color: Vec4, words: &sturdy::
 impl ClientView {
     /// Draws the reply line of message `m` (if it is a reply) and says whether it was clicked, which is to jump to the message it answers.
     pub(super) fn reply_line(&mut self, ui: &mut Ui<'_>, t: &Theme, i: usize, m: &MessageSnap) -> bool {
-        let Some((name, quoted)) = &m.reply else { return false };
+        let Some(reply) = &m.reply else { return false };
+        let (name, quoted) = (&reply.name, &reply.quoted);
         let style = self.markdown_style(t);
         let words = inline_text(&reply::snippet(quoted), &style);
-        let color = if m.reply_author.is_empty() { t.text_muted } else { self.person_color(&m.reply_author) };
-        let (full, spans) = reply_text(name, m.reply_pinged, c(color), &words);
+        let color = if reply.author.is_empty() { t.text_muted } else { self.person_color(&reply.author) };
+        let (full, spans) = reply_text(name, reply.pinged, c(color), &words);
         let total = full.chars().count();
         let spans = super::composer::cover(spans, total);
 
-        if self.reply_lines.len() > KEEP {
-            self.reply_lines.clear();
+        if self.composer.reply_lines.len() > KEEP {
+            self.composer.reply_lines.clear();
         }
         let id = format!("msg.{i}.reply");
         let over = ui.hovered(&id);
         let clicked;
         {
             let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fixed(LINE)).padding(Padding::symmetric(4, 1)).background(c(if over { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(4.0)).clip(Clip::horizontal()).cursor(HAND));
-            let (state, scroll) = self.reply_lines.entry(format!("reply.{}", if m.id.is_empty() { i.to_string() } else { m.id.clone() })).or_insert_with(|| (TextEditState::new(), ScrollAreaState::new()));
+            let (state, scroll) = self.composer.reply_lines.entry(format!("reply.{}", if m.id.is_empty() { i.to_string() } else { m.id.clone() })).or_insert_with(|| (TextEditState::new(), ScrollAreaState::new()));
             if state.text() != full {
                 state.set_text(&full);
             }

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-auth-passkey` (backend/crates/auth-passkey), by the module they were in.
+//! Constants of `auth-passkey` (backend/crates/auth-passkey), by the module they were in.
 
 pub const UP: u8 = 0x01;
 pub const UV: u8 = 0x04;

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-crypto-suite` (shared/crates/crypto-suite), by the module they were in.
+//! Constants of `crypto-suite` (shared/crates/crypto-suite), by the module they were in.
 
 pub mod aead {
     pub const KEY_LEN: usize = 32;

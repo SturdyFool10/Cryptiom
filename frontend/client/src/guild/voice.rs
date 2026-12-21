@@ -17,7 +17,7 @@ impl<T: Transport> GuildServer<T> {
                 let b = |k: u64| i.get(k).and_then(Value::as_bytes).and_then(|b| <[u8; 16]>::try_from(b).ok());
                 let flag = |k: u64| matches!(i.get(k), Some(Value::Bool(true)));
                 Ok(Participant {
-                    account: AccountRef::new(cryptiom_core::IssuerId::from_bytes(b(0).ok_or_else(|| ClientError::BadReply("issuer".into()))?), cryptiom_core::SubjectId::from_bytes(b(1).ok_or_else(|| ClientError::BadReply("subject".into()))?)),
+                    account: AccountRef::new(shared_core::IssuerId::from_bytes(b(0).ok_or_else(|| ClientError::BadReply("issuer".into()))?), shared_core::SubjectId::from_bytes(b(1).ok_or_else(|| ClientError::BadReply("subject".into()))?)),
                     device: DeviceId::from_bytes(b(8).ok_or_else(|| ClientError::BadReply("device".into()))?),
                     slot: i.get(7).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| ClientError::BadReply("slot".into()))?,
                     muted: flag(3),
@@ -40,7 +40,7 @@ impl<T: Transport> GuildServer<T> {
     /// Joins a voice or stage channel with a device-signed `call-join` (RFC 0001 section 16.2). Returns who is
     /// in the call, including you.
     pub fn voice_join(&mut self, s: &GuildSession, me: &DeviceIdentity, dev: &MlsDevice, guild: &GuildId, channel: &ChannelId) -> Result<Vec<Participant>> {
-        let cj = cryptiom_voice::CallJoin::sign(&me.device, *guild, *channel, me.account, UtcMicros::now(), dev.key_package().map_err(local)?).map_err(local)?;
+        let cj = shared_voice::CallJoin::sign(&me.device, *guild, *channel, me.account, UtcMicros::now(), dev.key_package().map_err(local)?).map_err(local)?;
         let r = check(self.call("POST", &Self::voice_path(guild, channel, ""), Some(&s.token), &cj.encode())?, &[200])?;
         Self::roster(&dec(&r.body)?)
     }

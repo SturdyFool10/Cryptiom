@@ -8,8 +8,8 @@ use tract_onnx::prelude::*;
 use crate::classes::{self, CANDIDATE_SCORE, NMS_IOU};
 use crate::{DetectError, Feature};
 
-pub use cryptiom_constants::frontend::detect::infer::SIDE;
-pub use cryptiom_constants::frontend::detect::infer::LARGE_SIDE;
+pub use constants::frontend::detect::infer::SIDE;
+pub use constants::frontend::detect::infer::LARGE_SIDE;
 
 /// How many places in the picture the model may have found something: one per cell at each of its three scales (8, 16 and 32 pixels).
 const fn places(side: usize) -> usize {
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(letterbox(&RgbImage::from_pixel(1, 1, image::Rgb([9, 9, 9]))).len(), 3 * SIDE * SIDE);
     }
 
-    /// The real model on a plain picture. Needs the model file: `CRYPTIOM_NUDENET_MODEL=/path/to/320n.onnx cargo test -p cryptiom-detect -- --ignored`.
+    /// The real model on a plain picture. Needs the model file: `CRYPTIOM_NUDENET_MODEL=/path/to/320n.onnx cargo test -p detect -- --ignored`.
     #[test]
     #[ignore = "needs the model file"]
     fn the_real_model_finds_nothing_in_a_plain_picture() {
@@ -252,7 +252,7 @@ mod tests {
 
     /// A plain portrait photograph (the astronaut test picture, public domain): the model must see a face, which shows that the classes,
     /// the picture's colors and its scaling are all read the way the model expects, and nothing on the list of things to hide.
-    /// `CRYPTIOM_NUDENET_MODEL=... CRYPTIOM_TEST_PORTRAIT=/path/astronaut.png cargo test -p cryptiom-detect -- --ignored`.
+    /// `CRYPTIOM_NUDENET_MODEL=... CRYPTIOM_TEST_PORTRAIT=/path/astronaut.png cargo test -p detect -- --ignored`.
     #[test]
     #[ignore = "needs the model file and a portrait"]
     fn the_real_model_sees_a_face_in_a_portrait_and_nothing_to_hide() {

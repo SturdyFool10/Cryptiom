@@ -7,19 +7,19 @@
 
 use std::time::{Duration, Instant};
 
-use cryptiom_client_model::audio::Bus;
-use cryptiom_video::{Player, SPEEDS, State};
+use client_model::audio::Bus;
+use frontend_video::{Player, SPEEDS, State};
 use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 
 use super::previews::clock_text;
 use super::videoplayer::{VideoTexture, upload};
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::musicplayer::BAR_W;
-use cryptiom_constants::frontend::ui::view::musicplayer::BAR_H;
-use cryptiom_constants::frontend::ui::view::musicplayer::CARD_W;
-use cryptiom_constants::frontend::ui::view::musicplayer::COVER;
-use cryptiom_constants::frontend::ui::view::musicplayer::RESTART_AFTER;
+use constants::frontend::ui::view::musicplayer::BAR_W;
+use constants::frontend::ui::view::musicplayer::BAR_H;
+use constants::frontend::ui::view::musicplayer::CARD_W;
+use constants::frontend::ui::view::musicplayer::COVER;
+use constants::frontend::ui::view::musicplayer::RESTART_AFTER;
 
 /// One sound of a message.
 #[derive(Clone)]
@@ -74,7 +74,7 @@ impl ClientView {
     /// Starts a song from a list of the sounds of a message: fetched first if it is not here yet.
     pub(super) fn play_audio(&mut self, guild: &str, queue: Vec<Track>, index: usize) {
         let Some(track) = queue.get(index).cloned() else { return };
-        self.music_wait = Some(MusicWait { guild: guild.to_owned(), queue, index });
+        self.media.music_wait = Some(MusicWait { guild: guild.to_owned(), queue, index });
         match track.url {
             // A song from a music site is fetched through the app; a sound of a message from the server.
             Some(url) => self.cmd(Command::WebAudio { url }),
@@ -93,51 +93,51 @@ impl ClientView {
     pub(super) fn web_audio_ready(&mut self, id: Option<String>, queue: Vec<(String, String)>) {
         let Some(id) = id else {
             // The app has said why (a notification).
-            self.music_wait = None;
+            self.media.music_wait = None;
             return;
         };
         if !id.starts_with("webs.") {
             return;
         }
-        let (Some(wait), Some(source)) = (self.music_wait.take(), cryptiom_video::stream::take(&id)) else { return };
+        let (Some(wait), Some(source)) = (self.media.music_wait.take(), frontend_video::stream::take(&id)) else { return };
         let wait = if queue.is_empty() { wait } else { MusicWait { guild: wait.guild, queue: queue.into_iter().map(|(url, name)| Track { id: String::new(), name, url: Some(url) }).collect(), index: 0 } };
-        let player = Player::open_stream(source, self.audio.media.clone(), self.audio.media_speakers.channels());
+        let player = Player::open_stream(source, self.sound.settings.media.clone(), self.sound.settings.media_speakers.channels());
         self.show_music(player, wait);
     }
 
     /// The bytes of the song that was asked for have arrived.
     pub(super) fn open_music(&mut self, bytes: Vec<u8>) {
-        let Some(wait) = self.music_wait.take() else { return };
-        let player = Player::open(bytes, self.audio.media.clone(), self.audio.media_speakers.channels());
+        let Some(wait) = self.media.music_wait.take() else { return };
+        let player = Player::open(bytes, self.sound.settings.media.clone(), self.sound.settings.media_speakers.channels());
         self.show_music(player, wait);
     }
 
     /// Puts a song on screen, keeping what was set for the one before it (volume, repeat, shuffle, the sleep timer).
     fn show_music(&mut self, player: Player, wait: MusicWait) {
         let (mut expanded, mut repeat, mut volume, mut muted, mut shuffle, mut sleep) = (true, Repeat::Off, 1.0, false, false, None);
-        if let Some(old) = self.music.take() {
+        if let Some(old) = self.media.music.take() {
             (expanded, repeat, volume, muted, shuffle, sleep) = (old.expanded, old.repeat, old.player.volume(), old.player.muted(), old.shuffle, old.sleep);
             if let Some(texture) = old.cover {
-                self.video_unload.push(texture.asset);
+                self.media.video_unload.push(texture.asset);
             }
         }
         // A video in the corner and a song at once is not what anyone wants.
-        if let Some(v) = self.video.as_ref().filter(|v| v.mini) {
+        if let Some(v) = self.media.video.as_ref().filter(|v| v.mini) {
             v.player.pause();
         }
         player.set_volume(volume);
         player.set_muted(muted);
         player.set_looping(repeat == Repeat::One);
-        self.music = Some(MusicView { player, guild: wait.guild, queue: wait.queue, index: wait.index, cover: None, cover_checked: false, expanded, repeat, scrubbing: None, choosing_output: false, shuffle, sleep });
+        self.media.music = Some(MusicView { player, guild: wait.guild, queue: wait.queue, index: wait.index, cover: None, cover_checked: false, expanded, repeat, scrubbing: None, choosing_output: false, shuffle, sleep });
     }
 
     /// Stops the song and gives its cover back.
     fn drop_music(&mut self) {
-        self.music_wait = None;
-        if let Some(m) = self.music.take()
+        self.media.music_wait = None;
+        if let Some(m) = self.media.music.take()
             && let Some(texture) = m.cover
         {
-            self.video_unload.push(texture.asset);
+            self.media.video_unload.push(texture.asset);
         }
     }
 
@@ -169,7 +169,7 @@ impl ClientView {
     pub(super) fn music_player(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         let window = ui.viewport_size();
         // Waiting for the file.
-        if let Some(wait) = self.music_wait.clone() {
+        if let Some(wait) = self.media.music_wait.clone() {
             let name = wait.queue.get(wait.index).map(|t| t.name.clone()).unwrap_or_default();
             let mut at = Floating::new(FloatTarget::Root);
             at.element_attach_point = AttachPoint::CenterBottom;
@@ -183,10 +183,10 @@ impl ClientView {
                 cancel = button(ui, t, "music.wait.cancel", "Cancel", false) || cancel;
             }
             if cancel {
-                self.music_wait = None;
+                self.media.music_wait = None;
             }
         }
-        let Some(mut m) = self.music.take() else { return };
+        let Some(mut m) = self.media.music.take() else { return };
         let state = m.player.state();
         if !m.cover_checked && m.player.info().is_some() {
             m.cover_checked = true;
@@ -207,11 +207,11 @@ impl ClientView {
 
         // When a song ends: the next one, or the list again, or nothing.
         let mut go: Option<usize> = None;
-        if state == State::Ended && m.repeat != Repeat::One && self.music_wait.is_none() {
+        if state == State::Ended && m.repeat != Repeat::One && self.media.music_wait.is_none() {
             go = self.next_in_list(&m);
         }
         let (mut close, mut collapse, mut expand) = (false, false, false);
-        if self.escape && m.expanded {
+        if self.inputs.escape && m.expanded {
             collapse = true;
         }
 
@@ -326,7 +326,7 @@ impl ClientView {
             ui.engine().request_redraw_after(Duration::from_millis(100));
         }
         if close {
-            self.music = Some(m);
+            self.media.music = Some(m);
             self.drop_music();
             return;
         }
@@ -335,14 +335,14 @@ impl ClientView {
             Some(i) if i == m.index => {
                 m.player.seek(0.0);
                 m.player.play();
-                self.music = Some(m);
+                self.media.music = Some(m);
             }
             Some(i) => {
                 let (guild, queue) = (m.guild.clone(), m.queue.clone());
-                self.music = Some(m);
+                self.media.music = Some(m);
                 self.play_audio(&guild, queue, i);
             }
-            None => self.music = Some(m),
+            None => self.media.music = Some(m),
         }
     }
 
@@ -475,11 +475,11 @@ impl ClientView {
         }
         if m.choosing_output {
             self.scan_sound();
-            let current = self.audio.media.clone();
+            let current = self.sound.settings.media.clone();
             for (i, (id, label)) in self.sound_choices(true, current.as_deref()).into_iter().enumerate() {
                 if self.option_row(ui, t, &format!("music.output.{i}"), (&label, None), current == id, super::typography::OptionKind::Radio) && current != id {
-                    m.player.set_output(id.clone(), self.audio.media_speakers.channels());
-                    // The song is out of `self.music` while it is drawn, so it was told above; this saves the choice and moves a video if one plays.
+                    m.player.set_output(id.clone(), self.sound.settings.media_speakers.channels());
+                    // The song is out of `self.media.music` while it is drawn, so it was told above; this saves the choice and moves a video if one plays.
                     self.set_output(Bus::Media, id);
                 }
             }

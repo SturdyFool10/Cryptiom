@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_administrator_moves_a_guild_to_another_server_and_everyone_follows_with_history_files_and_keys_intact() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let other = s.another_guild_server().await;
     let (id_link, old_link) = links(&s);
@@ -45,7 +45,7 @@ async fn an_administrator_moves_a_guild_to_another_server_and_everyone_follows_w
         assert!(alice.move_guild(&gid, &old_link).unwrap_err().to_string().contains("already"));
 
         // Bob is made an administrator without owning the guild, and he does the move.
-        alice.create_role(&gid, "Admins", 0, cryptiom_guild_state::Permissions::ADMINISTRATOR.bits()).unwrap();
+        alice.create_role(&gid, "Admins", 0, guild_state::Permissions::ADMINISTRATOR.bits()).unwrap();
         let role = alice.admin(&gid).unwrap().roles.iter().find(|r| r.name == "Admins").unwrap().id.clone();
         let bob_id = alice.admin(&gid).unwrap().members.iter().find(|m| m.name == "bobby").unwrap().account.clone();
         alice.set_role(&gid, &bob_id, &role, true).unwrap();
@@ -96,8 +96,8 @@ async fn an_administrator_moves_a_guild_to_another_server_and_everyone_follows_w
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_person_who_moves_to_another_identity_server_keeps_their_conversations_even_if_the_old_server_is_gone() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let f = start_federated().await;
     f.a.federate(&[&f.b]);
     f.b.federate(&[&f.a]);

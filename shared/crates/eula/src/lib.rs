@@ -4,14 +4,14 @@
 //! the client shows it before an account is made and keeps which version the person accepted. Changing the text means raising
 //! [`VERSION`], so nobody is held to words they did not see.
 
-pub use cryptiom_constants::shared::eula::VERSION;
+pub use constants::shared::eula::VERSION;
 
 /// The agreement, in Markdown.
 pub const TEXT: &str = include_str!("../eula.md");
 
 /// SHA-256 of [`TEXT`], so a person (or another server) can tell they are holding the same words.
 pub fn digest() -> [u8; 32] {
-    cryptiom_crypto_suite::hash::sha256(TEXT.as_bytes())
+    crypto_suite::hash::sha256(TEXT.as_bytes())
 }
 
 #[cfg(test)]

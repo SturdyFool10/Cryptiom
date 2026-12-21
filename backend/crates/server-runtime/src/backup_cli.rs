@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use anyhow::{Context, bail};
-use cryptiom_configuration::secrets;
-use cryptiom_crypto_suite::hpke;
+use configuration::secrets;
+use crypto_suite::hpke;
 
 /// Makes a backup key pair: the secret goes to `secret_file` (mode 0600), the public key is printed for
 /// the config's `backup_public_key`.
@@ -39,8 +39,8 @@ pub fn restore_and_check(file: &Path, secret_file: &Path, kind: &str) -> anyhow:
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         let out = std::io::BufWriter::new(opts.open(&scratch).context("creating the scratch file")?);
-        cryptiom_storage::backup_crypt::open(input, out, &secret).context("decrypting the backup")?;
-        cryptiom_adapter_sqlite::verify_database_file(&scratch, kind).map_err(|e| anyhow::anyhow!(e.to_string()))
+        storage::backup_crypt::open(input, out, &secret).context("decrypting the backup")?;
+        adapter_sqlite::verify_database_file(&scratch, kind).map_err(|e| anyhow::anyhow!(e.to_string()))
     })();
     let _ = std::fs::remove_file(&scratch);
     result
@@ -55,7 +55,7 @@ pub fn verify(file: &str, secret_file: &str, kind: &str) -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use crate::admin::write_backup;
-    use cryptiom_adapter_sqlite::SqliteStore;
+    use adapter_sqlite::SqliteStore;
 
     #[test]
     fn sealed_backups_restore_verify_and_refuse_the_wrong_key_or_kind() {

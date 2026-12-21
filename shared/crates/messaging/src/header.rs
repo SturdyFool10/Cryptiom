@@ -1,11 +1,11 @@
 //! The routable header (RFC 0001 section 11.1).
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, GuildId, Head, MessageId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
+use shared_core::{AccountRef, ChannelId, DeviceId, GuildId, Head, MessageId, UtcMicros};
+use crypto_suite::SuiteId;
+use wire::{Obj, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
 
 use crate::error::MessagingError;
-use cryptiom_core::time;
+use shared_core::time;
 
 /// A critical, signed field: a message's mode can never be reinterpreted (section 11.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +83,7 @@ impl Header {
         channel_head: Head,
     ) -> Self {
         Self {
-            protocol_version: cryptiom_wire::PROTOCOL_VERSION,
+            protocol_version: wire::PROTOCOL_VERSION,
             mode,
             guild_id,
             channel_id,

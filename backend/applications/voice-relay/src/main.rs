@@ -3,5 +3,5 @@
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    cryptiom_server_runtime::main_entry(cryptiom_server_runtime::Role::Relay).await
+    server_runtime::main_entry(server_runtime::Role::Relay).await
 }

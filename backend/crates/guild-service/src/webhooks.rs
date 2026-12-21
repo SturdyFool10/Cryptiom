@@ -8,15 +8,15 @@
 //! Anyone holding the token can post, so a leaked URL is revoked with a `webhook_revoke` event. Unknown, revoked and
 //! wrong-token requests all get the same answer, so a probe learns nothing about which webhooks exist.
 
-use cryptiom_core::{ChannelId, ErrorCode, GuildId, GuildScope, ProtocolError};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_guild_state::{Permissions, WebhookId};
-use cryptiom_rate_limit::{Operation, Request};
-use cryptiom_storage::{GuildBackend, WebhookPost, WebhookStore};
+use shared_core::{ChannelId, ErrorCode, GuildId, GuildScope, ProtocolError};
+use crypto_suite::hash::sha256;
+use guild_state::{Permissions, WebhookId};
+use rate_limit::{Operation, Request};
+use storage::{GuildBackend, WebhookPost, WebhookStore};
 
 use crate::service::{GuildService, Session};
 
-pub use cryptiom_constants::backend::guild_service::webhooks::MAX_WEBHOOK_TEXT;
+pub use constants::backend::guild_service::webhooks::MAX_WEBHOOK_TEXT;
 
 fn perr(code: ErrorCode, msg: &str) -> ProtocolError {
     ProtocolError { message: Some(msg.to_owned()), ..ProtocolError::new(code) }
@@ -47,11 +47,11 @@ impl<S: GuildBackend + 'static> GuildService<S> {
             return Err(perr(ErrorCode::Forbidden, "a post is 1 to 2000 characters of text"));
         }
         // No account to charge, so the limit is per channel and per guild, keyed off the webhook for cooldowns.
-        let stand_in = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::from_bytes([0; 16]), cryptiom_core::SubjectId::from_bytes(*webhook));
+        let stand_in = shared_core::AccountRef::new(shared_core::IssuerId::from_bytes([0; 16]), shared_core::SubjectId::from_bytes(*webhook));
         self.rate_limit_public(&Request {
             op: Operation::WebhookPost,
             account: stand_in,
-            device: cryptiom_core::DeviceId::from_bytes([0; 16]),
+            device: shared_core::DeviceId::from_bytes([0; 16]),
             channel: Some(channel),
             guild: Some(*guild),
             override_limit: None,

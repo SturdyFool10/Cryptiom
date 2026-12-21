@@ -7,7 +7,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use cryptiom_crypto_suite::hash::sha256;
+use crypto_suite::hash::sha256;
 use p256::ecdsa::signature::Signer;
 
 fn head(major: u8, n: u64) -> Vec<u8> {

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-ui` (frontend/ui), by the module they were in.
+//! Constants of `ui` (frontend/ui), by the module they were in.
 
 pub mod better_blur {
     use std::time::Duration;

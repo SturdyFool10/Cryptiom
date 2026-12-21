@@ -1,6 +1,6 @@
 //! The information group of a server's navigation panel, under the moderation group: a few counts of what is in the server, for everyone.
 
-use cryptiom_client_model::app::{GuildSnap, LayoutKind};
+use client_model::app::{GuildSnap, LayoutKind};
 
 use super::*;
 
@@ -47,7 +47,7 @@ impl ClientView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_client_model::app::{ChannelSnap, LayoutSnap, MemberSnap, ParticipantSnap, Status};
+    use client_model::app::{ChannelSnap, LayoutSnap, MemberSnap, ParticipantSnap, Status};
 
     fn layout(id: &str, kind: LayoutKind) -> LayoutSnap {
         LayoutSnap { id: id.into(), kind, ..LayoutSnap::default() }

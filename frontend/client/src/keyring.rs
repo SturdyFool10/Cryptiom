@@ -9,24 +9,24 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
 
-use cryptiom_core::DeviceId;
-use cryptiom_crypto_suite::random;
-use cryptiom_voice::CallKeyGrant;
+use shared_core::DeviceId;
+use crypto_suite::random;
+use shared_voice::CallKeyGrant;
 
 use crate::call::CallKeys;
 use crate::media::key_id;
 
-pub use cryptiom_constants::frontend::client::keyring::REKEY_EVERY;
-use cryptiom_constants::frontend::client::keyring::KEPT;
-use cryptiom_constants::frontend::client::keyring::LOOKUP_EVERY;
-use cryptiom_constants::frontend::client::keyring::RESEND_EVERY;
+pub use constants::frontend::client::keyring::REKEY_EVERY;
+use constants::frontend::client::keyring::KEPT;
+use constants::frontend::client::keyring::LOOKUP_EVERY;
+use constants::frontend::client::keyring::RESEND_EVERY;
 
 /// The generation a new call's first key has: the time, in milliseconds. A key is newest by its generation, and a device that leaves a call and joins again (or
 /// whose app starts over) makes a new keyring; if that began again at 1, everyone who still held the device's keys from before would take its new ones for old
 /// ones and ignore them, and the person would be unheard, with keys "wrong" until someone else left. Time only goes up, and a key is replaced far less than once
 /// a millisecond, so a new call's keys are always newer than the last one's. (The KID is `generation << 20 | leaf`, which holds a generation of this size.)
 fn first_generation() -> u64 {
-    u64::try_from(cryptiom_core::UtcMicros::now().as_unix_micros() / 1000).unwrap_or(1).max(1)
+    u64::try_from(shared_core::UtcMicros::now().as_unix_micros() / 1000).unwrap_or(1).max(1)
 }
 
 /// A sender's leaf and its keys by generation, newest first.
@@ -54,7 +54,7 @@ pub struct Keyring {
 }
 
 impl Keyring {
-    pub fn new(my_leaf: u32, channel_epoch: u64) -> Result<Self, cryptiom_crypto_suite::CryptoError> {
+    pub fn new(my_leaf: u32, channel_epoch: u64) -> Result<Self, crypto_suite::CryptoError> {
         Ok(Self { my_leaf, generation: first_generation(), key: random::array()?, roster: BTreeSet::new(), sent_to: HashMap::new(), channel_epoch, made_at: Instant::now(), held: HashMap::new(), cursor: 0, pending: Vec::new(), looked_up: HashMap::new() })
     }
 
@@ -77,7 +77,7 @@ impl Keyring {
     }
 
     /// Makes a fresh key for exactly this roster. Nobody has it yet.
-    pub fn rotate(&mut self, roster: BTreeSet<DeviceId>, channel_epoch: u64) -> Result<(), cryptiom_crypto_suite::CryptoError> {
+    pub fn rotate(&mut self, roster: BTreeSet<DeviceId>, channel_epoch: u64) -> Result<(), crypto_suite::CryptoError> {
         // A new key first: if the system cannot supply randomness, nothing about the current key changes.
         let key = random::array()?;
         self.generation = self.generation.saturating_add(1);
@@ -145,7 +145,7 @@ impl Keyring {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{AccountRef, ChannelId, GuildId, IssuerId, SubjectId, UtcMicros};
+    use shared_core::{AccountRef, ChannelId, GuildId, IssuerId, SubjectId, UtcMicros};
 
     fn dev(n: u8) -> DeviceId {
         DeviceId::from_bytes([n; 16])

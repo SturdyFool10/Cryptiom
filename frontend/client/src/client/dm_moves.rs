@@ -6,7 +6,7 @@
 //! served that already says so. In every case the proof is the account key log, which only the person's own root key can extend: this device checks that it continues the log
 //! it saw of the old account (which it pinned), and ends in a move to the account that is writing. The old identity server need not exist.
 
-use cryptiom_account_keys::{AccountKeyLog, LogEvent};
+use account_keys::{AccountKeyLog, LogEvent};
 
 use super::*;
 
@@ -70,7 +70,7 @@ impl Client {
         let (old_hex, body) = rest.split_once('\n').ok_or_else(|| local("a move notice has no proof"))?;
         let old = Self::peer_from_hex(old_hex)?;
         let events = match cbor::decode(&unhex_vec(body).ok_or_else(|| local("the proof is not readable"))?, cbor::Limits::new(256 * 1024)).map_err(local)? {
-            Value::Array(items) if items.len() <= cryptiom_constants::shared::guild_state::event::MAX_MOVE_LOG => items.iter().map(|v| v.as_bytes().ok_or_else(|| local("the proof is not a list of events")).and_then(|b| LogEvent::decode(b).map_err(local))).collect::<Result<Vec<_>>>()?,
+            Value::Array(items) if items.len() <= constants::shared::guild_state::event::MAX_MOVE_LOG => items.iter().map(|v| v.as_bytes().ok_or_else(|| local("the proof is not a list of events")).and_then(|b| LogEvent::decode(b).map_err(local))).collect::<Result<Vec<_>>>()?,
             _ => return Err(local("the proof is not a short list of events")),
         };
         let proof = AccountKeyLog::from_events(events).map_err(local)?;

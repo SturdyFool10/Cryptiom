@@ -21,14 +21,14 @@ pub use header::{Header, KeyRef, SecurityMode, VisibleKind};
 pub use mention::{MAX_MENTIONED_ACCOUNTS, MAX_MENTIONED_ROLES, Mentions};
 pub use receipt::{Equivocation, Receipt, SenderSeqTracker, SeqObservation, chain_hash, verify_chain};
 pub use signonly::SignOnlyEnvelope;
-pub use cryptiom_constants::shared::messaging::transfer::MAX_PAGE_BYTES as MAX_TRANSFER_PAGE_BYTES;
+pub use constants::shared::messaging::transfer::MAX_PAGE_BYTES as MAX_TRANSFER_PAGE_BYTES;
 pub use transfer::{MovedBlob, MovedMessage, TransferItem, TransferPage};
 
-pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_PLAINTEXT;
-pub use cryptiom_constants::shared::messaging::MAX_ENCRYPTED_ENVELOPE;
-pub use cryptiom_constants::shared::messaging::MAX_SIGN_ONLY_CONTENT;
-pub use cryptiom_constants::shared::messaging::MAX_SIGN_ONLY_ATTACHMENTS;
-pub use cryptiom_constants::shared::messaging::MIN_PADDED_PLAINTEXT;
+pub use constants::shared::messaging::MAX_ENCRYPTED_PLAINTEXT;
+pub use constants::shared::messaging::MAX_ENCRYPTED_ENVELOPE;
+pub use constants::shared::messaging::MAX_SIGN_ONLY_CONTENT;
+pub use constants::shared::messaging::MAX_SIGN_ONLY_ATTACHMENTS;
+pub use constants::shared::messaging::MIN_PADDED_PLAINTEXT;
 
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-auth-recovery` (shared/crates/auth-recovery), by the module they were in.
+//! Constants of `auth-recovery` (shared/crates/auth-recovery), by the module they were in.
 
 pub const CODES_PER_KIT: usize = 10;
 pub const CODE_BYTES: usize = 16;

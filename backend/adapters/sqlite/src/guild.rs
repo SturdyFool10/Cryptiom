@@ -1,9 +1,9 @@
-use cryptiom_sql as sql;
-use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, IssuerId, MessageId, SubjectId};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_guild_state::GuildEvent;
-use cryptiom_messaging::Receipt;
-use cryptiom_storage::{AcceptOutcome, GuildStore, MAX_DELIVERY_ATTEMPTS, MessageLife, MessageStore, NewMessage, Outbox, OutboxItem, ReceiptDraft, Result, StoredMessage, StoreError};
+use sql as sql;
+use shared_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, IssuerId, MessageId, SubjectId};
+use crypto_suite::hash::sha256;
+use guild_state::GuildEvent;
+use messaging::Receipt;
+use storage::{AcceptOutcome, GuildStore, MAX_DELIVERY_ATTEMPTS, MessageLife, MessageStore, NewMessage, Outbox, OutboxItem, ReceiptDraft, Result, StoredMessage, StoreError};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::{SqliteStore, be};
@@ -20,7 +20,7 @@ impl SqliteStore {
     /// Runs one of the queries that list messages (`?3` is the position it starts from, `?4` how many) and reads the rows.
     fn message_rows(&self, query: &str, scope: &GuildScope, channel: &ChannelId, from_seq: u64, limit: usize) -> Result<Vec<StoredMessage>> {
         let conn = self.lock();
-        let mut stmt = conn.prepare(query).map_err(be)?; // sql-static: only ever one of the `cryptiom-sql` message queries
+        let mut stmt = conn.prepare(query).map_err(be)?; // sql-static: only ever one of the `sql` message queries
         let rows = stmt
             .query_map(params![scope.guild_id().as_bytes(), channel.as_bytes(), from_seq as i64, limit as i64], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, Option<Vec<u8>>>(4)?, r.get::<_, Vec<u8>>(5)?, r.get::<_, Vec<u8>>(6)?, r.get::<_, i64>(7)?))
@@ -44,7 +44,7 @@ impl SqliteStore {
 
 impl GuildStore for SqliteStore {
     fn create_guild(&self, genesis: &GuildEvent) -> Result<GuildScope> {
-        let cryptiom_guild_state::EventBody::GuildCreate { guild_id, .. } = &genesis.body else {
+        let guild_state::EventBody::GuildCreate { guild_id, .. } = &genesis.body else {
             return Err(StoreError::Conflict("not a guild_create event"));
         };
         let mut conn = self.lock();
@@ -172,14 +172,14 @@ impl MessageStore for SqliteStore {
                 message_id: MessageId::from_bytes(arr(id, "message_id")?),
                 accepted_at: Receipt::decode(&receipt).map_err(|e| corrupt("receipt", e))?.server_accepted_at,
                 pinned: pinned != 0,
-                restarted_at: started.map(cryptiom_core::UtcMicros::from_unix_micros),
+                restarted_at: started.map(shared_core::UtcMicros::from_unix_micros),
                 factor: factor.map_or(1, |f| u32::try_from(f).unwrap_or(1)),
             })
         })
         .collect()
     }
 
-    fn restart_life(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16], now: cryptiom_core::UtcMicros) -> Result<u32> {
+    fn restart_life(&self, scope: &GuildScope, channel: &ChannelId, id: &[u8; 16], now: shared_core::UtcMicros) -> Result<u32> {
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(be)?;
         let gid = scope.guild_id();

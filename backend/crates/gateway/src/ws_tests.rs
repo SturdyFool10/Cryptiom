@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use cryptiom_core::{ChannelId, GuildId, Head, MessageId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::sign::Signature;
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
-use cryptiom_messaging::{Header, SecurityMode, SignOnlyEnvelope, VisibleKind};
-use cryptiom_server_pki::installation_exporter;
-use cryptiom_server_trust::verify_proof;
-use cryptiom_wire::{Obj, Value, cbor};
+use shared_core::{ChannelId, GuildId, Head, MessageId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::sign::Signature;
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
+use messaging::{Header, SecurityMode, SignOnlyEnvelope, VisibleKind};
+use server_pki::installation_exporter;
+use server_trust::verify_proof;
+use wire::{Obj, Value, cbor};
 use futures_util::{SinkExt, StreamExt};
 use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use crate::frames::{Frame, Op, SUBPROTOCOL};
 use crate::tests::{Server, connect, decode, hex};
 
-use cryptiom_sessions::{AccessAssertion, AccountStatus, Assurance, sign_guild_login};
+use sessions::{AccessAssertion, AccountStatus, Assurance, sign_guild_login};
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
 

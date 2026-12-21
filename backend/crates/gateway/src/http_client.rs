@@ -3,17 +3,17 @@
 //! It trusts only the Identity Server's pinned root, and, as for any client, verifies the
 //! exporter-bound installation proof against the pinned installation key before it asks for anything.
 
-use cryptiom_core::RwLockExt;
+use shared_core::RwLockExt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use cryptiom_core::{AccountRef, IssuerId};
-use cryptiom_crypto_suite::sign::{Signature, VerifyingKey};
-use cryptiom_guild_service::LogSource;
-use cryptiom_server_pki::installation_exporter;
-use cryptiom_server_trust::verify_proof;
-use cryptiom_wire::{Limits, Value, cbor};
+use shared_core::{AccountRef, IssuerId};
+use crypto_suite::sign::{Signature, VerifyingKey};
+use guild_service::LogSource;
+use server_pki::installation_exporter;
+use server_trust::verify_proof;
+use wire::{Limits, Value, cbor};
 use http_body_util::{BodyExt, Full};
 use hyper::client::conn::http2;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -72,7 +72,7 @@ impl PinnedPeer {
 pub struct HttpLogSource {
     peers: std::sync::RwLock<std::collections::HashMap<IssuerId, PinnedPeer>>,
     /// How each introduced realm was reached, so it can be told to members.
-    enrollments: std::sync::RwLock<std::collections::HashMap<IssuerId, cryptiom_pinned_tls::enroll::Enrollment>>,
+    enrollments: std::sync::RwLock<std::collections::HashMap<IssuerId, pinned_tls::enroll::Enrollment>>,
     runtime: tokio::runtime::Handle,
     /// Whether to connect to private, loopback and link-local addresses (a LAN or a test); off by default so a
     /// stranger cannot make this server probe its own network.
@@ -84,10 +84,10 @@ impl HttpLogSource {
     /// Sends parcels to the realm that owns the people they are for, over its pinned connection, without waiting: it never delays the
     /// message that caused them, and one that does not arrive is lost (the person finds out the next time they open the guild). A realm this
     /// server has not learned cannot be reached and its parcels are dropped.
-    pub fn deliver_pings(&self, issuer: &IssuerId, parcels: Vec<cryptiom_pings::Parcel>) {
+    pub fn deliver_pings(&self, issuer: &IssuerId, parcels: Vec<shared_pings::Parcel>) {
         let Some(peer) = self.peers.read_or_recover().get(issuer).cloned() else { return };
-        for chunk in parcels.chunks(cryptiom_pings::MAX_PARCELS) {
-            let body = cbor::to_bytes(&cryptiom_pings::parcels_to_value(chunk));
+        for chunk in parcels.chunks(shared_pings::MAX_PARCELS) {
+            let body = cbor::to_bytes(&shared_pings::parcels_to_value(chunk));
             let peer = peer.clone();
             self.runtime.spawn(async move {
                 match tokio::time::timeout(std::time::Duration::from_secs(10), peer.post("/v1/pings", body)).await {
@@ -101,11 +101,11 @@ impl HttpLogSource {
     }
 }
 
-impl cryptiom_guild_service::PingSink for HttpLogSource {
-    fn deliver(&self, deliveries: Vec<cryptiom_guild_service::Delivery>) {
-        let mut by_realm: std::collections::HashMap<IssuerId, Vec<cryptiom_pings::Parcel>> = std::collections::HashMap::new();
+impl guild_service::PingSink for HttpLogSource {
+    fn deliver(&self, deliveries: Vec<guild_service::Delivery>) {
+        let mut by_realm: std::collections::HashMap<IssuerId, Vec<shared_pings::Parcel>> = std::collections::HashMap::new();
         for d in deliveries {
-            by_realm.entry(d.account.issuer).or_default().push(cryptiom_pings::Parcel { subject: d.account.subject, token: d.token, ping: d.ping });
+            by_realm.entry(d.account.issuer).or_default().push(shared_pings::Parcel { subject: d.account.subject, token: d.token, ping: d.ping });
         }
         for (issuer, parcels) in by_realm {
             self.deliver_pings(&issuer, parcels);
@@ -113,7 +113,7 @@ impl cryptiom_guild_service::PingSink for HttpLogSource {
     }
 }
 
-use cryptiom_constants::backend::gateway::http_client::MAX_INTRODUCTIONS_AT_ONCE;
+use constants::backend::gateway::http_client::MAX_INTRODUCTIONS_AT_ONCE;
 
 impl HttpLogSource {
     pub fn new(peers: std::collections::HashMap<IssuerId, PinnedPeer>, runtime: tokio::runtime::Handle) -> Self {
@@ -127,7 +127,7 @@ impl HttpLogSource {
     }
 
     /// How an introduced realm can be reached.
-    pub fn enrollment(&self, issuer: &IssuerId) -> Option<cryptiom_pinned_tls::enroll::Enrollment> {
+    pub fn enrollment(&self, issuer: &IssuerId) -> Option<pinned_tls::enroll::Enrollment> {
         self.enrollments.read_or_recover().get(issuer).cloned()
     }
 
@@ -147,12 +147,12 @@ impl HttpLogSource {
     }
 
     fn introduce_inner(&self, link: &str, accept: impl FnOnce(&str, &VerifyingKey) -> bool) -> Result<IssuerId, String> {
-        let enrollment = cryptiom_pinned_tls::enroll::Enrollment::parse(link).map_err(|e| e.to_string())?;
+        let enrollment = pinned_tls::enroll::Enrollment::parse(link).map_err(|e| e.to_string())?;
         let installation_key = VerifyingKey::from_bytes(&enrollment.installation_key).map_err(|_| "that installation key is not valid")?;
         let tls = if enrollment.root_der.is_empty() {
-            cryptiom_server_pki::public_client_config().map_err(|_| "this system has no usable public TLS roots")?
+            server_pki::public_client_config().map_err(|_| "this system has no usable public TLS roots")?
         } else {
-            cryptiom_server_pki::client_config(&rustls::pki_types::CertificateDer::from(enrollment.root_der.clone())).map_err(|_| "that certificate is not valid")?
+            server_pki::client_config(&rustls::pki_types::CertificateDer::from(enrollment.root_der.clone())).map_err(|_| "that certificate is not valid")?
         };
         // A realm may list several addresses (local and public); use the first allowed one that answers.
         let mut refusal = "that address is not a public one".to_owned();
@@ -226,7 +226,7 @@ impl LogSource for HttpLogSource {
         let v = cbor::decode(&body, Limits::new(8 * 1024 * 1024)).ok()?;
         let binding = v.get(0)?.as_bytes()?.to_vec();
         let Value::Array(events) = v.get(1)? else { return None };
-        let cryptiom_wire::Value::Bool(active) = v.get(2)? else { return None };
+        let wire::Value::Bool(active) = v.get(2)? else { return None };
         Some((binding, events.iter().map(|e| e.as_bytes().map(<[u8]>::to_vec)).collect::<Option<Vec<_>>>()?, *active))
     }
 }
@@ -243,20 +243,20 @@ impl HttpFederation {
     }
 }
 
-impl cryptiom_identity_service::dm::PeerDirectory for HttpFederation {
+impl identity_service::dm::PeerDirectory for HttpFederation {
     fn installation_key(&self, realm: &IssuerId) -> Option<VerifyingKey> {
         self.peers.get(realm).map(|p| p.installation_key)
     }
 }
 
-impl cryptiom_identity_service::dm::Federator for HttpFederation {
+impl identity_service::dm::Federator for HttpFederation {
     fn knows(&self, realm: &IssuerId) -> bool {
         self.peers.contains_key(realm)
     }
 
     /// Called from a blocking thread. A peer that is down, slow or overloaded is retried; a clear refusal is final.
-    fn relay(&self, realm: &IssuerId, frame: &[u8]) -> cryptiom_identity_service::dm::RelayResult {
-        use cryptiom_identity_service::dm::RelayResult;
+    fn relay(&self, realm: &IssuerId, frame: &[u8]) -> identity_service::dm::RelayResult {
+        use identity_service::dm::RelayResult;
         let Some(peer) = self.peers.get(realm).cloned() else { return RelayResult::Rejected("unknown realm".into()) };
         let call = peer.post("/v1/federation/dm", frame.to_vec());
         match self.runtime.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(15), call).await }) {

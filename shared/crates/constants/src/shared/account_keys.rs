@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-account-keys` (shared/crates/account-keys), by the module they were in.
+//! Constants of `account-keys` (shared/crates/account-keys), by the module they were in.
 
 pub mod cert {
     /// Certificates expire after at most 180 days.

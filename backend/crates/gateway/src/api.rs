@@ -1,6 +1,6 @@
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::HashMap;
-use cryptiom_eventing::Event;
+use eventing::Event;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
@@ -9,19 +9,19 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use cryptiom_core::{AccountRef, ChannelId, ErrorCode, GuildId, InstallationId, ProtocolError, UtcMicros};
-use cryptiom_crypto_suite::random;
-use cryptiom_crypto_suite::sign::Signature;
-use cryptiom_guild_service::{GuildService, LogSource, Session};
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_sessions::{AccessAssertion, SessionManager, Token, verify_guild_login};
-use cryptiom_storage::GuildBackend;
-use cryptiom_wire::{Limits, Obj, Reader, Value, cbor, error::encode_error};
+use shared_core::{AccountRef, ChannelId, ErrorCode, GuildId, InstallationId, ProtocolError, UtcMicros};
+use crypto_suite::random;
+use crypto_suite::sign::Signature;
+use guild_service::{GuildService, LogSource, Session};
+use server_trust::InstallationKey;
+use sessions::{AccessAssertion, SessionManager, Token, verify_guild_login};
+use storage::GuildBackend;
+use wire::{Limits, Obj, Reader, Value, cbor, error::encode_error};
 use serde::Deserialize;
 
 mod transfer;
 
-pub use cryptiom_constants::backend::gateway::api::MAX_BODY;
+pub use constants::backend::gateway::api::MAX_BODY;
 
 /// What the accept loop learns about one TLS connection and hands to every request on it.
 #[derive(Clone, Debug)]
@@ -139,11 +139,11 @@ fn badshape(expected: &str) -> ApiError {
 }
 
 pub(crate) fn id16(s: &str) -> Api<[u8; 16]> {
-    cryptiom_core::hex::decode_array(s).ok_or_else(|| perr(ErrorCode::NotFound, "malformed id (expected 32 hex characters)"))
+    shared_core::hex::decode_array(s).ok_or_else(|| perr(ErrorCode::NotFound, "malformed id (expected 32 hex characters)"))
 }
 
 pub(crate) fn hex(b: &[u8]) -> String {
-    cryptiom_core::hex::encode(b)
+    shared_core::hex::encode(b)
 }
 
 fn bearer(headers: &HeaderMap) -> Api<Token> {
@@ -152,7 +152,7 @@ fn bearer(headers: &HeaderMap) -> Api<Token> {
 }
 
 pub(crate) fn id32(s: &str) -> Api<[u8; 32]> {
-    cryptiom_core::hex::decode_array(s).ok_or_else(|| perr(ErrorCode::Unauthenticated, "malformed token (expected 64 hex characters)"))
+    shared_core::hex::decode_array(s).ok_or_else(|| perr(ErrorCode::Unauthenticated, "malformed token (expected 64 hex characters)"))
 }
 
 /// Runs blocking work (storage, crypto) off the async threads. If the worker itself fails (it was cancelled by a
@@ -236,7 +236,7 @@ impl Default for PolicyInfo {
 
 /// `/v1/policy` (RFC 0001 section 14.4): retention, logging, rate limits, realm policy, scanning, and who holds moderation keys.
 pub fn policy_document(p: &PolicyInfo) -> Vec<u8> {
-    use cryptiom_rate_limit::{Operation, rules};
+    use rate_limit::{Operation, rules};
     let limits = [(Operation::EncryptedMessage, "encrypted_message"), (Operation::SignOnlyMessage, "sign_only_message"), (Operation::Reaction, "reaction"), (Operation::Edit, "edit")]
         .iter()
         .filter_map(|(op, name)| {
@@ -438,7 +438,7 @@ async fn upload<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid, aid
 async fn bind<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, aid)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid, aid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), id32(&aid).map_err(|_| perr(ErrorCode::NotFound, "malformed id"))?);
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
-    let mid = cryptiom_core::MessageId::from_bytes(Reader::new(&v, &[0]).and_then(|r| r.bytes_n(0)).map_err(|_| perr(ErrorCode::Forbidden, "malformed request"))?);
+    let mid = shared_core::MessageId::from_bytes(Reader::new(&v, &[0]).and_then(|r| r.bytes_n(0)).map_err(|_| perr(ErrorCode::Forbidden, "malformed request"))?);
     let guild = st.guild.clone();
     blocking(move || guild.bind_attachment(&session, &gid, &aid, &mid)).await?;
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Map(vec![]))))
@@ -497,7 +497,7 @@ async fn delete_report<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, r
     Ok(cbor_response(if deleted { StatusCode::OK } else { StatusCode::NOT_FOUND }, cbor::to_bytes(&Value::Map(vec![]))))
 }
 
-fn participants_body(ps: Vec<cryptiom_guild_service::Participant>) -> Response {
+fn participants_body(ps: Vec<guild_service::Participant>) -> Response {
     let items = ps.into_iter().map(|p| Obj::new().put(0, p.account.issuer.as_bytes()).put(1, p.account.subject.as_bytes()).put_int(2, p.joined_at.as_unix_micros()).put(3, p.muted).put(4, p.deafened).put(5, p.speaker).put(6, p.hand_raised).put(7, p.slot).put(8, p.device.as_bytes()).put(9, p.server_muted).put(10, p.server_deafened).put(11, p.priority).put(12, p.live).put_int(13, p.call_started_micros).put_int(14, p.server_now_micros).put(15, p.camera).build()).collect();
     cbor_response(StatusCode::OK, cbor::to_bytes(&Value::Array(items)))
 }
@@ -523,7 +523,7 @@ async fn set_presence<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pa
         let v = cbor::decode(&body, cbor::Limits::new(64)).map_err(badreq)?;
         let Value::Array(items) = v else { return Err(badshape("an array [status]")) };
         let code = items.first().and_then(Value::as_u64).and_then(|c| u8::try_from(c).ok()).ok_or_else(|| badshape("a status code 0 to 2 as the first item"))?;
-        Some(cryptiom_guild_service::Status::from_code(code).ok_or_else(|| badshape("a status code 0 (online), 1 (idle) or 2 (do not disturb)"))?)
+        Some(guild_service::Status::from_code(code).ok_or_else(|| badshape("a status code 0 (online), 1 (idle) or 2 (do not disturb)"))?)
     };
     let guild = st.guild.clone();
     blocking(move || guild.set_presence(&session, &gid, status)).await?;
@@ -560,9 +560,9 @@ async fn get_typing<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid)
 async fn ping_subscribe<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
     let v = cbor::decode(&body, cbor::Limits::new(128)).map_err(badreq)?;
-    let r = cryptiom_wire::Reader::new(&v, &[0, 1]).map_err(|_| badshape("{0: token, 1: level}"))?;
+    let r = wire::Reader::new(&v, &[0, 1]).map_err(|_| badshape("{0: token, 1: level}"))?;
     let token = r.bytes_n::<32>(0).map_err(|_| badshape("a 32-byte token"))?;
-    let level = r.u64(1).ok().and_then(cryptiom_pings::Level::from_code).ok_or_else(|| badshape("a level 0, 1 or 2"))?;
+    let level = r.u64(1).ok().and_then(shared_pings::Level::from_code).ok_or_else(|| badshape("a level 0, 1 or 2"))?;
     let guild = st.guild.clone();
     blocking(move || guild.ping_subscribe(&session, &gid, token, level)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -610,7 +610,7 @@ async fn voice_post_keys<S: GuildBackend + 'static>(State(st): St<S>, Path((gid,
             let Value::Array(f) = r else { return Err(badshape("each row to be [device, sealed key]")) };
             let device = f.first().and_then(Value::as_bytes).and_then(|b| <[u8; 16]>::try_from(b).ok()).ok_or_else(|| badshape("a 16-byte device id first in each row"))?;
             let blob = f.get(1).and_then(Value::as_bytes).ok_or_else(|| badshape("the sealed key bytes second in each row"))?.to_vec();
-            Ok::<_, ApiError>((cryptiom_core::DeviceId::from_bytes(device), blob))
+            Ok::<_, ApiError>((shared_core::DeviceId::from_bytes(device), blob))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let guild = st.guild.clone();
@@ -639,7 +639,7 @@ async fn get_presence<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pa
 /// The caller publishes their profile card: `{0: signed card bytes, 1: avatar bytes (optional)}`.
 async fn set_profile<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Path<String>, headers: HeaderMap, body: axum::body::Bytes) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
-    let v = cbor::decode(&body, cbor::Limits::new(cryptiom_guild_service::MAX_AVATAR_BYTES + cryptiom_guild_service::MAX_CARD_BYTES + 256)).map_err(badreq)?;
+    let v = cbor::decode(&body, cbor::Limits::new(guild_service::MAX_AVATAR_BYTES + guild_service::MAX_CARD_BYTES + 256)).map_err(badreq)?;
     let r = Reader::new(&v, &[0, 1]).map_err(badreq)?;
     let (card, avatar) = (r.bytes(0).map_err(badreq)?.to_vec(), r.opt_bytes(1).map_err(badreq)?.map(<[u8]>::to_vec));
     let guild = st.guild.clone();
@@ -659,7 +659,7 @@ async fn get_profiles<S: GuildBackend + 'static>(State(st): St<S>, Path(gid): Pa
 /// One member's avatar picture as raw bytes.
 async fn get_avatar<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, issuer, subject)): Path<(String, String, String)>, headers: HeaderMap) -> Api<Response> {
     let (session, gid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?));
-    let who = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::from_bytes(id16(&issuer)?), cryptiom_core::SubjectId::from_bytes(id16(&subject)?));
+    let who = shared_core::AccountRef::new(shared_core::IssuerId::from_bytes(id16(&issuer)?), shared_core::SubjectId::from_bytes(id16(&subject)?));
     let guild = st.guild.clone();
     let bytes = blocking(move || guild.avatar(&session, &gid, &who)).await?;
     Ok((StatusCode::OK, [(axum::http::header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
@@ -683,7 +683,7 @@ async fn introduce_realm<S: GuildBackend + 'static>(State(st): St<S>, body: Byte
 /// The signed invite for a code's id. No session: the person is not in the guild, and does not trust this server yet either; they check the invite against the code
 /// (which is not sent) before they sign in. Nothing here is secret that the id did not already have to be known for.
 async fn find_invite<S: GuildBackend + 'static>(State(st): St<S>, Path(id): Path<String>) -> Api<Response> {
-    let id = cryptiom_invites::InviteId(id16(&id)?);
+    let id = shared_invites::InviteId(id16(&id)?);
     let guild = st.guild.clone();
     let invite = blocking(move || guild.find_invite(&id)).await?;
     Ok(cbor_response(StatusCode::OK, invite.encode()))
@@ -701,7 +701,7 @@ async fn realms<S: GuildBackend + 'static>(State(st): St<S>, headers: HeaderMap)
 /// address, and checks the binding itself against the realm key from `/v1/realms`.
 async fn account_log<S: GuildBackend + 'static>(State(st): St<S>, Path((issuer, subject)): Path<(String, String)>, headers: HeaderMap) -> Api<Response> {
     st.session(&headers).await?;
-    let account = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::from_bytes(id16(&issuer)?), cryptiom_core::SubjectId::from_bytes(id16(&subject)?));
+    let account = shared_core::AccountRef::new(shared_core::IssuerId::from_bytes(id16(&issuer)?), shared_core::SubjectId::from_bytes(id16(&subject)?));
     let src = st.log_source.clone().ok_or_else(|| perr(ErrorCode::NotFound, "this server has no log source"))?;
     let (binding, events, _) = blocking(move || src.fetch(&account).ok_or_else(|| perr(ErrorCode::NotFound, "that account's realm did not answer"))).await?;
     let body = Obj::new().put(0, binding.as_slice()).put(1, Value::Array(events.into_iter().map(Value::Bytes).collect())).build();
@@ -751,13 +751,13 @@ async fn voice_moderate<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, 
     let (session, gid, cid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), ChannelId::from_bytes(id16(&cid)?));
     let v = cbor::decode(&body, Limits::new(512)).map_err(badreq)?;
     let r = Reader::new(&v, &[0, 1, 2, 3]).map_err(badreq)?;
-    let target = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::from_bytes(r.bytes_n(0).map_err(badreq)?), cryptiom_core::SubjectId::from_bytes(r.bytes_n(1).map_err(badreq)?));
+    let target = shared_core::AccountRef::new(shared_core::IssuerId::from_bytes(r.bytes_n(0).map_err(badreq)?), shared_core::SubjectId::from_bytes(r.bytes_n(1).map_err(badreq)?));
     let action = match r.u64(2).map_err(badreq)? {
-        0 => cryptiom_guild_service::VoiceAction::Mute(true),
-        1 => cryptiom_guild_service::VoiceAction::Mute(false),
-        2 => cryptiom_guild_service::VoiceAction::Deafen(true),
-        3 => cryptiom_guild_service::VoiceAction::Deafen(false),
-        4 => cryptiom_guild_service::VoiceAction::Move(ChannelId::from_bytes(r.bytes_n(3).map_err(badreq)?)),
+        0 => guild_service::VoiceAction::Mute(true),
+        1 => guild_service::VoiceAction::Mute(false),
+        2 => guild_service::VoiceAction::Deafen(true),
+        3 => guild_service::VoiceAction::Deafen(false),
+        4 => guild_service::VoiceAction::Move(ChannelId::from_bytes(r.bytes_n(3).map_err(badreq)?)),
         _ => return Err(badreq("an unknown action")),
     };
     let guild = st.guild.clone();
@@ -802,7 +802,7 @@ async fn stage_speaker<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, c
     let (session, gid, cid) = (st.session(&headers).await?, GuildId::from_bytes(id16(&gid)?), ChannelId::from_bytes(id16(&cid)?));
     let v = cbor::decode(&body, Limits::new(256)).map_err(badreq)?;
     let r = Reader::new(&v, &[0, 1, 2]).map_err(badreq)?;
-    let target = cryptiom_core::AccountRef::new(cryptiom_core::IssuerId::from_bytes(r.bytes_n(0).map_err(badreq)?), cryptiom_core::SubjectId::from_bytes(r.bytes_n(1).map_err(badreq)?));
+    let target = shared_core::AccountRef::new(shared_core::IssuerId::from_bytes(r.bytes_n(0).map_err(badreq)?), shared_core::SubjectId::from_bytes(r.bytes_n(1).map_err(badreq)?));
     let speaker = r.bool(2).map_err(badreq)?;
     let guild = st.guild.clone();
     blocking(move || guild.stage_set_speaker(&session, &gid, &cid, &target, speaker)).await?;
@@ -859,16 +859,16 @@ async fn get_epoch<S: GuildBackend + 'static>(State(st): St<S>, Path((gid, cid, 
     Ok(cbor_response(StatusCode::OK, bytes))
 }
 
-use cryptiom_constants::backend::gateway::api::MAX_REPORT_BODY;
-use cryptiom_constants::backend::gateway::api::MAX_WEBHOOK_BODY;
+use constants::backend::gateway::api::MAX_REPORT_BODY;
+use constants::backend::gateway::api::MAX_WEBHOOK_BODY;
 
 /// The request API under `/v1/`. Bodies are `application/cbor`.
 /// The End User License Agreement, as Markdown, with its version in a header. Every Cryptiom server serves the same text.
 pub(crate) async fn eula() -> Response {
     (
         StatusCode::OK,
-        [("content-type", "text/markdown; charset=utf-8".to_owned()), ("x-eula-version", cryptiom_eula::VERSION.to_string())],
-        cryptiom_eula::TEXT,
+        [("content-type", "text/markdown; charset=utf-8".to_owned()), ("x-eula-version", eula::VERSION.to_string())],
+        eula::TEXT,
     )
         .into_response()
 }
@@ -901,7 +901,7 @@ pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router 
         .route("/v1/guilds/{gid}/reports/{rid}", axum::routing::delete(delete_report::<S>))
         .route("/v1/guilds/{gid}/channels/{cid}/messages", get(list_messages::<S>))
         .route("/v1/guilds/{gid}/channels/{cid}/expired", get(expired_messages::<S>))
-        .route("/v1/guilds/{gid}/profile", axum::routing::put(set_profile::<S>).layer(DefaultBodyLimit::max(cryptiom_guild_service::MAX_AVATAR_BYTES + cryptiom_guild_service::MAX_CARD_BYTES + 1024)))
+        .route("/v1/guilds/{gid}/profile", axum::routing::put(set_profile::<S>).layer(DefaultBodyLimit::max(guild_service::MAX_AVATAR_BYTES + guild_service::MAX_CARD_BYTES + 1024)))
         .route("/v1/guilds/{gid}/profiles", axum::routing::get(get_profiles::<S>))
         .route("/v1/guilds/{gid}/profiles/{issuer}/{subject}/avatar", axum::routing::get(get_avatar::<S>))
         .route("/v1/guilds/{gid}/pings", axum::routing::put(ping_subscribe::<S>).delete(ping_unsubscribe::<S>).layer(DefaultBodyLimit::max(128)))
@@ -917,7 +917,7 @@ pub fn router<S: GuildBackend + 'static>(state: Arc<GatewayState<S>>) -> Router 
         .route("/v1/guilds/{gid}/voice/{cid}/keys", post(voice_post_keys::<S>).get(voice_keys::<S>).layer(DefaultBodyLimit::max(300 * 1024)))
         .route("/v1/guilds/{gid}/voice/{cid}/media", post(voice_media::<S>))
         .route("/v1/guilds/{gid}/voice/{cid}/hand", post(stage_hand::<S>))
-        .route("/v1/guilds/{gid}/expressions/{hash}", axum::routing::put(put_expression::<S>).get(get_expression::<S>).layer(DefaultBodyLimit::max(cryptiom_guild_service::MAX_EXPRESSION_BYTES + 1024)))
+        .route("/v1/guilds/{gid}/expressions/{hash}", axum::routing::put(put_expression::<S>).get(get_expression::<S>).layer(DefaultBodyLimit::max(guild_service::MAX_EXPRESSION_BYTES + 1024)))
         .route("/v1/guilds/{gid}/voice/{cid}/moderate", post(voice_moderate::<S>))
         .route("/v1/guilds/{gid}/voice/{cid}/speakers", post(stage_speaker::<S>))
         .layer(DefaultBodyLimit::max(MAX_BODY))

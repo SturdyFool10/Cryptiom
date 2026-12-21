@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-identity-server"
+name = "identity-server"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,7 +10,12 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-cryptiom-configuration = { workspace = true }
-cryptiom-server-runtime = { workspace = true }
-cryptiom-shared = { workspace = true }
+configuration = { workspace = true }
+server-runtime = { workspace = true }
+shared = { workspace = true }
 tokio = { workspace = true }
+
+# The program keeps its name: the crate is called `identity-server`.
+[[bin]]
+name = "cryptiom-identity-server"
+path = "src/main.rs"

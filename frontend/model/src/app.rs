@@ -18,19 +18,19 @@ pub mod team_rights {
     pub const LIST: [(u64, &str); 4] = [(APPROVE, "Approve registrations"), (ACCOUNTS, "Suspend and delete accounts"), (CODES, "Make registration codes"), (TEAM, "Manage the team and its roles")];
 }
 
-pub use cryptiom_constants::frontend::model::app::LOSS_WARNING_PERMILLE;
+pub use constants::frontend::model::app::LOSS_WARNING_PERMILLE;
 
-pub use cryptiom_constants::frontend::model::app::EXPIRY_CHOICES;
+pub use constants::frontend::model::app::EXPIRY_CHOICES;
 
-pub use cryptiom_constants::frontend::model::app::USE_CHOICES;
+pub use constants::frontend::model::app::USE_CHOICES;
 
-pub use cryptiom_constants::frontend::model::app::PREVIEW_ASK_BYTES;
+pub use constants::frontend::model::app::PREVIEW_ASK_BYTES;
 
-pub use cryptiom_constants::frontend::model::app::VOICE_KBPS;
+pub use constants::frontend::model::app::VOICE_KBPS;
 
-use cryptiom_constants::frontend::model::app::DATED_AFTER_MICROS;
+use constants::frontend::model::app::DATED_AFTER_MICROS;
 
-pub use cryptiom_constants::frontend::model::app::REPORT_REASONS;
+pub use constants::frontend::model::app::REPORT_REASONS;
 
 mod accounts;
 mod crown_facing;

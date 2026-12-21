@@ -41,7 +41,7 @@ pub struct ChannelSession {
     /// everyone else (see `restricted`). Set by the client before each send; not saved.
     pub exclude: Vec<AccountRef>,
     /// Whom the next message names, so its header can carry a tag for each. Set by the client before each send and used once; not saved.
-    pub mentions: cryptiom_messaging::Mentions,
+    pub mentions: messaging::Mentions,
     /// The thread the next message is written in, if any (taken when sent).
     pub thread: Option<[u8; 16]>,
 }
@@ -72,13 +72,13 @@ impl ChannelSnapshot {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let bad = |e: cryptiom_wire::WireError| ClientError::Local(format!("saved channel state is damaged: {e}"));
+        let bad = |e: wire::WireError| ClientError::Local(format!("saved channel state is damaged: {e}"));
         let v = cbor::decode(bytes, cbor::Limits::new(4 * 1024 * 1024)).map_err(|e| ClientError::Local(e.to_string()))?;
         let r = Reader::new(&v, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).map_err(bad)?;
         let epochs = r.array(2).map_err(bad)?.iter().map(|e| {
             let er = Reader::new(e, &[0, 1])?;
             Ok((er.u64(0)?, er.bytes_n::<32>(1)?))
-        }).collect::<std::result::Result<Vec<_>, cryptiom_wire::WireError>>().map_err(bad)?;
+        }).collect::<std::result::Result<Vec<_>, wire::WireError>>().map_err(bad)?;
         Ok(Self { guild: GuildId::from_bytes(r.bytes_n(0).map_err(bad)?), channel: ChannelId::from_bytes(r.bytes_n(1).map_err(bad)?), epochs, current: r.u64(3).map_err(bad)?, generation: r.u64(4).map_err(bad)?, sender_seq: r.u64(5).map_err(bad)?, mls_pos: r.u64(6).map_err(bad)?, last_seq: r.u64(7).map_err(bad)?, older_before: r.get(8).and_then(Value::as_u64).unwrap_or(0), hole_floor: r.get(9).and_then(Value::as_u64).unwrap_or(0), expired_seen: r.get(10).and_then(Value::as_u64).unwrap_or(0) })
     }
 }
@@ -92,7 +92,7 @@ pub(super) fn admission_ref(account: &AccountRef, seq: u64) -> Vec<u8> {
 pub(super) fn admission_ok(state: &GuildState, aad: &[u8]) -> bool {
     let Ok(raw) = <[u8; 40]>::try_from(aad) else { return false };
     let Some((who, seq)) = raw.split_first_chunk::<32>() else { return false };
-    let (account, seq) = (AccountRef::from_bytes(who), cryptiom_core::be_u64(seq));
+    let (account, seq) = (AccountRef::from_bytes(who), shared_core::be_u64(seq));
     state.admissions().iter().any(|a| a.account == account && a.seq == seq) || (seq == 0 && *state.owner() == account)
 }
 
@@ -153,7 +153,7 @@ impl ChannelSession {
 
     /// Every device that currently holds this channel's keys, as the key group lists them. Not vouched for:
     /// the caller verifies each certificate against its owner's key log.
-    pub fn keyed_certs(&self) -> Result<Vec<cryptiom_account_keys::DeviceCert>> {
+    pub fn keyed_certs(&self) -> Result<Vec<account_keys::DeviceCert>> {
         self.group.member_certs().map_err(local)
     }
 

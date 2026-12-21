@@ -1,7 +1,7 @@
 //! A server's settings as a page of their own, laid out like Discord's: a list of pages on the left (in groups), the page on the right,
 //! and a close button with its Esc hint at the top right. It takes the whole window below the title bar.
 
-use cryptiom_client_model::app::{GuildSnap, perm};
+use client_model::app::{GuildSnap, perm};
 
 use super::expressions::Show;
 use super::*;
@@ -82,9 +82,9 @@ impl ServerPage {
 impl ClientView {
     /// Opens the server settings on a page (or the first one this person may use).
     pub(super) fn open_server_settings(&mut self, guild: &str, page: ServerPage) {
-        let Some(g) = self.snapshot.guild(guild).cloned() else { return };
+        let Some(g) = self.snapshot.guild_arc(guild) else { return };
         let page = if page.allowed(&g) { page } else { GROUPS.iter().flat_map(|(_, items)| items.iter()).map(|(p, _)| *p).find(|p| p.allowed(&g)).unwrap_or(page) };
-        self.server_settings = Some(ServerSettings { guild: guild.to_owned(), page });
+        self.forms.server_settings = Some(ServerSettings { guild: guild.to_owned(), page });
         self.load_page(&g, page);
     }
 
@@ -97,25 +97,25 @@ impl ClientView {
                     self.set_field(&format!("form.question.{i}"), q);
                 }
             }
-            ServerPage::Emoji | ServerPage::Soundboard => self.expr_edit = None,
+            ServerPage::Emoji | ServerPage::Soundboard => self.forms.expr_edit = None,
             _ => {}
         }
     }
 
     /// Whether any server page is open (it takes the whole window).
     pub(super) fn server_settings_open(&self) -> bool {
-        self.server_settings.is_some()
+        self.forms.server_settings.is_some()
     }
 
     pub(super) fn close_server_settings(&mut self) {
-        self.server_settings = None;
+        self.forms.server_settings = None;
         self.error = None;
     }
 
     /// The page: pages on the left, the open one on the right.
     pub(super) fn server_settings_page(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some((guild, page)) = self.server_settings.as_ref().map(|s| (s.guild.clone(), s.page)) else { return };
-        let Some(g) = self.snapshot.guild(&guild).cloned() else {
+        let Some((guild, page)) = self.forms.server_settings.as_ref().map(|s| (s.guild.clone(), s.page)) else { return };
+        let Some(g) = self.snapshot.guild_arc(&guild) else {
             self.close_server_settings();
             return;
         };
@@ -139,7 +139,7 @@ impl ClientView {
                 first = false;
                 for (p, label) in items {
                     if self.settings_nav_item(ui, t, &format!("srvset.nav.{label}"), label, *p == page) && *p != page {
-                        self.server_settings = Some(ServerSettings { guild: guild.clone(), page: *p });
+                        self.forms.server_settings = Some(ServerSettings { guild: guild.clone(), page: *p });
                         self.load_page(&g, *p);
                     }
                 }
@@ -171,7 +171,7 @@ impl ClientView {
                 if button(ui, t, "srvset.save", "Save Changes", true) {
                     self.error = None;
                     if self.save_server_profile(g.id.clone()) {
-                        self.notify(cryptiom_notify::Severity::Info, "Server profile saved.");
+                        self.notify(notify::Severity::Info, "Server profile saved.");
                     }
                 }
             }
@@ -190,28 +190,28 @@ impl ClientView {
 impl ClientView {
     /// Invite links: how long and how many, who must apply, and the working ones.
     pub(super) fn invite_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
-        use cryptiom_client_model::app::{EXPIRY_CHOICES, USE_CHOICES};
+        use client_model::app::{EXPIRY_CHOICES, USE_CHOICES};
         ui.text("Anyone with a link can join, with no admin online. Choose how long it works and how many people it admits.", &text(t, 13, true));
-        let (expiry, uses) = (EXPIRY_CHOICES.get(self.invite_expiry % EXPIRY_CHOICES.len()).copied().unwrap_or(("7 days", 604_800)), USE_CHOICES.get(self.invite_uses % USE_CHOICES.len()).copied().unwrap_or(("No limit", 0)));
+        let (expiry, uses) = (EXPIRY_CHOICES.get(self.forms.invite_expiry % EXPIRY_CHOICES.len()).copied().unwrap_or(("7 days", 604_800)), USE_CHOICES.get(self.forms.invite_uses % USE_CHOICES.len()).copied().unwrap_or(("No limit", 0)));
         {
             let _row = ui.element(&ElementDesc::new().id("invite.options".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if button(ui, t, "invite.expiry", &format!("Expires: {}", expiry.0), false) {
-                self.invite_expiry = (self.invite_expiry + 1) % EXPIRY_CHOICES.len();
+                self.forms.invite_expiry = (self.forms.invite_expiry + 1) % EXPIRY_CHOICES.len();
             }
             if button(ui, t, "invite.uses", &format!("Max uses: {}", uses.0), false) {
-                self.invite_uses = (self.invite_uses + 1) % USE_CHOICES.len();
+                self.forms.invite_uses = (self.forms.invite_uses + 1) % USE_CHOICES.len();
             }
-            let grantable: Vec<&cryptiom_client_model::app::RoleSnap> = g.roles.iter().filter(|r| !r.is_everyone).collect();
-            let role = if self.invite_role == 0 { None } else { grantable.get(self.invite_role - 1).copied() };
+            let grantable: Vec<&client_model::app::RoleSnap> = g.roles.iter().filter(|r| !r.is_everyone).collect();
+            let role = if self.forms.invite_role == 0 { None } else { grantable.get(self.forms.invite_role - 1).copied() };
             if !grantable.is_empty() && button(ui, t, "invite.role", &format!("Role: {}", role.map_or("None", |r| r.name.as_str())), false) {
-                self.invite_role = (self.invite_role + 1) % (grantable.len() + 1);
+                self.forms.invite_role = (self.forms.invite_role + 1) % (grantable.len() + 1);
             }
-            if button(ui, t, "invite.create", if self.invite_approval { "Create link (applications)" } else { "Create link" }, true) && self.busy.is_none() {
-                self.cmd(Command::CreateInvite { guild: g.id.clone(), expires_secs: expiry.1, max_uses: uses.1, requires_approval: self.invite_approval, role: role.map(|r| r.id.clone()).unwrap_or_default() });
+            if button(ui, t, "invite.create", if self.forms.invite_approval { "Create link (applications)" } else { "Create link" }, true) && self.busy.is_none() {
+                self.cmd(Command::CreateInvite { guild: g.id.clone(), expires_secs: expiry.1, max_uses: uses.1, requires_approval: self.forms.invite_approval, role: role.map(|r| r.id.clone()).unwrap_or_default() });
             }
         }
-        if self.option_row(ui, t, "invite.approval", ("People must apply and be accepted", Some("They answer the server's questions, and someone who admits members lets them in")), self.invite_approval, typography::OptionKind::Checkbox) {
-            self.invite_approval = !self.invite_approval;
+        if self.option_row(ui, t, "invite.approval", ("People must apply and be accepted", Some("They answer the server's questions, and someone who admits members lets them in")), self.forms.invite_approval, typography::OptionKind::Checkbox) {
+            self.forms.invite_approval = !self.forms.invite_approval;
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         if g.invites.is_empty() {
@@ -222,7 +222,7 @@ impl ClientView {
             let _row = ui.element(&ElementDesc::new().id(format!("invite.row.{}", i.id)).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if let Some(l) = &i.link {
                 let id = format!("form.invite.{}", i.id);
-                let st = self.fields.entry(id.clone()).or_default();
+                let st = self.inputs.fields.entry(id.clone()).or_default();
                 if st.text() != *l {
                     st.set_text(l);
                 }
@@ -246,15 +246,15 @@ impl ClientView {
     /// Incoming webhooks of the server.
     pub(super) fn webhooks_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
         ui.text("A webhook lets a script post plain text into a channel. Its posts are not signed or encrypted, so everyone sees them marked as unverified. Anyone with the URL can post: keep it secret, and revoke it if it leaks.", &text(t, 13, true));
-        let texts: Vec<&cryptiom_client_model::app::ChannelSnap> = g.channels.iter().filter(|ch| !ch.voice).collect();
+        let texts: Vec<&client_model::app::ChannelSnap> = g.channels.iter().filter(|ch| !ch.voice).collect();
         if texts.is_empty() {
             ui.text("This server has no text channel to post into.", &text(t, 13, true));
         } else {
-            let Some(pick) = texts.get(self.webhook_channel.checked_rem(texts.len()).unwrap_or(0)).copied() else { return };
+            let Some(pick) = texts.get(self.forms.webhook_channel.checked_rem(texts.len()).unwrap_or(0)).copied() else { return };
             {
                 let _row = ui.element(&ElementDesc::new().id("hook.options".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
                 if button(ui, t, "hook.channel", &format!("Channel: {}", pick.name), false) {
-                    self.webhook_channel = (self.webhook_channel + 1) % texts.len();
+                    self.forms.webhook_channel = (self.forms.webhook_channel + 1) % texts.len();
                 }
             }
             self.field(ui, t, "form.hookname", "Name shown with its posts (for example Builds)", false);
@@ -271,7 +271,7 @@ impl ClientView {
             let _row = ui.element(&ElementDesc::new().id(format!("hook.row.{}", w.id)).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if let Some(l) = &w.url {
                 let id = format!("form.hook.{}", w.id);
-                let st = self.fields.entry(id.clone()).or_default();
+                let st = self.inputs.fields.entry(id.clone()).or_default();
                 if st.text() != *l {
                     st.set_text(l);
                 }
@@ -330,17 +330,17 @@ impl ClientView {
     /// answers, and members who come back later are taken there.
     pub(super) fn standby_body(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
         ui.text("Give the links of servers that could host this community (a server link is what you copy when you add a server). If this community's server stops answering for a week, an administrator's computer puts it up on the first one that answers, from its own copy of the community's history, and tells the members; people who were away are taken there when they come back, without anyone having to find them. The new server must accept your members' identity servers. What is only on the old server (the messages it kept) is not carried over: everyone keeps what they had read.", &text(t, 13, true));
-        for i in 0..cryptiom_client_model::app::MAX_FALLBACKS {
+        for i in 0..client_model::app::MAX_FALLBACKS {
             let id = format!("standby.{i}.{}", g.id);
-            if !self.fields.contains_key(&id) {
+            if !self.inputs.fields.contains_key(&id) {
                 self.set_field(&id, g.fallbacks.get(i).map_or("", String::as_str));
             }
             self.field(ui, t, &id, &format!("Standby server {} (a server link)", i + 1), false);
         }
         if button(ui, t, &format!("standby.save.{}", g.id), "Save the list", true) {
-            let links: Vec<String> = (0..cryptiom_client_model::app::MAX_FALLBACKS).map(|i| self.value(&format!("standby.{i}.{}", g.id)).trim().to_owned()).filter(|l| !l.is_empty()).collect();
+            let links: Vec<String> = (0..client_model::app::MAX_FALLBACKS).map(|i| self.value(&format!("standby.{i}.{}", g.id)).trim().to_owned()).filter(|l| !l.is_empty()).collect();
             self.cmd(Command::SetFallbacks { guild: g.id.clone(), links });
-            self.notify(cryptiom_notify::Severity::Info, "Standby servers saved.");
+            self.notify(notify::Severity::Info, "Standby servers saved.");
         }
         if g.fallbacks.is_empty() {
             ui.text("None listed: if this server goes away, the community can only be found again by someone who knows where it went.", &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });

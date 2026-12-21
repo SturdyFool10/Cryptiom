@@ -1,16 +1,16 @@
 //! Talking to an Identity Server: registration, login, sessions, and direct messages.
 
-use cryptiom_account_keys::{AccountBinding, AccountKeyLog, DeviceKind, LogEvent};
-use cryptiom_auth_recovery::{AccountSecretBundle, RecoveryKit};
-use cryptiom_core::{AccountRef, DeviceId, ErrorCode, IssuerId, SubjectId, UtcMicros, InstallationId};
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::passphrase::Argon2Params;
-use cryptiom_crypto_suite::pow::solve_pow;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_server_trust::verify_proof;
-use cryptiom_sessions::{Token, sign_refresh};
-use cryptiom_wire::error::decode_error;
-use cryptiom_wire::{Obj, Value, cbor};
+use account_keys::{AccountBinding, AccountKeyLog, DeviceKind, LogEvent};
+use auth_recovery::{AccountSecretBundle, RecoveryKit};
+use shared_core::{AccountRef, DeviceId, ErrorCode, IssuerId, SubjectId, UtcMicros, InstallationId};
+use crypto_suite::hpke;
+use crypto_suite::passphrase::Argon2Params;
+use crypto_suite::pow::solve_pow;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use server_trust::verify_proof;
+use sessions::{Token, sign_refresh};
+use wire::error::decode_error;
+use wire::{Obj, Value, cbor};
 
 use crate::transport::{Response, Transport};
 use crate::{ClientError, Result};
@@ -26,8 +26,8 @@ pub struct PasskeyPolicyView {
     pub suggested_origin: String,
 }
 
-use cryptiom_constants::frontend::client::identity::DAY_MICROS;
-use cryptiom_constants::frontend::client::identity::DEVICE_CERT_DAYS;
+use constants::frontend::client::identity::DAY_MICROS;
+use constants::frontend::client::identity::DEVICE_CERT_DAYS;
 
 /// What a registration is built from, whether the account is new or arrives from another server.
 struct RegistrationParts<'a> {
@@ -76,9 +76,9 @@ impl DeviceIdentity {
     }
 
     pub fn import(bytes: &[u8]) -> Result<Self> {
-        let bad = |e: cryptiom_wire::WireError| ClientError::Local(format!("the saved identity is damaged: {e}"));
+        let bad = |e: wire::WireError| ClientError::Local(format!("the saved identity is damaged: {e}"));
         let v = cbor::decode(bytes, cbor::Limits::new(1024 * 1024)).map_err(|e| ClientError::Local(e.to_string()))?;
-        let r = cryptiom_wire::Reader::new(&v, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).map_err(bad)?;
+        let r = wire::Reader::new(&v, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).map_err(bad)?;
         let events = r.array(8).map_err(bad)?.iter().map(|e| LogEvent::decode(e.as_bytes().unwrap_or_default()).map_err(|e| ClientError::Local(e.to_string()))).collect::<Result<Vec<_>>>()?;
         let log = AccountKeyLog::from_events(events).map_err(|e| ClientError::Local(format!("the saved account log does not verify: {e}")))?;
         Ok(Self {
@@ -165,7 +165,7 @@ pub struct IdentityServer<T: Transport> {
     /// The one address this realm is known by (it is hashed into the realm id, which is checked against it).
     pub realm_address: String,
     /// How hard to hash a password before sending it, as the realm asks and within what this app accepts.
-    pub password_cost: cryptiom_crypto_suite::password::ClientCost,
+    pub password_cost: crypto_suite::password::ClientCost,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -231,7 +231,7 @@ impl<T: Transport> IdentityServer<T> {
         let v = v.clone();
         Self::verify_binding(&t, &pinned, &v)?;
         let installation = InstallationId::from_bytes(field_bytes(&v, 0)?);
-        if installation != cryptiom_server_trust::installation_id(&pinned) {
+        if installation != server_trust::installation_id(&pinned) {
             return Err(ClientError::WrongServer("the installation id does not match the pinned key"));
         }
         let issuer = IssuerId::from_bytes(field_bytes(&v, 3)?);
@@ -246,7 +246,7 @@ impl<T: Transport> IdentityServer<T> {
             }
             _ => None,
         });
-        let password_cost = cryptiom_crypto_suite::password::ClientCost::clamped(cost.ok_or_else(|| ClientError::BadReply("the realm did not say how to hash passwords".into()))?).map_err(|e| ClientError::WrongServer(match e { cryptiom_crypto_suite::CryptoError::Parameters(m) => m, _ => "this realm's password hashing settings are not acceptable" }))?;
+        let password_cost = crypto_suite::password::ClientCost::clamped(cost.ok_or_else(|| ClientError::BadReply("the realm did not say how to hash passwords".into()))?).map_err(|e| ClientError::WrongServer(match e { crypto_suite::CryptoError::Parameters(m) => m, _ => "this realm's password hashing settings are not acceptable" }))?;
         Ok(Self { t, pinned, verified_epoch: Some(epoch), installation, issuer, realm_key: VerifyingKey::from_bytes(&field_bytes(&v, 4)?).map_err(|_| ClientError::BadReply("realm key".into()))?, realm_address, password_cost })
     }
 
@@ -357,7 +357,7 @@ impl<T: Transport> IdentityServer<T> {
             body = body.put(6, code);
         }
         // Registering is accepting the agreement the client showed; the server refuses any other version.
-        body = body.put(8, u64::from(cryptiom_eula::VERSION));
+        body = body.put(8, u64::from(eula::VERSION));
         if !opts.application.is_empty() {
             body = body.put(9, Value::Array(opts.application.iter().map(|a| Value::Text(a.clone())).collect()));
         }
@@ -373,15 +373,15 @@ impl<T: Transport> IdentityServer<T> {
         Ok(Tokens { access: hex(&access), access_expires_at: UtcMicros::from_unix_micros(field_i64(v, 1)?), refresh: field_bytes(v, 2)?, refresh_expires_at: UtcMicros::from_unix_micros(field_i64(v, 3)?) })
     }
 
-    /// The hash of `password` that is sent to the realm instead of the password (see `cryptiom_crypto_suite::password`).
+    /// The hash of `password` that is sent to the realm instead of the password (see `crypto_suite::password`).
     /// Slow on purpose; it uses the cost this realm asked for, within the bounds this app accepts.
     pub fn password_verifier(&self, handle: &str, password: &str) -> Result<[u8; 32]> {
-        cryptiom_crypto_suite::password::derive_verifier(password, &self.realm_address, handle, self.password_cost).map(|v| *v).map_err(|e| ClientError::Local(format!("hashing the password: {e}")))
+        crypto_suite::password::derive_verifier(password, &self.realm_address, handle, self.password_cost).map(|v| *v).map_err(|e| ClientError::Local(format!("hashing the password: {e}")))
     }
 
-    /// The key that seals the account's secrets to the password (see `cryptiom_crypto_suite::password::derive_seal_key`).
+    /// The key that seals the account's secrets to the password (see `crypto_suite::password::derive_seal_key`).
     pub fn password_seal_key(&self, handle: &str, password: &str) -> Result<[u8; 32]> {
-        cryptiom_crypto_suite::password::derive_seal_key(password, &self.realm_address, handle, self.password_cost).map(|k| *k).map_err(|e| ClientError::Local(format!("hashing the password: {e}")))
+        crypto_suite::password::derive_seal_key(password, &self.realm_address, handle, self.password_cost).map(|k| *k).map_err(|e| ClientError::Local(format!("hashing the password: {e}")))
     }
 
     /// Signs in: the username and the password's verifier. An account with a passkey gets a [`LoginOutcome::Passkey`]
@@ -391,7 +391,7 @@ impl<T: Transport> IdentityServer<T> {
     }
 
     /// Like [`login_with_verifier`](Self::login_with_verifier) for a computer that has no identity yet, only a device key.
-    pub fn login_as(&mut self, handle: &str, device: &cryptiom_core::DeviceId, verifier: &[u8; 32], enroll: Option<&VerifyingKey>) -> Result<LoginOutcome> {
+    pub fn login_as(&mut self, handle: &str, device: &shared_core::DeviceId, verifier: &[u8; 32], enroll: Option<&VerifyingKey>) -> Result<LoginOutcome> {
         let handle = handle.trim().to_lowercase();
         let handle = handle.as_str();
         let body = Obj::new().put(0, handle).put(1, *verifier).put(2, device.as_bytes()).put_opt(3, enroll.map(|k| k.to_bytes())).build();
@@ -409,10 +409,10 @@ impl<T: Transport> IdentityServer<T> {
 
     // ---- the account vault: small end-to-end encrypted records the realm keeps for you ----
 
-    pub fn vault_entries(&mut self, access: &str) -> Result<Vec<cryptiom_account_vault::VaultEntry>> {
+    pub fn vault_entries(&mut self, access: &str) -> Result<Vec<account_vault::VaultEntry>> {
         let r = check(self.call("GET", "/v1/vault", Some(access), &[])?, &[200])?;
         let Value::Array(items) = decode(&r.body)? else { return Err(ClientError::BadReply("vault entries".into())) };
-        items.iter().map(|i| cryptiom_account_vault::VaultEntry::decode(i.as_bytes().unwrap_or_default()).map_err(|e| ClientError::BadReply(format!("a vault entry: {e}")))).collect()
+        items.iter().map(|i| account_vault::VaultEntry::decode(i.as_bytes().unwrap_or_default()).map_err(|e| ClientError::BadReply(format!("a vault entry: {e}")))).collect()
     }
 
     // ---- the team that runs this server ----
@@ -581,7 +581,7 @@ impl<T: Transport> IdentityServer<T> {
     }
 
     /// Stores an entry if the realm still holds version `expected` (or none, for a first write).
-    pub fn vault_put(&mut self, access: &str, entry: &cryptiom_account_vault::VaultEntry, expected: Option<u64>) -> Result<()> {
+    pub fn vault_put(&mut self, access: &str, entry: &account_vault::VaultEntry, expected: Option<u64>) -> Result<()> {
         let body = Obj::new().put(0, entry.encode()).put_opt(1, expected).build();
         check(self.call("PUT", "/v1/vault", Some(access), &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200]).map(|_| ())
     }
@@ -610,7 +610,7 @@ impl<T: Transport> IdentityServer<T> {
             other => other,
         })?;
         let v = decode(&r.body)?;
-        let account = cryptiom_wire::account_from_value(v.get(3).ok_or_else(|| ClientError::BadReply("recovery account".into()))?, 3).map_err(|e| ClientError::BadReply(e.to_string()))?;
+        let account = wire::account_from_value(v.get(3).ok_or_else(|| ClientError::BadReply("recovery account".into()))?, 3).map_err(|e| ClientError::BadReply(e.to_string()))?;
         let wrapped = v.get(1).and_then(Value::as_bytes).ok_or_else(|| ClientError::BadReply("wrapped key".into()))?.to_vec();
         let sealed = v.get(2).and_then(Value::as_bytes).ok_or_else(|| ClientError::BadReply("sealed bundle".into()))?.to_vec();
         Ok((account, field_bytes(&v, 0)?, wrapped, sealed))
@@ -703,7 +703,7 @@ impl<T: Transport> IdentityServer<T> {
 
     /// Signs in with a passkey alone (no username, no password): see `IdentityService::login_passkey`. Returns the tokens and
     /// the username of the account the passkey belongs to.
-    pub fn login_with_passkey_alone(&mut self, challenge: &[u8; 32], signed: &crate::passkeys::SignedPasskey, device: &cryptiom_core::DeviceId, enroll: Option<&VerifyingKey>) -> Result<(Tokens, String)> {
+    pub fn login_with_passkey_alone(&mut self, challenge: &[u8; 32], signed: &crate::passkeys::SignedPasskey, device: &shared_core::DeviceId, enroll: Option<&VerifyingKey>) -> Result<(Tokens, String)> {
         let body = Obj::new().put(0, *challenge).put(1, signed.credential_id.as_slice()).put(2, signed.client_data_json.as_slice()).put(3, signed.authenticator_data.as_slice()).put(4, signed.signature.as_slice()).put(5, device.as_bytes()).put_opt(6, enroll.map(|k| k.to_bytes())).build();
         let r = check(self.call("POST", "/v1/login/passkey", None, &cbor::encode(&body).map_err(|e| ClientError::Local(e.to_string()))?)?, &[200])?;
         let v = decode(&r.body)?;
@@ -720,7 +720,7 @@ impl<T: Transport> IdentityServer<T> {
 
     /// Rotates the session. The old refresh token stops working; reusing it would end the whole session family.
     pub fn refresh(&mut self, id: &DeviceIdentity, tokens: &Tokens) -> Result<Tokens> {
-        let nonce: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(|e| ClientError::Local(e.to_string()))?;
+        let nonce: [u8; 16] = crypto_suite::random::array().map_err(|e| ClientError::Local(e.to_string()))?;
         let token = Token(tokens.refresh);
         let sig = sign_refresh(&id.device, &token, &nonce);
         let body = Obj::new().put(0, tokens.refresh).put(1, nonce).put(2, sig.to_bytes()).build();
@@ -757,7 +757,7 @@ impl<T: Transport> IdentityServer<T> {
     // ---- pings ------------------------------------------------------------------------------------
 
     /// The token this realm made for `guild`, which the guild's server needs in order to ping this account.
-    pub fn ping_token(&mut self, access: &str, guild: &cryptiom_core::GuildId) -> Result<[u8; 32]> {
+    pub fn ping_token(&mut self, access: &str, guild: &shared_core::GuildId) -> Result<[u8; 32]> {
         let body = cbor::encode(&Obj::new().put(0, guild.as_bytes().as_slice()).build()).map_err(|e| ClientError::Local(e.to_string()))?;
         let r = check(self.call("POST", "/v1/pings/token", Some(access), &body)?, &[200])?;
         decode(&r.body)?.get(0).and_then(Value::as_bytes).and_then(|b| <[u8; 32]>::try_from(b).ok()).ok_or_else(|| ClientError::BadReply("ping token".into()))
@@ -765,10 +765,10 @@ impl<T: Transport> IdentityServer<T> {
 
     /// The pings that arrived after `after`. `wait_secs` (at most 30) holds the call open for one to arrive, and while it is held this
     /// account counts as online unless `visible` is false.
-    pub fn pings(&mut self, access: &str, after: u64, wait_secs: u64, visible: bool) -> Result<Vec<cryptiom_pings::Queued>> {
+    pub fn pings(&mut self, access: &str, after: u64, wait_secs: u64, visible: bool) -> Result<Vec<shared_pings::Queued>> {
         let status = if visible { 0 } else { 3 };
         let r = check(self.call("GET", &format!("/v1/pings?after={after}&wait={wait_secs}&status={status}"), Some(access), &[])?, &[200])?;
-        cryptiom_pings::queued_from_value(&decode(&r.body)?).map_err(|e| ClientError::BadReply(format!("pings: {e}")))
+        shared_pings::queued_from_value(&decode(&r.body)?).map_err(|e| ClientError::BadReply(format!("pings: {e}")))
     }
 
     // ---- direct messages ------------------------------------------------------------------------
@@ -847,5 +847,5 @@ impl<T: Transport> IdentityServer<T> {
 }
 
 fn random32() -> Result<[u8; 32]> {
-    cryptiom_crypto_suite::random::array().map_err(|e| ClientError::Local(e.to_string()))
+    crypto_suite::random::array().map_err(|e| ClientError::Local(e.to_string()))
 }

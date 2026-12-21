@@ -9,7 +9,7 @@ use std::time::Instant;
 use super::*;
 use crate::profile::StoredApplication;
 
-use cryptiom_constants::frontend::client::client::applications::LOOK_AGAIN;
+use constants::frontend::client::client::applications::LOOK_AGAIN;
 
 /// What an applicant is asked before they can apply.
 #[derive(Clone, Debug, PartialEq, Eq)]

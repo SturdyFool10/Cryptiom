@@ -7,15 +7,15 @@ pub(super) fn local(e: impl std::fmt::Display) -> ClientError {
 }
 
 pub(super) fn hex(b: &[u8]) -> String {
-    cryptiom_core::hex::encode(b)
+    shared_core::hex::encode(b)
 }
 
 pub(super) fn unhex_vec(s: &str) -> Option<Vec<u8>> {
-    cryptiom_core::hex::decode(s)
+    shared_core::hex::decode(s)
 }
 
 pub(super) fn unhex<const N: usize>(s: &str) -> Result<[u8; N]> {
-    cryptiom_core::hex::decode_array(s).ok_or_else(|| local("a saved id is damaged"))
+    shared_core::hex::decode_array(s).ok_or_else(|| local("a saved id is damaged"))
 }
 
 /// Whether `sender` may write in `thread`, going by what this channel's history says about it and what they may do in the channel.

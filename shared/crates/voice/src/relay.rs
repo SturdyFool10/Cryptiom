@@ -21,33 +21,33 @@ use std::collections::HashMap;
 
 use std::net::SocketAddr;
 
-use cryptiom_core::UtcMicros;
+use shared_core::UtcMicros;
 
-use cryptiom_crypto_suite::aead::{self, AeadKey};
+use crypto_suite::aead::{self, AeadKey};
 
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
+use crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
 
-use cryptiom_crypto_suite::kdf;
+use crypto_suite::kdf;
 
-use cryptiom_crypto_suite::random;
+use crypto_suite::random;
 
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
 
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, cbor};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, cbor};
 
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::voice::relay::WIRE_VERSION;
+pub use constants::shared::voice::relay::WIRE_VERSION;
 
-pub use cryptiom_constants::shared::voice::relay::MAX_DATAGRAM;
+pub use constants::shared::voice::relay::MAX_DATAGRAM;
 
-use cryptiom_constants::shared::voice::relay::HEADER;
+use constants::shared::voice::relay::HEADER;
 
-use cryptiom_constants::shared::voice::relay::MAX_TICKET;
+use constants::shared::voice::relay::MAX_TICKET;
 
-use cryptiom_constants::shared::voice::relay::HPKE_INFO;
+use constants::shared::voice::relay::HPKE_INFO;
 
-use cryptiom_constants::shared::voice::relay::MAX_REPORT_ENTRIES;
+use constants::shared::voice::relay::MAX_REPORT_ENTRIES;
 
 mod client;
 mod packet;

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-messaging` (shared/crates/messaging), by the module they were in.
+//! Constants of `messaging` (shared/crates/messaging), by the module they were in.
 
 /// Plaintext limit for an encrypted message, before padding (RFC 0001 section 11.2).
 pub const MAX_ENCRYPTED_PLAINTEXT: usize = 16 * 1024;

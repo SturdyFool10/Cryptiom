@@ -6,13 +6,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use cryptiom_constants::frontend::app::shutdown::GRACE;
+use constants::frontend::app::shutdown::GRACE;
 
 static BEGUN: AtomicBool = AtomicBool::new(false);
 
 /// Stops what is still running (calls, voice filters) and makes sure the process ends. Safe to call more than once.
 pub fn begin() {
-    cryptiom_client::request_shutdown();
+    frontend_client::request_shutdown();
     if BEGUN.swap(true, Ordering::SeqCst) {
         return;
     }

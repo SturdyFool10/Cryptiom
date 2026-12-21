@@ -19,7 +19,7 @@ pub mod suite;
 
 pub use suite::{Suite, SuiteId};
 
-use cryptiom_core::ErrorCode;
+use shared_core::ErrorCode;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]

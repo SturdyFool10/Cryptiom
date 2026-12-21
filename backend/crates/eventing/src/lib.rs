@@ -4,9 +4,9 @@
 //! lose events (a crashed process re-reads the outbox); what it must do is tell other nodes quickly
 //! that a guild's authorization state moved, so they invalidate caches within the bound in 19.4.
 
-use cryptiom_core::{AccountRef, ChannelId, GuildId, MessageId};
+use shared_core::{AccountRef, ChannelId, GuildId, MessageId};
 
-pub use cryptiom_constants::backend::eventing::AUTH_INVALIDATION_BOUND_SECS;
+pub use constants::backend::eventing::AUTH_INVALIDATION_BOUND_SECS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {

@@ -2,8 +2,8 @@
 //! name you standing out, so it is clear why it is here. The ones you have not seen are tinted in the success color with a bar down the left edge: the styling of a message that
 //! names you in a channel, in the color of "new". Opening one goes to that message.
 
-use cryptiom_client_model::app::{CardSnap, GuildSnap, clock};
-use cryptiom_client_model::members::{self, Target};
+use client_model::app::{CardSnap, GuildSnap, clock};
+use client_model::members::{self, Target};
 
 use super::*;
 
@@ -37,7 +37,7 @@ impl ClientView {
         let mut out = Vec::new();
         for g in &self.snapshot.guilds {
             for c in &g.channels {
-                let seen = self.seen.get(&c.id).copied().unwrap_or(c.messages.len());
+                let seen = self.history.seen.get(&c.id).copied().unwrap_or(c.messages.len());
                 for (index, m) in c.messages.iter().enumerate() {
                     if m.mentions_me && !m.deleted && !m.mine {
                         out.push(Notice { guild: g.id.clone(), channel: c.id.clone(), index, at: m.at_micros, unread: index >= seen });
@@ -69,21 +69,18 @@ impl ClientView {
             if unread > 0 && button(ui, t, "notices.readall", "Mark all as read", false) {
                 for n in notices.iter().filter(|n| n.unread) {
                     if let Some(c) = self.snapshot.guild(&n.guild).and_then(|g| g.channels.iter().find(|c| c.id == n.channel)) {
-                        self.seen.insert(c.id.clone(), c.messages.len());
+                        self.history.seen.insert(c.id.clone(), c.messages.len());
                         self.cmd(Command::SeenChannel { guild: n.guild.clone(), channel: n.channel.clone() });
                     }
                 }
             }
         }
-        // What is needed of each server to draw its messages' mentions, copied once (not its messages).
-        let mut light: std::collections::HashMap<String, GuildSnap> = std::collections::HashMap::new();
         for (i, n) in notices.iter().enumerate() {
-            let Some(g) = self.snapshot.guild(&n.guild) else { continue };
-            light.entry(n.guild.clone()).or_insert_with(|| GuildSnap { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), roles: g.roles.clone(), moved: g.moved.clone(), ..GuildSnap::default() });
-            let Some(ch) = g.channels.iter().find(|x| x.id == n.channel) else { continue };
+            // The server is held, not copied: its members and roles are what the mentions of its messages are drawn from.
+            let Some(lg) = self.snapshot.guild_arc(&n.guild) else { continue };
+            let Some(ch) = lg.channels.iter().find(|x| x.id == n.channel) else { continue };
             let Some(m) = ch.messages.get(n.index).cloned() else { continue };
-            let (guild_name, channel_name) = (g.name.clone(), ch.name.clone());
-            let Some(lg) = light.get(&n.guild).cloned() else { continue };
+            let (guild_name, channel_name) = (lg.name.clone(), ch.name.clone());
             let id = format!("notice.{i}");
             let hot = ui.hovered(&id);
             let background = if n.unread { [t.success[0], t.success[1], t.success[2], PING_TINT] } else if hot { t.hover } else { t.raised };
@@ -93,8 +90,8 @@ impl ClientView {
                 ui.text(&format!("{guild_name}  \u{203a}  #{channel_name}  \u{b7}  {}", clock(m.at_micros)), &text(t, 12, true));
                 {
                     let _who = ui.element(&ElementDesc::new().id(format!("{id}.who")).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
-                    let name = if m.name.is_empty() { short(&m.sender) } else { m.name.clone() };
-                    self.avatar(ui, &format!("{id}.avatar"), &m.sender, &name, Some(&CardSnap { avatar: m.avatar.clone(), ..Default::default() }), 28.0);
+                    let name = if m.name.is_empty() { short(&m.sender) } else { m.name.to_string() };
+                    self.avatar(ui, &format!("{id}.avatar"), &m.sender, &name, Some(&CardSnap { avatar: m.avatar.as_deref().map(str::to_owned), ..Default::default() }), 28.0);
                     let look = self.name_look(&m.sender, &n.guild, self.person_color_in(&n.guild, &m.sender));
                     self.name_plate(ui, t, &format!("{id}.plate"), &n.guild, &name, 14, &look);
                 }
@@ -107,7 +104,7 @@ impl ClientView {
             if ui.clicked(&id) {
                 self.act(Action::Go(Destination::Channel { server: n.guild.clone(), channel: n.channel.clone() }));
                 if !m.id.is_empty() {
-                    self.jump_to = Some((n.channel.clone(), m.id.clone()));
+                    self.history.jump_to = Some((n.channel.clone(), m.id.clone()));
                 }
             }
         }
@@ -122,7 +119,7 @@ impl ClientView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_client_model::app::{MemberSnap, RoleSnap};
+    use client_model::app::{MemberSnap, RoleSnap};
 
     #[test]
     fn a_mention_names_you_by_your_account_a_role_you_hold_or_the_whole_channel() {

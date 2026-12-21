@@ -1,8 +1,8 @@
 //! A member who was not there when their guild moved, or when its server went away, finds it again.
 
 use super::*;
-use cryptiom_client::Client;
-use cryptiom_client::client::Standing;
+use frontend_client::Client;
+use frontend_client::client::Standing;
 
 fn make(dir: &std::path::Path, name: &str, id_link: &str) -> Client {
     Client::create_account(&dir.join(name), "pw", id_link, name, "test-password", Some("welcome-code")).unwrap().0

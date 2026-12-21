@@ -1,20 +1,20 @@
-use cryptiom_account_keys::{AccountBinding, AccountKeyLog, DeviceCert, DeviceKind, LogEvent};
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_core::{AccountRef, ChannelId, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_gateway::frames::Frame;
-use cryptiom_group_keys::ces::ChannelEpochSecret;
-use cryptiom_group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
-use cryptiom_group_keys::ratchet::MessageKey;
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions, Role};
-use cryptiom_history::HistoryShare;
-use cryptiom_invites::{Invite, NewInvite};
-use cryptiom_messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind};
-use cryptiom_server_trust::{InstallationCert, InstallationKey};
-use cryptiom_sessions::{AccessAssertion, AccountStatus, Assurance};
-use cryptiom_wire::{CborError, Limits, Value, cbor, error};
+use account_keys::{AccountBinding, AccountKeyLog, DeviceCert, DeviceKind, LogEvent};
+use account_vault::VaultEntry;
+use shared_core::{AccountRef, ChannelId, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::hpke;
+use crypto_suite::sign::SigningKey;
+use gateway::frames::Frame;
+use group_keys::ces::ChannelEpochSecret;
+use group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
+use group_keys::ratchet::MessageKey;
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions, Role};
+use history::HistoryShare;
+use shared_invites::{Invite, NewInvite};
+use messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind};
+use server_trust::{InstallationCert, InstallationKey};
+use sessions::{AccessAssertion, AccountStatus, Assurance};
+use wire::{CborError, Limits, Value, cbor, error};
 
 /// xorshift64*: deterministic, so a failure reproduces from its seed.
 struct Rng(u64);
@@ -135,7 +135,7 @@ fn raw_cbor_decoder() {
 
 #[test]
 fn protocol_error_object() {
-    let e = cryptiom_core::ProtocolError { code: cryptiom_core::ErrorCode::RateLimited, message: Some("slow down".into()), retry_after_ms: Some(1500), scope: Some("account".into()), server_now: Some(t(5)) };
+    let e = shared_core::ProtocolError { code: shared_core::ErrorCode::RateLimited, message: Some("slow down".into()), retry_after_ms: Some(1500), scope: Some("account".into()), server_now: Some(t(5)) };
     fuzz_no_panic("error", &error::encode_error(&e), &|b| error::decode_error(b).is_ok());
 }
 
@@ -171,8 +171,8 @@ fn guild_events_of_every_shape() {
         EventBody::RoleUpsert { role: Role { id: [1; 16], meta: vec![], permissions: Permissions::KICK, position: 3, flags: 0 } },
         EventBody::ChannelUpsert { channel: ch },
         EventBody::InviteCreate { invite: Box::new(inv) },
-        EventBody::Admission { invite_id: cryptiom_invites::InviteId([8; 16]), secret: [9; 32] },
-        EventBody::JoinRequest { invite_id: cryptiom_invites::InviteId([8; 16]), account_log_head: Head::new(2, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec!["because".into()], wraps: vec![] },
+        EventBody::Admission { invite_id: shared_invites::InviteId([8; 16]), secret: [9; 32] },
+        EventBody::JoinRequest { invite_id: shared_invites::InviteId([8; 16]), account_log_head: Head::new(2, [1; 32]), certs: vec![vec![1, 2, 3]], answers: vec!["because".into()], wraps: vec![] },
         EventBody::TimedGrant { target: a, until: t(99), allow: Permissions::empty(), deny: Permissions::SEND_ENCRYPTED, add_roles: vec![[1; 16]], remove_roles: vec![] },
         EventBody::TimedClear { target: a },
         EventBody::ApplicationForm { questions: vec!["why?".into()] },
@@ -188,11 +188,11 @@ fn guild_events_of_every_shape() {
 }
 
 fn header(mode: SecurityMode) -> Header {
-    let mut h = Header::new(mode, GuildId::from_bytes([1; 16]), ChannelId::from_bytes([2; 16]), MessageId::from_bytes([3; 16]), acct(), cryptiom_core::DeviceId::from_bytes([4; 16]), 7, t(10), Head::new(1, [1; 32]), Head::new(2, [2; 32]), Head::new(3, [3; 32]));
+    let mut h = Header::new(mode, GuildId::from_bytes([1; 16]), ChannelId::from_bytes([2; 16]), MessageId::from_bytes([3; 16]), acct(), shared_core::DeviceId::from_bytes([4; 16]), 7, t(10), Head::new(1, [1; 32]), Head::new(2, [2; 32]), Head::new(3, [3; 32]));
     match mode {
         SecurityMode::Encrypted => {
             h.key = Some(KeyRef { epoch: 2, generation: 0, n: 5 });
-            h.mentions = cryptiom_messaging::Mentions { accounts: vec![acct()], roles: vec![[9; 16]], everyone: true, online: false };
+            h.mentions = messaging::Mentions { accounts: vec![acct()], roles: vec![[9; 16]], everyone: true, online: false };
         }
         SecurityMode::SignOnly => h.kind = Some(VisibleKind::SignOnlyMessage),
     }
@@ -216,8 +216,8 @@ fn messages_and_receipts() {
     let r = Receipt::issue(&server, MessageId::from_bytes([3; 16]), ChannelId::from_bytes([2; 16]), 4, b"env", t(1), t(2), 9, &[0; 32]);
     fuzz("receipt", &r.encode(), &|b| Receipt::decode(b).ok().map(|x| x.encode()));
     let r2 = Receipt::issue(&server, MessageId::from_bytes([3; 16]), ChannelId::from_bytes([2; 16]), 4, b"other", t(1), t(2), 9, &[0; 32]);
-    let proof = cryptiom_messaging::Equivocation::detect(&r, &r2, &server.verifying_key()).unwrap();
-    fuzz("equivocation", &proof.export(), &|b| cryptiom_messaging::Equivocation::import(b).ok().map(|p| p.export()));
+    let proof = messaging::Equivocation::detect(&r, &r2, &server.verifying_key()).unwrap();
+    fuzz("equivocation", &proof.export(), &|b| messaging::Equivocation::import(b).ok().map(|p| p.export()));
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn key_distribution_and_vault() {
     .unwrap();
     fuzz("channel-epoch", &rec.encode(), &|b| ChannelEpochRecord::decode(b).ok().map(|r| r.encode()));
     let (_, pk) = hpke::generate_keypair();
-    let share = HistoryShare::build(&dist, acct(), ChannelId::from_bytes([2; 16]), HistoryPolicy::Shareable, cryptiom_core::DeviceId::from_bytes([4; 16]), &pk, &[(1, &ces), (2, &ces)], t(1)).unwrap();
+    let share = HistoryShare::build(&dist, acct(), ChannelId::from_bytes([2; 16]), HistoryPolicy::Shareable, shared_core::DeviceId::from_bytes([4; 16]), &pk, &[(1, &ces), (2, &ces)], t(1)).unwrap();
     fuzz("history-share", &share.encode(), &|b| HistoryShare::decode(b).ok().map(|s| s.encode()));
     let vault = VaultEntry::seal(&[1; 32], &dist, [2; 16], 3, &Value::Text("x".into())).unwrap();
     fuzz("vault-entry", &vault.encode(), &|b| VaultEntry::decode(b).ok().map(|v| v.encode()));
@@ -247,10 +247,10 @@ fn key_distribution_and_vault() {
 
 #[test]
 fn gateway_frames_and_assertions() {
-    let f = Frame { op: cryptiom_gateway::frames::Op::Dispatch, seq: Some(9), data: Some(Value::Map(vec![(Value::Uint(0), Value::Text("message".into()))])) };
+    let f = Frame { op: gateway::frames::Op::Dispatch, seq: Some(9), data: Some(Value::Map(vec![(Value::Uint(0), Value::Text("message".into()))])) };
     fuzz_no_panic("frame", &f.encode(), &|b| Frame::decode(b).is_ok());
     let realm = SigningKey::generate().unwrap();
-    let a = AccessAssertion::issue(&realm, acct(), cryptiom_core::DeviceId::from_bytes([4; 16]), Assurance::A2, AccountStatus::Active, t(100), 60_000_000, [8; 32]).unwrap();
+    let a = AccessAssertion::issue(&realm, acct(), shared_core::DeviceId::from_bytes([4; 16]), Assurance::A2, AccountStatus::Active, t(100), 60_000_000, [8; 32]).unwrap();
     fuzz("access-assertion", &a.encode(), &|b| AccessAssertion::decode(b).ok().map(|a| a.encode()));
 }
 
@@ -290,11 +290,11 @@ fn every_signed_object_preserves_unknown_optional_keys() {
     let ces = ChannelEpochSecret::from_bytes([7; 32]);
     let rec = ChannelEpochRecord::build(&k, acct(), &ces, ChannelId::from_bytes([2; 16]), 3, t(1), vec![ShardTarget { shard_id: 0, shard_epoch: 1, tree_hash: [1; 32], recipients: Recipients::Root(hpke::generate_keypair().1) }]).unwrap();
     assert_preserves_unknown_optional_keys("channel-epoch", &rec.encode(), &|b| ChannelEpochRecord::decode(b).ok().map(|x| x.encode()));
-    let share = HistoryShare::build(&k, acct(), ChannelId::from_bytes([2; 16]), HistoryPolicy::Shareable, cryptiom_core::DeviceId::from_bytes([4; 16]), &hpke::generate_keypair().1, &[(1, &ces)], t(1)).unwrap();
+    let share = HistoryShare::build(&k, acct(), ChannelId::from_bytes([2; 16]), HistoryPolicy::Shareable, shared_core::DeviceId::from_bytes([4; 16]), &hpke::generate_keypair().1, &[(1, &ces)], t(1)).unwrap();
     assert_preserves_unknown_optional_keys("history-share", &share.encode(), &|b| HistoryShare::decode(b).ok().map(|x| x.encode()));
     let vault = VaultEntry::seal(&[1; 32], &k, [2; 16], 3, &Value::Uint(1)).unwrap();
     assert_preserves_unknown_optional_keys("vault-entry", &vault.encode(), &|b| VaultEntry::decode(b).ok().map(|x| x.encode()));
-    let asr = AccessAssertion::issue(&k, acct(), cryptiom_core::DeviceId::from_bytes([4; 16]), Assurance::A1, AccountStatus::Active, t(100), 60_000_000, [8; 32]).unwrap();
+    let asr = AccessAssertion::issue(&k, acct(), shared_core::DeviceId::from_bytes([4; 16]), Assurance::A1, AccountStatus::Active, t(100), 60_000_000, [8; 32]).unwrap();
     assert_preserves_unknown_optional_keys("access-assertion", &asr.encode(), &|b| AccessAssertion::decode(b).ok().map(|a| a.encode()));
     let mut sh = header(SecurityMode::SignOnly);
     sh.sender_device = k.verifying_key().device_id();

@@ -1,6 +1,6 @@
 //! Direct-message payloads: end-to-end encryption to each of the recipient's devices.
 //!
-//! A DM envelope is device-signed (cryptiom-dm); its payload is sealed here. Each message is HPKE-sealed
+//! A DM envelope is device-signed (shared-dm); its payload is sealed here. Each message is HPKE-sealed
 //! separately to every active device of the recipient, so only those devices can read it and the servers in
 //! between see ciphertext. The envelope signature covers the payload, so the recipient knows which of the
 //! sender's devices wrote it. The associated data binds sender, recipient and send time, so a copy cannot be
@@ -10,16 +10,16 @@
 //! (each message still has its own ephemeral key). A conversation-level ratchet (MLS for DMs) would add
 //! forward secrecy and post-compromise security.
 
-use cryptiom_account_keys::AccountKeyLog;
-use cryptiom_core::{AccountRef, DeviceId, UtcMicros};
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, Sealed};
-use cryptiom_wire::{Obj, Reader, Value, cbor};
+use account_keys::AccountKeyLog;
+use shared_core::{AccountRef, DeviceId, UtcMicros};
+use crypto_suite::hpke::{self, HpkePublicKey, Sealed};
+use wire::{Obj, Reader, Value, cbor};
 
 use crate::identity::DeviceIdentity;
 use crate::{ClientError, Result};
 
-use cryptiom_constants::frontend::client::dm::INFO;
-use cryptiom_constants::frontend::client::dm::{MAX_DEVICES, MIN_PADDED};
+use constants::frontend::client::dm::INFO;
+use constants::frontend::client::dm::{MAX_DEVICES, MIN_PADDED};
 
 fn aad(sender: &AccountRef, recipient: &AccountRef, sent_at: UtcMicros) -> Vec<u8> {
     [sender.issuer.as_bytes().as_slice(), sender.subject.as_bytes(), recipient.issuer.as_bytes(), recipient.subject.as_bytes(), &sent_at.as_unix_micros().to_be_bytes()].concat()
@@ -35,7 +35,7 @@ fn padded_plain(text: &str, handle: &str) -> Result<Vec<u8>> {
     let build = |pad: usize| cbor::encode(&Obj::new().put(0, text).put(1, handle).put(2, vec![0u8; pad]).build()).map_err(local);
     let bare = build(0)?.len();
     // The padding's own length field is at most a few bytes; the result lands within them of the target, which is still one of a handful of sizes.
-    let target = cryptiom_crypto_suite::padding::padme_len(bare + 8).max(MIN_PADDED);
+    let target = crypto_suite::padding::padme_len(bare + 8).max(MIN_PADDED);
     build(target.saturating_sub(bare + 4))
 }
 
@@ -62,7 +62,7 @@ pub fn seal_payload(me: &DeviceIdentity, recipient: &AccountRef, recipient_log: 
 
 /// Opens this device's copy. Returns `(text, sender's display name)`.
 pub fn open_payload(me: &DeviceIdentity, sender: &AccountRef, sent_at: UtcMicros, payload: &[u8]) -> Result<(String, String)> {
-    let bad = |e: cryptiom_wire::WireError| ClientError::BadReply(format!("a message is damaged: {e}"));
+    let bad = |e: wire::WireError| ClientError::BadReply(format!("a message is damaged: {e}"));
     let v = cbor::decode(payload, cbor::Limits::new(128 * 1024)).map_err(|e| ClientError::BadReply(e.to_string()))?;
     let r = Reader::new(&v, &[0]).map_err(bad)?;
     let mine: DeviceId = me.device_id();
@@ -84,9 +84,9 @@ pub fn open_payload(me: &DeviceIdentity, sender: &AccountRef, sent_at: UtcMicros
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_account_keys::DeviceKind;
-    use cryptiom_core::{IssuerId, SubjectId};
-    use cryptiom_crypto_suite::sign::SigningKey;
+    use account_keys::DeviceKind;
+    use shared_core::{IssuerId, SubjectId};
+    use crypto_suite::sign::SigningKey;
 
     struct Person {
         id: DeviceIdentity,

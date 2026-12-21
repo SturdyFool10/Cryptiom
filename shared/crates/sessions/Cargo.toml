@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-sessions"
+name = "sessions"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,9 +9,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-wire = { workspace = true }
+constants = { workspace = true }
+account-keys = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+wire = { workspace = true }
 thiserror = { workspace = true }

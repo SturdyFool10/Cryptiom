@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use cryptiom_server_trust::{InstallationKey, verify_proof};
+use server_trust::{InstallationKey, verify_proof};
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};

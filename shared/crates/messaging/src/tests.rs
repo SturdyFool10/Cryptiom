@@ -1,10 +1,10 @@
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, Head, IssuerId, MessageId, ProtocolError, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_group_keys::ces::ChannelEpochSecret;
-use cryptiom_group_keys::ratchet::{ReceiverChain, SenderChain};
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, GuildState, HistoryPolicy, MapKeys, Permissions};
-use cryptiom_wire::Value;
+use shared_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, Head, IssuerId, MessageId, ProtocolError, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::sign::SigningKey;
+use group_keys::ces::ChannelEpochSecret;
+use group_keys::ratchet::{ReceiverChain, SenderChain};
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, GuildState, HistoryPolicy, MapKeys, Permissions};
+use wire::Value;
 
 use super::*;
 
@@ -68,7 +68,7 @@ fn text(s: &str) -> Inner {
     Inner { kind: InnerKind::Message, body: Value::Text(s.into()), attachments: vec![], reply_to: None, thread_id: None }
 }
 
-fn enc_header(f: &Fixture, who: &Member, key: &cryptiom_group_keys::ratchet::MessageKey, epoch: u64) -> Header {
+fn enc_header(f: &Fixture, who: &Member, key: &group_keys::ratchet::MessageKey, epoch: u64) -> Header {
     let mut h = header(f, SecurityMode::Encrypted, who, key.n + 1);
     h.key = Some(KeyRef { epoch, generation: 0, n: key.n });
     h
@@ -365,7 +365,7 @@ impl<'a> Pipe<'a> {
     }
 
     fn encrypted_naming(&self, epoch: u64, n: u64, mentions: Mentions) -> Vec<u8> {
-        let k = cryptiom_group_keys::ratchet::MessageKey::from_bytes(n, [9; 32]);
+        let k = group_keys::ratchet::MessageKey::from_bytes(n, [9; 32]);
         let mut h = header(self.f, SecurityMode::Encrypted, self.who, n + 1);
         h.key = Some(KeyRef { epoch, generation: 0, n });
         h.client_sent_at = self.now;
@@ -383,16 +383,16 @@ fn as_member(f: &mut Fixture) -> Member {
     let mut keys = MapKeys::default();
     keys.insert(f.owner.acct, f.owner.key.verifying_key());
     let m = member(&mut keys);
-    let (inv, secret) = cryptiom_invites::Invite::create(
+    let (inv, secret) = shared_invites::Invite::create(
         &f.owner.key,
-        cryptiom_invites::NewInvite {
+        shared_invites::NewInvite {
             guild_id: f.guild.guild_id(),
             issuer: f.owner.acct,
             roles: vec![],
             max_uses: 0,
             expires_at: later(1000),
             requires_approval: false,
-            server_installation: cryptiom_core::InstallationId::from_installation_key(b"s"),
+            server_installation: shared_core::InstallationId::from_installation_key(b"s"),
             address: "h:1".into(),
         },
     )
@@ -547,8 +547,8 @@ fn pipeline_rejects_oversize_malformed_and_wrong_guild() {
 }
 
 mod transfer_tests {
-    use cryptiom_core::{AccountRef, ChannelId, IssuerId, MessageId, SubjectId, UtcMicros};
-    use cryptiom_crypto_suite::sign::SigningKey;
+    use shared_core::{AccountRef, ChannelId, IssuerId, MessageId, SubjectId, UtcMicros};
+    use crypto_suite::sign::SigningKey;
 
     use crate::{MovedBlob, MovedMessage, Receipt, TransferItem, TransferPage};
 

@@ -1,11 +1,11 @@
 [package]
-name = "cryptiom-webcam"
+name = "webcam"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# Not `workspace = true`: one module (`hardware`) must use `unsafe` to give FFmpeg a Vulkan device for the graphics card's video encoder (its API is C), as `cryptiom-video`'s
+# Not `workspace = true`: one module (`hardware`) must use `unsafe` to give FFmpeg a Vulkan device for the graphics card's video encoder (its API is C), as `frontend-video`'s
 # `hw` does for decoding. Everything else is held to the workspace's rules.
 [lints.rust]
 unsafe_code = "deny"
@@ -21,8 +21,8 @@ indexing_slicing = "deny"
 string_slice = "deny"
 
 [dependencies]
-cryptiom-client-model = { workspace = true }
-cryptiom-constants = { workspace = true }
+client-model = { workspace = true }
+constants = { workspace = true }
 ffmpeg-next = { workspace = true }
 ffmpeg-sys-next = { workspace = true }
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }

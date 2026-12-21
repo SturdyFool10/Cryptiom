@@ -7,19 +7,19 @@
 
 use super::*;
 
-pub use cryptiom_constants::backend::identity_service::registration::MAX_QUESTIONS;
-pub use cryptiom_constants::backend::identity_service::registration::MAX_QUESTION_CHARS;
-pub use cryptiom_constants::backend::identity_service::registration::MAX_ANSWER_CHARS;
+pub use constants::backend::identity_service::registration::MAX_QUESTIONS;
+pub use constants::backend::identity_service::registration::MAX_QUESTION_CHARS;
+pub use constants::backend::identity_service::registration::MAX_ANSWER_CHARS;
 
-pub use cryptiom_constants::backend::identity_service::registration::UNLIMITED_USES;
+pub use constants::backend::identity_service::registration::UNLIMITED_USES;
 
-use cryptiom_constants::backend::identity_service::registration::DEFAULT_POW_BITS;
+use constants::backend::identity_service::registration::DEFAULT_POW_BITS;
 const DEFAULT_POW_PARAMS: Argon2Params = Argon2Params { memory_kib: 64 * 1024, iterations: 2, parallelism: 1 };
-use cryptiom_constants::backend::identity_service::registration::DEFAULT_PER_PREFIX_PER_DAY;
-use cryptiom_constants::backend::identity_service::registration::DEFAULT_MAX_PENDING;
+use constants::backend::identity_service::registration::DEFAULT_PER_PREFIX_PER_DAY;
+use constants::backend::identity_service::registration::DEFAULT_MAX_PENDING;
 
-use cryptiom_constants::backend::identity_service::registration::MODE_KEY;
-use cryptiom_constants::backend::identity_service::registration::QUESTIONS_KEY;
+use constants::backend::identity_service::registration::MODE_KEY;
+use constants::backend::identity_service::registration::QUESTIONS_KEY;
 
 /// How new accounts get in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +61,7 @@ pub struct Waiting {
 }
 
 pub(crate) fn answers_key(account: &AccountRef) -> String {
-    format!("application.{}", cryptiom_core::hex::encode(account.subject.as_bytes()))
+    format!("application.{}", shared_core::hex::encode(account.subject.as_bytes()))
 }
 
 fn split_lines(raw: &[u8]) -> Vec<String> {

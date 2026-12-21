@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cryptiom_audio::{ChannelMeter, Levels};
-use cryptiom_client_model::audio::{Bus, MicChannels, Speakers, Tier, VoiceFormat, megabytes_per_hour, parse_percent, percent_text};
+use frontend_audio::{ChannelMeter, Levels};
+use client_model::audio::{Bus, MicChannels, Speakers, Tier, VoiceFormat, megabytes_per_hour, parse_percent, percent_text};
 use sturdy::interaction::{PopoverOptions, PopoverSide};
 use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 
@@ -18,8 +18,8 @@ use super::layout::root_float;
 use super::typography::OptionKind;
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::soundpanel::RESCAN;
-use cryptiom_constants::frontend::ui::view::soundpanel::CHIME;
+use constants::frontend::ui::view::soundpanel::RESCAN;
+use constants::frontend::ui::view::soundpanel::CHIME;
 
 /// What a direction is called: 0 ahead, 90 to the right, 180 behind, -90 to the left.
 fn direction_words(azimuth: i16) -> &'static str {
@@ -55,17 +55,17 @@ pub(super) struct MicTest {
     levels: Levels,
     error: Arc<Mutex<Option<String>>>,
     /// The filters in use, and how many channels they were made for, when isolation is on.
-    isolator: Arc<Mutex<Option<(Arc<cryptiom_isolation::Isolator>, usize)>>>,
-    /// How different the microphone's first two channels are (see `cryptiom_client::media::stereo_width`), as `f32` bits while it is delivering sound at both; `u32::MAX` until then.
+    isolator: Arc<Mutex<Option<(Arc<frontend_isolation::Isolator>, usize)>>>,
+    /// How different the microphone's first two channels are (see `frontend_client::media::stereo_width`), as `f32` bits while it is delivering sound at both; `u32::MAX` until then.
     width: Arc<AtomicU32>,
     /// When the test started: a microphone that has delivered nothing some seconds after is not working, which the page says.
     started: Instant,
 }
 
 impl MicTest {
-    fn start(device: Option<String>, mode: MicChannels, isolation: cryptiom_client_model::isolation::Isolation) -> Self {
+    fn start(device: Option<String>, mode: MicChannels, isolation: client_model::isolation::Isolation) -> Self {
         let (stop, levels, error) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(None)));
-        let isolator: Arc<Mutex<Option<(Arc<cryptiom_isolation::Isolator>, usize)>>> = Arc::new(Mutex::new(None));
+        let isolator: Arc<Mutex<Option<(Arc<frontend_isolation::Isolator>, usize)>>> = Arc::new(Mutex::new(None));
         let width = Arc::new(AtomicU32::new(u32::MAX));
         let (s, l, e, slot, w) = (stop.clone(), levels.clone(), error.clone(), isolator.clone(), width.clone());
         let cfg = isolation.clamped();
@@ -89,7 +89,7 @@ impl MicTest {
                     // With the filters on: the channels reduced to one or two, as the call does it, and through the filters; what comes back is measured.
                     let two = mode == MicChannels::Stereo && channels >= 2;
                     let out_channels = if two { 2 } else { 1 };
-                    let iso = cfg.active().then(|| Arc::new(cryptiom_isolation::Isolator::start(out_channels, cfg)));
+                    let iso = cfg.active().then(|| Arc::new(frontend_isolation::Isolator::start(out_channels, cfg)));
                     if let Some(iso) = &iso {
                         *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((iso.clone(), out_channels));
                     }
@@ -143,7 +143,7 @@ impl MicTest {
                         }
                         // The filtered voice comes back from the engine's pool in blocks of 10 ms: its levels are what is shown.
                         if let Some(iso) = &iso {
-                            while let Some(block) = iso.take(cryptiom_client_model::isolation::HOP_SAMPLES * out_channels) {
+                            while let Some(block) = iso.take(client_model::isolation::HOP_SAMPLES * out_channels) {
                                 let floats: Vec<f32> = block.iter().map(|v| f32::from(*v) / 32768.0).collect();
                                 iso_meter.push(&floats);
                             }
@@ -176,7 +176,7 @@ impl MicTest {
 
     /// Each channel's level in decibels below full scale (-100 for silence).
     fn levels_db(&self) -> Vec<f32> {
-        self.levels.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|rms| cryptiom_client_model::audio::level_db(*rms)).collect()
+        self.levels.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|rms| client_model::audio::level_db(*rms)).collect()
     }
 
     fn failed(&self) -> Option<String> {
@@ -212,18 +212,18 @@ impl ClientView {
     /// Starts reading the devices again when it has been a few seconds (never more often: asking a sound server is not free). It runs off the window thread;
     /// `jobs_tick` picks the answer up, and until then the list is the one from last time.
     pub(super) fn scan_sound(&mut self) {
-        if self.sound_scan.is_none() && self.sound_scanned.is_none_or(|at| at.elapsed() > RESCAN) {
+        if self.sound.scan.is_none() && self.sound.scanned.is_none_or(|at| at.elapsed() > RESCAN) {
             // The devices in use have their channel counts read as well.
-            let mut wanted: Vec<String> = [&self.audio.interface, &self.audio.voice, &self.audio.media, &self.audio.microphone].into_iter().flatten().cloned().collect();
-            wanted.extend(self.audio.people.values().filter_map(|p| p.output.clone()));
-            self.sound_scan = Some(exec::job(move || cryptiom_audio::devices(&wanted)));
+            let mut wanted: Vec<String> = [&self.sound.settings.interface, &self.sound.settings.voice, &self.sound.settings.media, &self.sound.settings.microphone].into_iter().flatten().cloned().collect();
+            wanted.extend(self.sound.settings.people.values().filter_map(|p| p.output.clone()));
+            self.sound.scan = Some(exec::job(move || frontend_audio::devices(&wanted)));
         }
     }
 
     /// The devices to choose from for an output (or a microphone), the system's default first. A device chosen before that is not there now is kept in the
     /// list, marked, so the choice is not lost when it is unplugged for a while.
     pub(super) fn sound_choices(&self, output: bool, current: Option<&str>) -> Vec<(Option<String>, String)> {
-        let list = if output { &self.sound_devices.outputs } else { &self.sound_devices.inputs };
+        let list = if output { &self.sound.devices.outputs } else { &self.sound.devices.inputs };
         let default_name = list.iter().find(|d| d.is_default).map(|d| d.name.clone());
         let mut out = vec![(None, match default_name {
             Some(name) => format!("System default ({name})"),
@@ -241,15 +241,15 @@ impl ClientView {
     /// Saves the sound settings and tells a call in progress.
     pub(super) fn sound_changed(&self) {
         self.save_settings();
-        self.cmd(Command::SetAudio { audio: self.audio.clone() });
+        self.cmd(Command::SetAudio { audio: self.sound.settings.clone() });
     }
 
     /// Chooses the device for one of the outputs. For the media output, a video or song that is playing moves to it.
     pub(super) fn set_output(&mut self, bus: Bus, device: Option<String>) {
-        if self.audio.output(bus) == device.as_deref() {
+        if self.sound.settings.output(bus) == device.as_deref() {
             return;
         }
-        self.audio.set_output(bus, device.clone());
+        self.sound.settings.set_output(bus, device.clone());
         self.sound_changed();
         if bus == Bus::Media {
             self.media_players_follow();
@@ -258,11 +258,11 @@ impl ClientView {
 
     /// A video or song that is playing moves to the media output and layout in the settings.
     pub(super) fn media_players_follow(&self) {
-        let (device, channels) = (self.audio.media.clone(), self.audio.media_speakers.channels());
-        if let Some(v) = &self.video {
+        let (device, channels) = (self.sound.settings.media.clone(), self.sound.settings.media_speakers.channels());
+        if let Some(v) = &self.media.video {
             v.player.set_output(device.clone(), channels);
         }
-        if let Some(m) = &self.music {
+        if let Some(m) = &self.media.music {
             m.player.set_output(device, channels);
         }
     }
@@ -270,12 +270,12 @@ impl ClientView {
     /// Plays a short tone on a device, to hear where it goes. The device is opened, held for the length of the tone and let go off the window thread; if it
     /// cannot be opened the answer comes back as a notice.
     fn test_sound(&mut self, device: Option<&str>) {
-        if self.chime_job.is_some() {
+        if self.sound.chime_job.is_some() {
             return;
         }
         let device = device.map(str::to_owned);
-        self.chime_job = Some(exec::job(move || {
-            let output = cryptiom_audio::chime(device.as_deref()).map_err(|e| format!("Could not play a test sound: {e}"))?;
+        self.sound.chime_job = Some(exec::job(move || {
+            let output = frontend_audio::chime(device.as_deref()).map_err(|e| format!("Could not play a test sound: {e}"))?;
             std::thread::sleep(CHIME);
             drop(output);
             Ok(())
@@ -285,36 +285,36 @@ impl ClientView {
     /// Looks, once a frame, at everything that was started off the window thread, and takes what has finished. Never waits for any of it.
     pub(super) fn jobs_tick(&mut self, ui: &mut Ui<'_>) {
         // The test listens only while the sound page is on screen.
-        if !std::mem::take(&mut self.mic_test_seen) {
-            self.mic_test = None;
+        if !std::mem::take(&mut self.sound.mic_test_seen) {
+            self.sound.mic_test = None;
         }
         // The camera test runs only while the camera page is on screen.
-        if !std::mem::take(&mut self.camera_test_seen) {
+        if !std::mem::take(&mut self.camera.test_seen) {
             // Leaving the page ends the test, and the wish to go on with it when the window is back.
-            self.camera_test_paused = false;
-            if self.camera_testing {
-                self.camera_testing = false;
+            self.camera.test_paused = false;
+            if self.camera.testing {
+                self.camera.testing = false;
                 self.cmd(Command::TestCamera { on: false });
             }
         }
         let mut busy = false;
-        if let Some(job) = &self.sound_scan {
+        if let Some(job) = &self.sound.scan {
             match job.poll() {
                 Some(found) => {
-                    self.sound_devices = found;
-                    self.sound_scanned = Some(Instant::now());
-                    self.sound_scan = None;
+                    self.sound.devices = found;
+                    self.sound.scanned = Some(Instant::now());
+                    self.sound.scan = None;
                 }
                 None => busy = true,
             }
         }
-        if let Some(job) = &self.chime_job {
+        if let Some(job) = &self.sound.chime_job {
             match job.poll() {
                 Some(done) => {
                     if let Err(e) = done {
                         self.say(e);
                     }
-                    self.chime_job = None;
+                    self.sound.chime_job = None;
                 }
                 None => busy = true,
             }
@@ -329,18 +329,18 @@ impl ClientView {
         }
         busy |= !waiting.is_empty();
         self.notice_jobs = waiting;
-        if let Some(job) = &self.themes_job {
+        if let Some(job) = &self.pages.themes_job {
             match job.poll() {
                 Some(done) => {
-                    self.themes_job = None;
+                    self.pages.themes_job = None;
                     if let Some(themes) = done.themes {
-                        self.themes = themes;
+                        self.appearance.themes = themes;
                     }
                     if let Some(words) = done.notice {
                         self.say(words);
                     }
                     if done.saved_from_editor {
-                        self.theme_editor = None;
+                        self.pages.theme_editor = None;
                         self.clear("theme.edit.name");
                         self.save_settings();
                     }
@@ -348,10 +348,10 @@ impl ClientView {
                 None => busy = true,
             }
         }
-        for file in &mut self.outgoing_files {
+        for file in &mut self.composer.outgoing_files {
             busy |= file.settle();
         }
-        busy |= !self.pending_reads.is_empty();
+        busy |= !self.media.pending_reads.is_empty();
         // Frames are drawn when something changes; a job finishing is a change nobody tells the window about, so it looks again soon.
         if busy {
             ui.engine().request_redraw_after(Duration::from_millis(50));
@@ -362,17 +362,17 @@ impl ClientView {
     pub(super) fn sound_page(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         ui.text("Sound", &text(t, 26, false));
         self.scan_sound();
-        let system = self.sound_devices.system.clone();
-        if self.sound_scanned.is_none() {
+        let system = self.sound.devices.system.clone();
+        if self.sound.scanned.is_none() {
             ui.text("Looking for sound devices...", &text(t, 13, true));
         } else if system.is_empty() {
             ui.text("No sound system was found on this computer, so there is no sound. Everything else works as usual; if a sound server is started, it is picked up here within a few seconds.", &text(t, 13, true));
         } else {
             ui.text(&format!("Using {system}."), &text(t, 13, true));
         }
-        if self.sound_scan.is_none() && button(ui, t, "sound.refresh", "Look for devices again", false) {
+        if self.sound.scan.is_none() && button(ui, t, "sound.refresh", "Look for devices again", false) {
             // The list is made again at once (not waiting for it to get old): a pair of headphones was plugged in.
-            self.sound_scanned = None;
+            self.sound.scanned = None;
             self.scan_sound();
         }
         self.group(ui, t, ("sound.outputs", "Where sound plays"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| this.sound_outputs(ui, t));
@@ -386,7 +386,7 @@ impl ClientView {
     fn sound_outputs(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         ui.text("Each of these can be a different device: the interface on your speakers, the call in your headset, a video on a monitor.", &text(t, 13, true));
         for bus in Bus::ALL {
-            let current = self.audio.output(bus).map(str::to_owned);
+            let current = self.sound.settings.output(bus).map(str::to_owned);
             let choices = self.sound_choices(true, current.as_deref());
             let labels: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
             let selected = choices.iter().position(|(id, _)| *id == current).unwrap_or(0);
@@ -398,7 +398,7 @@ impl ClientView {
             }
             // How many speakers the voice and media outputs have: from the device, or chosen (a receiver that reports two channels but has seven speakers).
             if bus != Bus::Interface {
-                let now = self.audio.speakers(bus);
+                let now = self.sound.settings.speakers(bus);
                 let labels: Vec<String> = Speakers::ALL.iter().map(|s| s.label().to_owned()).collect();
                 let selected = Speakers::ALL.iter().position(|s| *s == now).unwrap_or(0);
                 // What the sound system says the device is: Automatic uses that. (It also offers many more channels than that, as a sound server mixes for any device; those are
@@ -411,8 +411,8 @@ impl ClientView {
                     && chosen != now
                 {
                     match bus {
-                        Bus::Voice => self.audio.voice_speakers = chosen,
-                        _ => self.audio.media_speakers = chosen,
+                        Bus::Voice => self.sound.settings.voice_speakers = chosen,
+                        _ => self.sound.settings.media_speakers = chosen,
                     }
                     self.sound_changed();
                     if bus == Bus::Media {
@@ -424,22 +424,22 @@ impl ClientView {
                 self.test_sound(current.as_deref());
             }
         }
-        let on = self.audio.spatial_voice;
+        let on = self.sound.settings.spatial_voice;
         if self.option_row(ui, t, "sound.spatial", ("Place people around me (3D voice)", Some("Each person in a call is heard from a different direction, spread over the half circle in front of you, each in a slice of their own (a stereo voice plays from the left and right of its slice), unless you place them from their right-click menu. With surround speakers they are panned between the nearest speakers; with Headphones (3D) they are rendered for your ears, so you hear where they are.")), on, OptionKind::Checkbox) {
-            self.audio.spatial_voice = !on;
+            self.sound.settings.spatial_voice = !on;
             self.sound_changed();
         }
     }
 
     /// How many channels the device itself has, as the sound system reports it (the default device when none is chosen); 0 when it does not say.
     fn device_native_channels(&self, output: bool, id: Option<&str>) -> u16 {
-        let list = if output { &self.sound_devices.outputs } else { &self.sound_devices.inputs };
+        let list = if output { &self.sound.devices.outputs } else { &self.sound.devices.inputs };
         list.iter().find(|d| match id { Some(id) => d.id == id, None => d.is_default }).map_or(0, |d| d.native_channels)
     }
 
     /// How many channels a device offers (the default one when none is chosen); 2 when it does not say.
     fn device_channels(&self, output: bool, id: Option<&str>) -> u16 {
-        let list = if output { &self.sound_devices.outputs } else { &self.sound_devices.inputs };
+        let list = if output { &self.sound.devices.outputs } else { &self.sound.devices.inputs };
         let found = list.iter().find(|d| match id { Some(id) => d.id == id, None => d.is_default });
         // 0 is "not asked" (only devices in use are): two is the safe guess.
         match found.map_or(2, |d| d.max_channels) {
@@ -449,7 +449,7 @@ impl ClientView {
     }
 
     fn sound_microphone(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let current = self.audio.microphone.clone();
+        let current = self.sound.settings.microphone.clone();
         let choices = self.sound_choices(false, current.as_deref());
         let labels: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
         let selected = choices.iter().position(|(id, _)| *id == current).unwrap_or(0);
@@ -457,7 +457,7 @@ impl ClientView {
         if let Some(i) = self.choice_by(ui, t, "sound.in", "Microphone", &labels, selected)
             && let Some((id, _)) = choices.get(i)
         {
-            self.audio.microphone = id.clone();
+            self.sound.settings.microphone = id.clone();
             self.sound_changed();
         }
         // Which of its channels are heard. A dual-channel microphone with one input in use is "Channel 1 only"; an audio interface with many inputs, any one of them.
@@ -467,33 +467,33 @@ impl ClientView {
             modes.push(MicChannels::Stereo);
         }
         modes.extend((0..channels.min(32)).filter_map(|n| u8::try_from(n).ok()).map(MicChannels::Only));
-        if !modes.contains(&self.audio.microphone_channels) {
-            modes.push(self.audio.microphone_channels);
+        if !modes.contains(&self.sound.settings.microphone_channels) {
+            modes.push(self.sound.settings.microphone_channels);
         }
         let labels: Vec<String> = modes.iter().map(|m| m.label()).collect();
-        let selected = modes.iter().position(|m| *m == self.audio.microphone_channels).unwrap_or(0);
+        let selected = modes.iter().position(|m| *m == self.sound.settings.microphone_channels).unwrap_or(0);
         self.describe(&format!("This microphone has {channels} channel{}. Automatic sends both sides of a two-channel microphone when the voice format is for music (lossless or Opus for music) and mixes them into one for voice. Mixing them is right for most voices; choose one channel when the others are empty, or Stereo to send both sides whatever the format (everyone in the call hears them as left and right).", if channels == 1 { "" } else { "s" }));
         if let Some(i) = self.choice_by(ui, t, "sound.in.channels", "Channels used", &labels, selected)
             && let Some(mode) = modes.get(i).copied()
-            && mode != self.audio.microphone_channels
+            && mode != self.sound.settings.microphone_channels
         {
-            self.audio.microphone_channels = mode;
+            self.sound.settings.microphone_channels = mode;
             self.sound_changed();
         }
         // A second input, for a soundboard or a music program that plays into a virtual cable: it is mixed into what the call hears from you.
-        if self.option_row(ui, t, "sound.sb.on", ("Soundboard input", Some("A second input mixed into what you send, for a soundboard or music program that plays to a virtual audio cable. Mute stops both it and the microphone.")), self.audio.soundboard, OptionKind::Checkbox) {
-            self.audio.soundboard = !self.audio.soundboard;
+        if self.option_row(ui, t, "sound.sb.on", ("Soundboard input", Some("A second input mixed into what you send, for a soundboard or music program that plays to a virtual audio cable. Mute stops both it and the microphone.")), self.sound.settings.soundboard, OptionKind::Checkbox) {
+            self.sound.settings.soundboard = !self.sound.settings.soundboard;
             self.sound_changed();
         }
-        if self.audio.soundboard {
-            let current = self.audio.soundboard_device.clone();
+        if self.sound.settings.soundboard {
+            let current = self.sound.settings.soundboard_device.clone();
             let choices = self.sound_choices(false, current.as_deref());
             let labels: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
             let selected = choices.iter().position(|(id, _)| *id == current).unwrap_or(0);
             if let Some(i) = self.choice_by(ui, t, "sound.sb", "Soundboard device", &labels, selected)
                 && let Some((id, _)) = choices.get(i)
             {
-                self.audio.soundboard_device = id.clone();
+                self.sound.settings.soundboard_device = id.clone();
                 self.sound_changed();
             }
         }
@@ -502,45 +502,45 @@ impl ClientView {
     /// The noise gate and a way to see it work: every input channel of the microphone as a bar of its level in decibels, with a line where the gate opens. The gate
     /// is open while any channel is above the line, and stays open for the hold time after. Nothing is played back.
     fn sound_test(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        use cryptiom_client_model::audio::{DEFAULT_GATE_DB, GATE_RANGE_DB, MAX_GATE_HOLD_MS};
-        use cryptiom_client_model::humantime::{DurationUnit, format_duration, parse_duration};
-        self.mic_test_seen = true;
+        use client_model::audio::{DEFAULT_GATE_DB, GATE_RANGE_DB, MAX_GATE_HOLD_MS};
+        use client_model::humantime::{DurationUnit, format_duration, parse_duration};
+        self.sound.mic_test_seen = true;
         ui.text("Your microphone is sent only while a channel of it is louder than the line, and for the hold time after. Press Test and speak: each input of your microphone gets a bar showing how loud it is. Nothing is played, recorded or sent.", &text(t, 13, true));
-        let on = !self.audio.gate_off;
+        let on = !self.sound.settings.gate_off;
         if self.option_row(ui, t, "sound.gate.on", ("Noise gate", Some("With the gate on, your microphone is muted until any of its channels is louder than the line, so keyboard noise, fans and a quiet room are not sent. Off sends everything your microphone hears.")), on, OptionKind::Checkbox) {
-            self.audio.gate_off = on;
+            self.sound.settings.gate_off = on;
             self.sound_changed();
         }
-        let hidden = !self.audio.reveal_speaking;
+        let hidden = !self.sound.settings.reveal_speaking;
         if self.option_row(ui, t, "sound.hide.speaking", ("Hide when you are speaking", Some("On, your voice is sent at a constant rate and the quiet between words is sent as silence, so the servers that carry a call cannot tell from the packets when you speak. It uses the bandwidth of a call that never goes quiet. Off sends only what you say.")), hidden, OptionKind::Checkbox) {
-            self.audio.reveal_speaking = hidden;
+            self.sound.settings.reveal_speaking = hidden;
             self.sound_changed();
         }
-        let gate = self.audio.gate();
+        let gate = self.sound.settings.gate();
         if let Some(db) = gate {
             let picked = self.slider_setting(ui, t, "sound.gate.db", "Gate level", None, (f64::from(GATE_RANGE_DB.0), f64::from(GATE_RANGE_DB.1)), 1.0, f64::from(db), &|v| format!("{} dB", v as i32));
             let picked = picked.round() as i16;
             if picked != db {
-                self.audio.gate_db = picked;
+                self.sound.settings.gate_db = picked;
                 self.sound_changed();
             }
             // How long it stays open after you go quiet, written as a person would: 300ms, 0.3 s, 200 milliseconds, 1 second.
             let id = "sound.gate.hold";
-            if self.gate_hold_seen.is_none() {
-                let shown = format_duration(self.audio.gate_hold());
+            if self.sound.gate_hold_seen.is_none() {
+                let shown = format_duration(self.sound.settings.gate_hold());
                 self.set_field(id, &shown);
-                self.gate_hold_seen = Some(shown);
+                self.sound.gate_hold_seen = Some(shown);
             }
             ui.text("Hold open for", &text(t, 14, false));
             self.field(ui, t, id, "300 ms, 0.3 s, 200 milliseconds, 1 second", false);
             let typed = self.value(id);
             let parsed = parse_duration(&typed, DurationUnit::Milliseconds);
-            if self.gate_hold_seen.as_deref() != Some(typed.as_str()) {
-                self.gate_hold_seen = Some(typed.clone());
+            if self.sound.gate_hold_seen.as_deref() != Some(typed.as_str()) {
+                self.sound.gate_hold_seen = Some(typed.clone());
                 if let Ok(d) = &parsed {
                     let ms = u32::try_from(d.as_millis()).unwrap_or(u32::MAX).min(MAX_GATE_HOLD_MS);
-                    if self.audio.gate_hold_ms != Some(ms) {
-                        self.audio.gate_hold_ms = Some(ms);
+                    if self.sound.settings.gate_hold_ms != Some(ms) {
+                        self.sound.settings.gate_hold_ms = Some(ms);
                         self.sound_changed();
                     }
                 }
@@ -551,22 +551,22 @@ impl ClientView {
                 Err(why) => ui.text(&why.to_string(), &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() }),
             }
         }
-        let testing = self.mic_test.is_some();
+        let testing = self.sound.mic_test.is_some();
         if button(ui, t, "sound.test.button", if testing { "Stop testing" } else { "Test my microphone" }, !testing) {
-            self.mic_test = if testing { None } else { Some(MicTest::start(self.audio.microphone.clone(), self.audio.mic_mode(), self.audio.isolation)) };
+            self.sound.mic_test = if testing { None } else { Some(MicTest::start(self.sound.settings.microphone.clone(), self.sound.settings.mic_mode(), self.sound.settings.isolation)) };
         }
-        let levels = self.mic_test.as_ref().map(MicTest::levels_db).unwrap_or_default();
-        if let Some(why) = self.mic_test.as_ref().and_then(MicTest::failed) {
+        let levels = self.sound.mic_test.as_ref().map(MicTest::levels_db).unwrap_or_default();
+        if let Some(why) = self.sound.mic_test.as_ref().and_then(MicTest::failed) {
             ui.text(&format!("The microphone could not be opened: {why}"), &TextStyle { color: c(t.danger), font_size: 13, ..TextStyle::default() });
         }
         // Not a quiet room: nothing at all arrived. Silence still arrives (as a very low level); no level at all means the device or the sound system is not delivering.
-        if self.mic_test.as_ref().is_some_and(MicTest::silent_device) {
+        if self.sound.mic_test.as_ref().is_some_and(MicTest::silent_device) {
             ui.text("No sound is arriving from this microphone at all (not even silence). It may be in use by another program, or the device or the sound system may be stuck: unplugging it and plugging it in again, or restarting the sound system (PipeWire), usually clears it. If other programs cannot hear it either, the problem is outside this app.", &TextStyle { color: c(t.danger), font_size: 13, ..TextStyle::default() });
             ui.engine().request_redraw_after(Duration::from_millis(250));
         }
         // Two channels are not two sides: a microphone that is one capsule (or a USB microphone set to a pattern that is not stereo) gives the same sound on both, and
         // the call then has nothing to send as left and right.
-        if let Some(width) = self.mic_test.as_ref().and_then(MicTest::width) {
+        if let Some(width) = self.sound.mic_test.as_ref().and_then(MicTest::width) {
             if width < 0.03 {
                 ui.text("Both channels carry the same sound: this microphone is giving no left and right, so a call cannot send stereo from it. A USB microphone with a pattern switch must be set to stereo; one with a single capsule is mono however many channels it reports.", &TextStyle { color: c(t.danger), font_size: 13, ..TextStyle::default() });
             } else {
@@ -577,11 +577,11 @@ impl ClientView {
         let now = Instant::now();
         let crossing = gate.is_some_and(|g| levels.iter().any(|db| *db >= f32::from(g)));
         if crossing {
-            self.gate_open_until = Some(now + self.audio.gate_hold());
+            self.sound.gate_open_until = Some(now + self.sound.settings.gate_hold());
         } else if !testing {
-            self.gate_open_until = None;
+            self.sound.gate_open_until = None;
         }
-        let holding = !crossing && self.gate_open_until.is_some_and(|until| until > now);
+        let holding = !crossing && self.sound.gate_open_until.is_some_and(|until| until > now);
         if testing {
             let (words, color) = match gate {
                 None => ("Gate off: everything is sent", t.text_muted),
@@ -591,8 +591,8 @@ impl ClientView {
             };
             ui.text(words, &TextStyle { color: c(color), font_size: 13, ..TextStyle::default() });
         }
-        if let Some(test) = self.mic_test.as_ref().filter(|t| t.isolated()) {
-            ui.text(&format!("These bars are your voice after voice isolation (about {} ms of delay), as the call would send it.", self.audio.isolation.delay_ms()), &text(t, 12, true));
+        if let Some(test) = self.sound.mic_test.as_ref().filter(|t| t.isolated()) {
+            ui.text(&format!("These bars are your voice after voice isolation (about {} ms of delay), as the call would send it.", self.sound.settings.isolation.delay_ms()), &text(t, 12, true));
             if let Some(why) = test.note() {
                 ui.text(&why, &TextStyle { color: c(t.danger), font_size: 12, ..TextStyle::default() });
             }
@@ -634,7 +634,7 @@ impl ClientView {
             }
             None => ui.text("The gate is off: everything your microphone hears is sent.", &text(t, 12, true)),
         }
-        if let MicChannels::Only(k) = self.audio.microphone_channels {
+        if let MicChannels::Only(k) = self.sound.settings.microphone_channels {
             ui.text(&format!("Only input {} is sent, so only it opens the gate.", u16::from(k) + 1), &text(t, 12, true));
         }
         let loudest = levels.iter().copied().fold(-100.0f32, f32::max);
@@ -647,8 +647,8 @@ impl ClientView {
     /// Voice isolation: taking the background out of the main microphone, with every knob of each of the two filters. The filters run on the engine's worker pool,
     /// never on the window's thread, and only on the main microphone: the soundboard input is left as it is.
     fn sound_isolation(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        use cryptiom_client_model::isolation::{DeepFilter, Isolation, MaskReduce, RnNoise};
-        let mut iso: Isolation = self.audio.isolation;
+        use client_model::isolation::{DeepFilter, Isolation, MaskReduce, RnNoise};
+        let mut iso: Isolation = self.sound.settings.isolation;
         ui.text("Takes the noise out of your microphone before it is sent: keyboards, fans, a room, other voices. It works on the main microphone only (not the soundboard input), runs in the background and not on the window, and costs some processor time and a little delay. Two filters, which can be used alone or together (RNNoise first, then DeepFilterNet).", &text(t, 13, true));
         if self.option_row(ui, t, "isolation.on", ("Isolate my voice", Some("Turn the filters below on or off for the main microphone. Takes effect at once, in a call too.")), iso.enabled, OptionKind::Checkbox) {
             iso.enabled = !iso.enabled;
@@ -705,15 +705,15 @@ impl ClientView {
             }
         }
         // The licences of the two filters, which have to go with the program.
-        if button(ui, t, "isolation.licences", if self.show_isolation_notice { "Hide the licences" } else { "Licences of RNNoise and DeepFilterNet" }, false) {
-            self.show_isolation_notice = !self.show_isolation_notice;
+        if button(ui, t, "isolation.licences", if self.sound.show_isolation_notice { "Hide the licences" } else { "Licences of RNNoise and DeepFilterNet" }, false) {
+            self.sound.show_isolation_notice = !self.sound.show_isolation_notice;
         }
-        if self.show_isolation_notice {
-            ui.text(cryptiom_isolation::NOTICE, &text(t, 11, true));
+        if self.sound.show_isolation_notice {
+            ui.text(frontend_isolation::NOTICE, &text(t, 11, true));
         }
         let iso = iso.clamped();
-        if iso != self.audio.isolation {
-            self.audio.isolation = iso;
+        if iso != self.sound.settings.isolation {
+            self.sound.settings.isolation = iso;
             self.sound_changed();
         }
     }
@@ -721,7 +721,7 @@ impl ClientView {
     /// The format your voice is sent in and its bitrate, with what each bitrate is worth in that format.
     fn sound_quality(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         ui.text("How your voice is sent to everyone in a call. It changes only what you send, and applies at once, in a call too. Everyone's app decodes Opus, so nobody has to be told.", &text(t, 13, true));
-        let now = self.audio.voice_format;
+        let now = self.sound.settings.voice_format;
         let labels: Vec<String> = VoiceFormat::ALL.iter().map(|f| f.label().to_owned()).collect();
         let selected = VoiceFormat::ALL.iter().position(|f| *f == now).unwrap_or(0);
         self.describe(now.hint());
@@ -730,11 +730,11 @@ impl ClientView {
             && chosen != now
         {
             // Each format has a bitrate of its own that suits it: the new one starts there.
-            self.audio.voice_format = chosen;
-            self.audio.voice_kbps = 0;
+            self.sound.settings.voice_format = chosen;
+            self.sound.settings.voice_kbps = 0;
             self.sound_changed();
         }
-        let format = self.audio.voice_format;
+        let format = self.sound.settings.voice_format;
         if format.is_lossless() {
             ui.text("Lossless has no bitrate: every sample is sent as it is, about 0.3 to 1.5 megabits a second for each person sending. It is used in the voice channels whose managers have allowed it (their right-click menu, Voice quality); in any other you send Opus for music at that channel's bitrate. Everyone can hear it whatever format they send in.", &text(t, 13, true));
             return;
@@ -751,15 +751,15 @@ impl ClientView {
     /// The card that sets a voice channel's bitrate: a slider with what each bitrate is worth in your format, and Apply, which sends it to the channel (it
     /// changes the call for everyone in it).
     pub(super) fn channel_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(card) = &self.channel_card else { return };
+        let Some(card) = &self.sound.channel_card else { return };
         let (guild, channel, at, draft, lossless) = (card.guild.clone(), card.channel.clone(), card.at, card.draft, card.lossless);
         if pressed_away(ui, "channelcard") {
-            self.channel_card = None;
+            self.sound.channel_card = None;
             return;
         }
         let name = self.snapshot.guild(&guild).and_then(|g| g.layout.iter().find(|l| l.id == channel)).map(|l| l.name.clone()).unwrap_or_default();
         // The bands are for the format you send in; lossless has no bitrate, so Opus for music, which is what it falls back to, stands in.
-        let format = if self.audio.voice_format.is_lossless() { VoiceFormat::OpusMusic } else { self.audio.voice_format };
+        let format = if self.sound.settings.voice_format.is_lossless() { VoiceFormat::OpusMusic } else { self.sound.settings.voice_format };
         let spec = format.spec();
         let width = 360.0;
         {
@@ -818,22 +818,22 @@ impl ClientView {
         if default {
             now = 0;
         }
-        if let Some(card) = self.channel_card.as_mut() {
+        if let Some(card) = self.sound.channel_card.as_mut() {
             card.draft = now;
             card.lossless = allowed;
         }
         if apply {
             self.cmd(Command::SetVoiceBitrate { guild, channel, kbps: now, lossless: allowed });
-            self.channel_card = None;
+            self.sound.channel_card = None;
         } else if cancel {
-            self.channel_card = None;
+            self.sound.channel_card = None;
         }
     }
 
     /// The volume and output set for people, with a way to take each back to the default.
     fn sound_people(&mut self, ui: &mut Ui<'_>, t: &Theme) {
         ui.text("Set from a person's right-click menu while you are in a call with them. It only changes what you hear.", &text(t, 13, true));
-        let people: Vec<(String, cryptiom_client_model::audio::Person)> = self.audio.people.iter().map(|(a, p)| (a.clone(), p.clone())).collect();
+        let people: Vec<(String, client_model::audio::Person)> = self.sound.settings.people.iter().map(|(a, p)| (a.clone(), p.clone())).collect();
         if people.is_empty() {
             ui.text("Nobody has a volume or output of their own yet.", &text(t, 13, true));
         }
@@ -848,7 +848,7 @@ impl ClientView {
                     ui.text(&format!("{name}: {how}{output}"), &text(t, 14, false));
                 }
                 if button(ui, t, &format!("sound.person.{account}.reset"), "Reset", false) {
-                    self.audio.people.remove(&account);
+                    self.sound.settings.people.remove(&account);
                     self.sound_changed();
                 }
             }
@@ -858,11 +858,11 @@ impl ClientView {
     /// The card of a person in a call: a volume from nothing to twice the original on a slider, any volume above nothing typed in the box (which wins over the
     /// slider, so it can go past 200%), a way to silence them for this computer, and the output they go to.
     pub(super) fn voice_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(card) = &self.voice_card else { return };
+        let Some(card) = &self.sound.voice_card else { return };
         let (account, at) = (card.account.clone(), card.at);
         // The click that opened it is outside it too: the card is new on that frame.
         if pressed_away(ui, "voicecard") {
-            self.voice_card = None;
+            self.sound.voice_card = None;
             return;
         }
         self.scan_sound();
@@ -879,14 +879,14 @@ impl ClientView {
         ui.text(&name, &text(t, 18, false));
         ui.text("What you hear of them. Only you are affected.", &text(t, 12, true));
 
-        let original = self.audio.person(&account);
+        let original = self.sound.settings.person(&account);
         let mut person = original.clone();
 
         // The box first: what was typed is the volume, whatever the slider says.
         let box_id = "voicecard.percent";
         let typed = self.value(box_id);
-        let shown = self.voice_card.as_ref().map(|c| c.shown.clone()).unwrap_or_default();
-        if typed != shown && self.fields.get(box_id).is_some_and(|f| f.focused()) && let Some(v) = parse_percent(&typed) {
+        let shown = self.sound.voice_card.as_ref().map(|c| c.shown.clone()).unwrap_or_default();
+        if typed != shown && self.inputs.fields.get(box_id).is_some_and(|f| f.focused()) && let Some(v) = parse_percent(&typed) {
             person.set_percent(v);
             person.silenced = false;
         }
@@ -910,9 +910,9 @@ impl ClientView {
         }
         // The box shows the volume (unless it is being typed in), with what it means beside it.
         let wanted = percent_text(person.percent());
-        let typing = self.fields.get(box_id).is_some_and(|f| f.focused());
+        let typing = self.inputs.fields.get(box_id).is_some_and(|f| f.focused());
         if !typing && self.value(box_id) != wanted {
-            self.fields.entry(box_id.to_owned()).or_default().set_text(&wanted);
+            self.inputs.fields.entry(box_id.to_owned()).or_default().set_text(&wanted);
         }
         {
             let _row = ui.element(&ElementDesc::new().id("voicecard.boxrow".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -922,8 +922,8 @@ impl ClientView {
             }
             ui.text("% of their normal volume. Any number above 0.", &text(t, 12, true));
         }
-        if let Some(card) = self.voice_card.as_mut() {
-            card.shown = self.fields.get(box_id).map(|f| f.text()).unwrap_or_default();
+        if let Some(card) = self.sound.voice_card.as_mut() {
+            card.shown = self.inputs.fields.get(box_id).map(|f| f.text()).unwrap_or_default();
         }
 
         let silenced = person.silenced;
@@ -932,7 +932,7 @@ impl ClientView {
         }
 
         // Where around you they are heard from, when voices are placed around you.
-        if self.audio.spatial_voice {
+        if self.sound.settings.spatial_voice {
             let automatic = person.azimuth.is_none();
             if self.option_row(ui, t, "voicecard.auto", ("Place them automatically", Some("Each person has a slice of the half circle in front of you, shared equally with everyone else in the call.")), automatic, OptionKind::Checkbox) {
                 person.azimuth = if automatic { Some(0) } else { None };
@@ -952,19 +952,19 @@ impl ClientView {
         ui.text("Send them to", &text(t, 13, true));
         let choices = self.sound_choices(true, person.output.as_deref());
         for (i, (id, label)) in choices.iter().enumerate() {
-            let name = if id.is_none() { format!("The voice output ({})", self.audio.voice.as_deref().map_or("system default", |v| v.split_once(':').map_or(v, |(_, rest)| rest))) } else { label.clone() };
+            let name = if id.is_none() { format!("The voice output ({})", self.sound.settings.voice.as_deref().map_or("system default", |v| v.split_once(':').map_or(v, |(_, rest)| rest))) } else { label.clone() };
             if self.option_row(ui, t, &format!("voicecard.out.{i}"), (&name, None), person.output == *id, OptionKind::Radio) {
                 person.output = id.clone();
             }
         }
 
         if button(ui, t, "voicecard.reset", "Back to the defaults", false) {
-            person = cryptiom_client_model::audio::Person::default();
-            self.fields.entry(box_id.to_owned()).or_default().set_text("100");
+            person = client_model::audio::Person::default();
+            self.inputs.fields.entry(box_id.to_owned()).or_default().set_text("100");
         }
 
         if person != original {
-            self.audio.set_person(&account, person);
+            self.sound.settings.set_person(&account, person);
             self.sound_changed();
         }
     }

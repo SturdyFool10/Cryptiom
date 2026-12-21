@@ -1,7 +1,7 @@
 //! The theme customizer: make a theme of your own, from plain tones or a gradient, and change any color it uses. The window shows the theme
 //! as it is being made; Save keeps it in the themes folder, Cancel puts back what was there.
 
-use cryptiom_client_model::theme::{Color, Gradient, Palette, PaletteSlot, palette_from_colors};
+use client_model::theme::{Color, Gradient, Palette, PaletteSlot, palette_from_colors};
 use sturdy::ui_effects::UiEffect;
 use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 
@@ -56,9 +56,9 @@ fn color_swatch(ui: &mut Ui<'_>, t: &Theme, id: &str, color: Color) -> bool {
 impl ClientView {
     /// Opens the customizer on the theme in use (`from_current`), or on a new gradient theme.
     pub(super) fn start_theme_editor(&mut self, from_current: bool) {
-        use cryptiom_client_model::theme::contrast;
+        use client_model::theme::contrast;
         let current = self.theme.clone();
-        let is_builtin = cryptiom_client_model::theme::builtin().iter().any(|b| b.name == current.name);
+        let is_builtin = client_model::theme::builtin().iter().any(|b| b.name == current.name);
         let (editor, name) = if from_current {
             let (colors, angle, strength, gradient) = match &current.gradient {
                 Some(g) => (g.colors.clone(), g.angle, g.strength, true),
@@ -72,22 +72,22 @@ impl ClientView {
             let palette = palette_from_colors(&colors, false);
             (ThemeEditor { light: false, gradient: true, colors, angle: 135, strength: 60, palette, before: current, preview: None }, "My theme".to_owned())
         };
-        self.fields.entry("theme.edit.name".to_owned()).or_default().set_text(&name);
-        self.theme_menu = false;
-        self.theme_editor = Some(editor);
+        self.inputs.fields.entry("theme.edit.name".to_owned()).or_default().set_text(&name);
+        self.pages.theme_menu = false;
+        self.pages.theme_editor = Some(editor);
     }
 
     /// Opens the color picker for one of the theme's colors.
     fn pick_theme_color(&mut self, which: ThemeColor, start: Color) {
-        if self.color_dialog.is_none() {
+        if self.profile.color_dialog.is_none() {
             let rgba = start.to_rgba();
-            self.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(rgba[0], rgba[1], rgba[2], 1.0), target: ColorTarget::Theme(which) });
+            self.profile.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(rgba[0], rgba[1], rgba[2], 1.0), target: ColorTarget::Theme(which) });
         }
     }
 
     /// The color picker's answer for the theme being made.
     pub(super) fn apply_theme_color(&mut self, which: ThemeColor, color: Color) {
-        let Some(editor) = self.theme_editor.as_mut() else { return };
+        let Some(editor) = self.pages.theme_editor.as_mut() else { return };
         match which {
             ThemeColor::Seed(i) => {
                 if let Some(seed) = editor.colors.get_mut(i) {
@@ -116,7 +116,7 @@ impl ClientView {
 
     /// The customizer, in place of the dropdown while a theme is being made.
     pub(super) fn theme_editor_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(mut ed) = self.theme_editor.take() else { return };
+        let Some(mut ed) = self.pages.theme_editor.take() else { return };
         let mut pick: Option<(ThemeColor, Color)> = None;
         ui.text("Make your own theme: plain tones or a gradient, light or dark. You see it on the whole window as you change it.", &text(t, 13, true));
         self.field(ui, t, "theme.edit.name", "Theme name", false);
@@ -216,7 +216,7 @@ impl ClientView {
         // The window shows the theme as it is now.
         let live = ed.theme(if name.is_empty() { "Custom theme" } else { &name });
         if live != *self.theme {
-            cryptiom_client_model::theme::store().set(live.clone());
+            client_model::theme::store().set(live.clone());
             self.theme = std::sync::Arc::new(live.clone());
         }
 
@@ -229,20 +229,20 @@ impl ClientView {
         }
         if save {
             if name.is_empty() {
-                self.notify(cryptiom_notify::Severity::Warn, "Give the theme a name first.");
-            } else if cryptiom_client_model::theme::builtin().iter().any(|b| b.name == name) {
-                self.notify(cryptiom_notify::Severity::Warn, format!("\"{name}\" is the name of a built-in theme. Choose another name."));
+                self.notify(notify::Severity::Warn, "Give the theme a name first.");
+            } else if client_model::theme::builtin().iter().any(|b| b.name == name) {
+                self.notify(notify::Severity::Warn, format!("\"{name}\" is the name of a built-in theme. Choose another name."));
             } else {
                 // Written off the window thread; the editor closes when that is done (and stays, with a notice, if it fails).
                 self.start_themes_job(Some((live.clone(), true)));
             }
         }
         if cancel {
-            cryptiom_client_model::theme::store().set((*ed.before).clone());
+            client_model::theme::store().set((*ed.before).clone());
             self.theme = ed.before.clone();
             self.clear("theme.edit.name");
             return;
         }
-        self.theme_editor = Some(ed);
+        self.pages.theme_editor = Some(ed);
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MemberSnap {
-    pub card: Option<CardSnap>,
+    pub card: Option<Box<CardSnap>>,
     pub account: String,
     pub name: String,
     pub is_owner: bool,

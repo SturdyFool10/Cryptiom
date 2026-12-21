@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-client-model` (frontend/model), by the module they were in.
+//! Constants of `client-model` (frontend/model), by the module they were in.
 
 pub mod app {
     /// The share of packets lost (in thousandths) from which a connection is said not to keep up.

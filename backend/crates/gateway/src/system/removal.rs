@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn owners_hand_over_before_they_leave_and_accounts_can_be_ended_by_their_person_or_by_the_team() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     s.svc.create_realm_invite(b"more", UtcMicros::from_unix_micros(UtcMicros::now().as_unix_micros() + DAY), 20).unwrap();
     let (id_link, guild_link) = links(&s);

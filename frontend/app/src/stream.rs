@@ -7,7 +7,7 @@
 //! tried when the site's own way stops working). It is asked what a page offers: the sizes of the picture, the sound tracks and the captions, each with the address of its
 //! own file. Nothing is downloaded whole. Each file is read through a [`RangeReader`]: a seekable reader that fetches the file in pieces over HTTPS, keeping a
 //! stretch ahead of the player in memory, so playing starts at once, a pause for the network shows as buffering, and a jump anywhere in the video asks for
-//! just the piece it lands in. The player ([`cryptiom_video::Player`]) reads these as if they were files.
+//! just the piece it lands in. The player ([`frontend_video::Player`]) reads these as if they were files.
 
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use cryptiom_video::{Cue, Tags};
-use cryptiom_video::stream::{AudioOption, CueLoader, MediaRead, Opener, Rendition, StreamSource, SubtitleOption};
+use frontend_video::{Cue, Tags};
+use frontend_video::stream::{AudioOption, CueLoader, MediaRead, Opener, Rendition, StreamSource, SubtitleOption};
 use serde_json::Value;
 
-use cryptiom_constants::frontend::app::preview::{BROWSER_USER_AGENT, MAX_COVER_BYTES};
-use cryptiom_constants::frontend::app::preview::STREAM_MAX_HEIGHT;
+use constants::frontend::app::preview::{BROWSER_USER_AGENT, MAX_COVER_BYTES};
+use constants::frontend::app::preview::STREAM_MAX_HEIGHT;
 
 /// How much is asked of the server at a time, and how many pieces are kept ahead of and behind the player.
 const CHUNK: u64 = 2 * 1024 * 1024;
@@ -298,7 +298,7 @@ fn without_helper(native: Option<String>, helper: String) -> String {
     }
 }
 
-/// What a video page offers, ready for [`cryptiom_video::Player::open_stream`]: found by the program itself for YouTube and Vimeo (see `sites`), else (or when that
+/// What a video page offers, ready for [`frontend_video::Player::open_stream`]: found by the program itself for YouTube and Vimeo (see `sites`), else (or when that
 /// fails) with `yt-dlp`, if this computer has it.
 pub fn resolve(url: &str) -> Result<StreamSource, String> {
     crate::preview::check(url, false)?;
@@ -329,7 +329,7 @@ fn is_youtube(url: &str) -> bool {
     host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com")
 }
 
-/// A song of a music site, found with `yt-dlp`, ready for [`cryptiom_video::Player::open_stream`]; and, when the page is an album or playlist, its songs as (address,
+/// A song of a music site, found with `yt-dlp`, ready for [`frontend_video::Player::open_stream`]; and, when the page is an album or playlist, its songs as (address,
 /// title). Only the first song of a list is looked into at once; the others are resolved as they are played.
 pub fn resolve_audio(url: &str) -> Result<(StreamSource, Vec<(String, String)>), String> {
     crate::preview::check(url, false)?;
@@ -369,7 +369,7 @@ fn resolve_audio_with_helper(url: &str) -> Result<(StreamSource, Vec<(String, St
                 .filter_map(|e| {
                     let address = e.get("url").or_else(|| e.get("webpage_url")).and_then(Value::as_str)?;
                     // Only addresses of the music sites the player knows: whatever the list names is not fetched.
-                    cryptiom_client_model::links::audio_site(address).then(|| (address.to_owned(), e.get("title").and_then(Value::as_str).unwrap_or("Track").to_owned()))
+                    client_model::links::audio_site(address).then(|| (address.to_owned(), e.get("title").and_then(Value::as_str).unwrap_or("Track").to_owned()))
                 })
                 .take(200)
                 .collect()

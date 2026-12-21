@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-identity-service` (backend/crates/identity-service), by the module they were in.
+//! Constants of `identity-service` (backend/crates/identity-service), by the module they were in.
 
 /// The id of every account's password credential (there is one per account).
 pub const PASSWORD_CREDENTIAL_ID: &[u8] = b"password";

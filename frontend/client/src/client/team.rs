@@ -3,7 +3,7 @@
 use super::*;
 
 /// How many users a page of the team's list holds.
-pub use cryptiom_client_model::app::USERS_PAGE as TEAM_USERS_PAGE;
+pub use client_model::app::USERS_PAGE as TEAM_USERS_PAGE;
 
 impl Client {
     // ---- the identity server's team ----

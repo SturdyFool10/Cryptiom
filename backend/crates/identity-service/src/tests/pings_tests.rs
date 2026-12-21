@@ -4,8 +4,8 @@ use super::*;
 
 #[test]
 fn a_ping_gets_in_only_with_the_token_for_that_person_and_that_guild() {
-    use cryptiom_core::GuildId;
-    use cryptiom_pings::Parcel;
+    use shared_core::GuildId;
+    use shared_pings::Parcel;
     let f = invite_only();
     f.svc.create_realm_invite(b"second", UtcMicros::from_unix_micros(f.now().as_unix_micros() + DAY), 1).unwrap();
     let alice = register(&f, "alice", Some(b"welcome"), None).unwrap();
@@ -41,8 +41,8 @@ fn a_ping_gets_in_only_with_the_token_for_that_person_and_that_guild() {
 
 #[test]
 fn one_guild_cannot_flood_a_persons_mailbox() {
-    use cryptiom_core::GuildId;
-    use cryptiom_pings::Parcel;
+    use shared_core::GuildId;
+    use shared_pings::Parcel;
     let f = invite_only();
     let alice = register(&f, "alice", Some(b"welcome"), None).unwrap();
     let (_, a) = alice.login(&f).unwrap();
@@ -56,14 +56,14 @@ fn one_guild_cannot_flood_a_persons_mailbox() {
 
 #[test]
 fn an_online_ping_reaches_only_a_person_who_is_online_and_not_hiding() {
-    use cryptiom_core::GuildId;
-    use cryptiom_pings::{Parcel, Reason};
+    use shared_core::GuildId;
+    use shared_pings::{Parcel, Reason};
     let f = invite_only();
     let alice = register(&f, "alice", Some(b"welcome"), None).unwrap();
     let (_, a) = alice.login(&f).unwrap();
     let g = GuildId::from_bytes([1; 16]);
     let token = f.svc.ping_token(&a.access, &g).unwrap();
-    let online_ping = || Parcel { subject: alice.account.subject, token, ping: cryptiom_pings::Ping { reason: Reason::Online, ..a_ping(g, alice.account) } };
+    let online_ping = || Parcel { subject: alice.account.subject, token, ping: shared_pings::Ping { reason: Reason::Online, ..a_ping(g, alice.account) } };
     let count = || f.svc.pings_after(&a.access, 0, 200).unwrap().len();
     // Nobody has called in: it is not delivered (and that is not an error).
     assert_eq!(f.svc.ping_deliver(vec![online_ping()]), (vec![], 0));

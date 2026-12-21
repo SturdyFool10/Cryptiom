@@ -20,7 +20,7 @@ mod webhooks;
 
 pub use expiry::ExpiryBoard;
 pub use directory::{Clock, DeviceDirectory, DirectoryError, LogSource, RealmPolicy};
-pub use cryptiom_guild_state::companion_id;
+pub use guild_state::companion_id;
 pub use pings::{Delivery, Level as PingLevel, Ping, PingBoard, PingSink, Reason as PingReason, SUBSCRIPTION_TTL_MICROS, Subscription};
 pub use presence::{PRESENCE_TTL_MICROS, Status};
 pub use typing::{TYPING_HEARTBEAT_SECS, TYPING_TTL_SECS, TypingBoard};

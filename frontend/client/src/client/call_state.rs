@@ -14,7 +14,7 @@ impl Heartbeat {
     pub(super) fn start(server: Enrollment, guild: GuildId, token: String) -> Self {
         let (stop, token) = (std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), std::sync::Arc::new(std::sync::Mutex::new(token)));
         let (stop2, token2) = (stop.clone(), token.clone());
-        let beat = Duration::from_secs(cryptiom_constants::backend::guild_service::voice::HEARTBEAT_SECS);
+        let beat = Duration::from_secs(constants::backend::guild_service::voice::HEARTBEAT_SECS);
         let started = std::thread::Builder::new().name("call-heartbeat".into()).spawn(move || {
             let mut conn: Option<GuildServer<PinnedTls>> = None;
             'beating: loop {

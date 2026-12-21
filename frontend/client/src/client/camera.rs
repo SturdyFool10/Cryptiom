@@ -3,9 +3,9 @@
 //! A camera is only ever on inside a call, and the server is told (and may refuse, if the channel does not allow video) before the first picture is sent. Everyone in
 //! the call is shown pictures only from people who have said they have a camera on. A person leaving the call, or turning the camera off, lets go of every picture.
 
-use cryptiom_client_model::app::CameraOffers;
-use cryptiom_client_model::video::Video;
-use cryptiom_webcam::capture::{Camera, FrameSource};
+use client_model::app::CameraOffers;
+use client_model::video::Video;
+use webcam::capture::{Camera, FrameSource};
 
 use super::*;
 use crate::video_call::{SenderInfo, Shown, VideoHub};
@@ -32,8 +32,8 @@ impl Client {
     }
 
     /// The cameras this computer has and which ways of encoding start on it, for the settings page.
-    pub fn probe_video() -> cryptiom_client_model::app::VideoAbilities {
-        let (cameras, error) = match cryptiom_webcam::capture::list() {
+    pub fn probe_video() -> client_model::app::VideoAbilities {
+        let (cameras, error) = match webcam::capture::list() {
             Ok(list) => (list.into_iter().map(|c| (c.id, c.name)).collect(), None),
             Err(e) => (vec![], Some(e.to_string())),
         };
@@ -42,14 +42,14 @@ impl Client {
         let asked: Vec<((String, String), Option<CameraOffers>)> = cameras
             .into_iter()
             .map(|c: (String, String)| {
-                let offers = cryptiom_webcam::capture::offers(Some(&c.0)).ok().map(|o| match o {
-                    cryptiom_webcam::capture::Offers::Modes(native) => {
+                let offers = webcam::capture::offers(Some(&c.0)).ok().map(|o| match o {
+                    webcam::capture::Offers::Modes(native) => {
                         let mut pairs: Vec<(u32, u32)> = native.iter().map(|m| (m.height, m.fps)).collect();
                         pairs.sort_unstable();
                         pairs.dedup();
                         CameraOffers::Modes(pairs)
                     }
-                    cryptiom_webcam::capture::Offers::AnySize(r) => CameraOffers::AnySize { min: r.min, max: r.max },
+                    webcam::capture::Offers::AnySize(r) => CameraOffers::AnySize { min: r.min, max: r.max },
                 });
                 (c, offers)
             })
@@ -57,7 +57,7 @@ impl Client {
         let usable = asked.iter().any(|(_, p)| p.is_some());
         let (cameras, modes): (Vec<_>, Vec<_>) = asked.into_iter().filter(|(_, p)| p.is_some() || !usable).map(|(c, p)| (c.clone(), p.map(|p| (c.0, p)))).unzip();
         let modes: Vec<(String, CameraOffers)> = modes.into_iter().flatten().collect();
-        cryptiom_client_model::app::VideoAbilities { cameras, works: cryptiom_webcam::encode::what_works(), modes, error }
+        client_model::app::VideoAbilities { cameras, works: webcam::encode::what_works(), modes, error }
     }
 
     /// Turns the camera on in the call this device is in, with the camera and the way of encoding the settings name.

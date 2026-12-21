@@ -33,7 +33,7 @@ pub(in crate::view) fn open_in_browser(url: &str) -> Result<(), String> {
 impl ClientView {
     /// The question before a link in a message is opened.
     pub(in crate::view) fn link_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(url) = self.link_pending.clone() else { return };
+        let Some(url) = self.text.link_pending.clone() else { return };
         ui.text("Open this link?", &text(t, 20, false));
         ui.text("It opens in your browser, outside Cryptiom. Check that the address is where you expect before you go:", &text(t, 13, true));
         {
@@ -58,9 +58,9 @@ impl ClientView {
                 // Starting the browser is a program being run: off the window thread.
                 let link = url.clone();
                 self.notice_jobs.push(exec::job(move || open_in_browser(&link).err()));
-                self.link_pending = None;
+                self.text.link_pending = None;
             }
-            Some(false) => self.link_pending = None,
+            Some(false) => self.text.link_pending = None,
             None => {}
         }
     }

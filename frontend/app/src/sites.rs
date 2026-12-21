@@ -14,9 +14,9 @@ use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use cryptiom_constants::frontend::app::preview::STREAM_MAX_HEIGHT;
-use cryptiom_video::stream::{AudioOption, Rendition, StreamSource, SubtitleOption};
-use cryptiom_video::Tags;
+use constants::frontend::app::preview::STREAM_MAX_HEIGHT;
+use frontend_video::stream::{AudioOption, Rendition, StreamSource, SubtitleOption};
+use frontend_video::Tags;
 use serde_json::Value;
 
 use crate::stream::{agent, cue_loader, fetch_cover, opener};

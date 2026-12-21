@@ -1,11 +1,11 @@
 //! Mentions: the member suggestions above the message box while an `@word` is being typed.
 
-use cryptiom_client_model::app::{GuildSnap, MemberSnap, MessageSnap, perm};
-use cryptiom_client_model::members::{self, Member};
+use client_model::app::{GuildSnap, MemberSnap, MessageSnap, perm};
+use client_model::members::{self, Member};
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::mentions::MAX_SUGGESTIONS;
+use constants::frontend::ui::view::mentions::MAX_SUGGESTIONS;
 
 /// How many roles the suggestions make room for.
 const MAX_ROLE_SUGGESTIONS: usize = 3;
@@ -82,7 +82,7 @@ impl ClientView {
                 {
                     let _chip = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Fit).height(Sizing::Fixed(30.0)).direction(Direction::LeftToRight).padding(Padding::symmetric(8, 0)).child_gap(6).background(c(if hot { t.hover } else { t.surface })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
                     if let Some(p) = person {
-                        self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &member.name, p.card.as_ref(), 20.0, 10.0);
+                        self.avatar_box(ui, &format!("{id}.avatar"), &p.account, &member.name, p.card.as_deref(), 20.0, 10.0);
                     } else if let Some(r) = guild.roles.iter().find(|r| r.id == member.id) {
                         // A role has no picture: a dot as the role looks on a name.
                         self.role_dot(ui, &format!("{id}.dot"), 14.0, if r.color != 0 { profile::rgb(r.color) } else { t.text_muted }, &r.gradient, if r.color != 0 { r.bloom } else { 0 });
@@ -101,7 +101,7 @@ impl ClientView {
         }
         if let Some(name) = chosen {
             let completed = members::complete_mention(&typed, start, &name);
-            self.fields.entry("composer.text".to_owned()).or_default().set_text(&completed);
+            self.inputs.fields.entry("composer.text".to_owned()).or_default().set_text(&completed);
         }
     }
 
@@ -119,28 +119,28 @@ impl ClientView {
         if let (true, Some((guild, _))) = (viewing, &self.selected) {
             want.push(guild.clone());
         }
-        if let Some(call) = &self.call {
+        if let Some(call) = &self.calls.call {
             want.push(call.guild.clone());
         }
         want.sort();
         want.dedup();
-        if self.watch_sent.as_ref() != Some(&want) {
+        if self.history.watch_sent.as_ref() != Some(&want) {
             self.cmd(Command::Watch { guilds: want.clone() });
-            self.watch_sent = Some(want);
+            self.history.watch_sent = Some(want);
         }
         if let (true, Some((guild, channel))) = (viewing, self.selected.clone()) {
             let unseen = self.snapshot.guild(&guild).and_then(|g| g.channels.iter().find(|c| c.id == channel)).is_some_and(|c| c.pings > 0);
-            let recently = self.seen_asked.as_ref().is_some_and(|(g, c, at)| *g == guild && *c == channel && at.elapsed() < std::time::Duration::from_secs(2));
+            let recently = self.history.seen_asked.as_ref().is_some_and(|(g, c, at)| *g == guild && *c == channel && at.elapsed() < std::time::Duration::from_secs(2));
             if unseen && !recently {
                 self.cmd(Command::SeenChannel { guild: guild.clone(), channel: channel.clone() });
-                self.seen_asked = Some((guild, channel, std::time::Instant::now()));
+                self.history.seen_asked = Some((guild, channel, std::time::Instant::now()));
             }
         }
     }
 
     /// The recent pings: who mentioned you, where, and when. Opening one goes to that channel, which is also what clears it.
     pub(super) fn ping_list(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let items: Vec<cryptiom_client_model::app::PingSnap> = self.snapshot.inbox.iter().take(50).cloned().collect();
+        let items: Vec<client_model::app::PingSnap> = self.snapshot.inbox.iter().take(50).cloned().collect();
         if items.is_empty() {
             return;
         }

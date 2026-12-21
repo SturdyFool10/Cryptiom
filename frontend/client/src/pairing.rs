@@ -13,13 +13,13 @@
 
 use std::time::{Duration, Instant};
 
-use cryptiom_account_keys::pairing::{PairedChannel, Pairing, PairingCode, Role};
-use cryptiom_account_keys::{DeviceCert, DeviceKind};
-use cryptiom_core::{AccountRef, ErrorCode, UtcMicros};
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::{SigningKey, VerifyingKey};
-use cryptiom_pinned_tls::enroll::Enrollment;
-use cryptiom_wire::{Obj, Reader, Value, cbor};
+use account_keys::pairing::{PairedChannel, Pairing, PairingCode, Role};
+use account_keys::{DeviceCert, DeviceKind};
+use shared_core::{AccountRef, ErrorCode, UtcMicros};
+use crypto_suite::hpke;
+use crypto_suite::sign::{SigningKey, VerifyingKey};
+use pinned_tls::enroll::Enrollment;
+use wire::{Obj, Reader, Value, cbor};
 
 use crate::client::{Client, LiveGuild};
 use crate::identity::{DeviceIdentity, IdentityServer};
@@ -27,10 +27,10 @@ use crate::profile::{Profile, ProfileStore};
 use crate::transport::PinnedTls;
 use crate::{ClientError, Result};
 
-pub use cryptiom_constants::frontend::client::pairing::PAIRING_WAIT;
-use cryptiom_constants::frontend::client::pairing::POLL;
-use cryptiom_constants::frontend::client::pairing::DEVICE_CERT_DAYS;
-use cryptiom_constants::frontend::client::pairing::DAY_MICROS;
+pub use constants::frontend::client::pairing::PAIRING_WAIT;
+use constants::frontend::client::pairing::POLL;
+use constants::frontend::client::pairing::DEVICE_CERT_DAYS;
+use constants::frontend::client::pairing::DAY_MICROS;
 
 fn local(m: impl Into<String>) -> ClientError {
     ClientError::Local(m.into())
@@ -38,14 +38,14 @@ fn local(m: impl Into<String>) -> ClientError {
 
 /// What the person types on the new computer: the session id, then the code (`a1b2c3d4e5f60718-bafu-kemi-ridu-sota-4821`).
 pub fn pairing_text(id: &[u8; 8], code: &PairingCode) -> String {
-    format!("{}-{}", cryptiom_core::hex::encode(id), code.display())
+    format!("{}-{}", shared_core::hex::encode(id), code.display())
 }
 
 /// Reads what [`pairing_text`] wrote (case and spacing forgiven).
 pub fn parse_pairing_text(text: &str) -> Result<([u8; 8], PairingCode)> {
     let t: String = text.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
     let (id, code) = t.split_once('-').ok_or_else(|| local("that is not a pairing code: it looks like a1b2c3d4e5f60718-bafu-kemi-ridu-sota-4821"))?;
-    let id: [u8; 8] = cryptiom_core::hex::decode_array(id).ok_or_else(|| local("the start of the pairing code should be 16 letters and digits (0-9, a-f)"))?;
+    let id: [u8; 8] = shared_core::hex::decode_array(id).ok_or_else(|| local("the start of the pairing code should be 16 letters and digits (0-9, a-f)"))?;
     let code = PairingCode::parse(code).map_err(|e| local(format!("the words and digits of the pairing code are wrong ({e})")))?;
     Ok((id, code))
 }
@@ -120,7 +120,7 @@ impl Client {
             .put(0, cert.encode())
             .put(1, self.me.ark.to_bytes())
             .put(3, self.me.vault_key)
-            .put(2, Value::Array(guilds.into_iter().map(|(server, guild, name, keys)| Obj::new().put(0, server.as_str()).put(1, guild.as_slice()).put(2, name.as_str()).put(3, crate::client::names::NameRing::from_keys(cryptiom_core::GuildId::from_bytes(guild), keys).to_value()).build()).collect()))
+            .put(2, Value::Array(guilds.into_iter().map(|(server, guild, name, keys)| Obj::new().put(0, server.as_str()).put(1, guild.as_slice()).put(2, name.as_str()).put(3, crate::client::names::NameRing::from_keys(shared_core::GuildId::from_bytes(guild), keys).to_value()).build()).collect()))
             .build();
         let sealed = channel.seal(&cbor::to_bytes(&reply)).map_err(|e| local(format!("sealing the reply: {e}")))?;
         self.ident.pair_put(&id, "existing", "payload", &sealed)?;
@@ -197,7 +197,7 @@ impl Client {
     fn finish_join(profile_path: &std::path::Path, passphrase: &str, home: Enrollment, mut ident: IdentityServer<PinnedTls>, me: DeviceIdentity, password: &str, guilds: Vec<crate::client::GuildListItem>, mut passkeys: Option<Box<dyn crate::passkeys::PasskeyProvider>>) -> Result<Self> {
         let verifier = ident.password_verifier(&me.handle, password)?;
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(shared_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let tokens = crate::client::sign_in(&mut ident, &me, profile.password_verifier.as_deref(), passkeys.as_deref_mut())?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, passkeys);

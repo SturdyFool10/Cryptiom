@@ -2,19 +2,19 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use cryptiom_account_keys::{AccountBinding, AccountKeyLog, DeviceKind};
-use cryptiom_adapter_sqlite::SqliteStore;
-use cryptiom_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_guild_service::{DeviceDirectory, GuildService, GuildServiceConfig, RealmPolicy};
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
-use cryptiom_messaging::{Header, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
-use cryptiom_server_pki::{PrivateCa, client_config, installation_exporter, server_config};
-use cryptiom_server_trust::{InstallationKey, verify_proof};
-use cryptiom_sessions::{AccessAssertion, AccountStatus, Assurance, sign_guild_login};
-use cryptiom_wire::{Limits, Value, cbor, error::decode_error};
+use account_keys::{AccountBinding, AccountKeyLog, DeviceKind};
+use adapter_sqlite::SqliteStore;
+use shared_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::hpke;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use guild_service::{DeviceDirectory, GuildService, GuildServiceConfig, RealmPolicy};
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
+use messaging::{Header, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
+use server_pki::{PrivateCa, client_config, installation_exporter, server_config};
+use server_trust::{InstallationKey, verify_proof};
+use sessions::{AccessAssertion, AccountStatus, Assurance, sign_guild_login};
+use wire::{Limits, Value, cbor, error::decode_error};
 use http_body_util::{BodyExt, Full};
 use hyper::client::conn::http2;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -31,7 +31,7 @@ pub(crate) struct Server {
     pub(crate) addr: SocketAddr,
     pub(crate) client_cfg: Arc<rustls::ClientConfig>,
     pub(crate) install_pub: VerifyingKey,
-    pub(crate) install_id: cryptiom_core::InstallationId,
+    pub(crate) install_id: shared_core::InstallationId,
     pub(crate) realm: SigningKey,
     pub(crate) owner: Owner,
     pub(crate) _shutdown: watch::Sender<bool>,
@@ -63,7 +63,7 @@ pub(crate) async fn start() -> Server {
     let client_cfg = client_config(ca.root_der()).unwrap();
 
     let store = Arc::new(SqliteStore::open_guild_in_memory().unwrap());
-    let bus = cryptiom_adapter_local_eventing::LocalBus::new(256);
+    let bus = adapter_local_eventing::LocalBus::new(256);
     let svc = Arc::new(GuildService::new(store, Arc::new(bus.clone()), dir, GuildServiceConfig { installation_key: InstallationKey::from_bytes(&key.to_bytes()) }));
     let key = Arc::new(key);
     let b2 = bus.clone();

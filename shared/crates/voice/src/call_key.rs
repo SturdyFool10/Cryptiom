@@ -10,15 +10,15 @@
 //! HPKE to the recipient's certified device key, and names its guild, channel and recipient, so it cannot be
 //! replayed elsewhere. The server sees only the sealed bytes.
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, GuildId, UtcMicros};
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, account_from_value, account_to_value, cbor};
+use shared_core::{AccountRef, ChannelId, DeviceId, GuildId, UtcMicros};
+use crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::CryptoError;
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-use cryptiom_constants::shared::voice::call_key::MAX_LEN;
-pub use cryptiom_constants::shared::voice::call_key::GRANT_TTL_MICROS;
+use constants::shared::voice::call_key::MAX_LEN;
+pub use constants::shared::voice::call_key::GRANT_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CallKeyError {
@@ -118,7 +118,7 @@ impl CallKeyGrant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     struct Party {
         account: AccountRef,

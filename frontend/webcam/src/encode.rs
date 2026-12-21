@@ -1,10 +1,10 @@
 //! Turning pictures into video, by the graphics card or the processor, as the person asked and as far as this computer can.
 //!
-//! The person's settings give an ordered plan of (format, engine) pairs (see `cryptiom_client_model::video::Video::plan`): the engine they prefer with each format they like,
+//! The person's settings give an ordered plan of (format, engine) pairs (see `client_model::video::Video::plan`): the engine they prefer with each format they like,
 //! best first, then the other engine. [`open`] walks it and uses the first encoder that starts. An encoder that cannot start (no graphics card, a card that cannot do that
 //! format, a build without it) is not an error: it is noted, and the next is tried. Only a plan with nothing in it that works is.
 
-use cryptiom_client_model::video::{Engine, Video, VideoFormat};
+use client_model::video::{Engine, Video, VideoFormat};
 use zeroize::Zeroizing;
 
 use crate::frame::YuvFrame;

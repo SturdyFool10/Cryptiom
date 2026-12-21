@@ -25,7 +25,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
         'body: {
         let mut go_to: Option<PathBuf> = None;
         let mut wiped = false;
-        let result: Result<(), cryptiom_client::ClientError> = (|| {
+        let result: Result<(), frontend_client::ClientError> = (|| {
             match cmd {
                 Command::Quit => return Ok(()),
                 Command::Lock => {
@@ -43,24 +43,24 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                     go_to = Some(profile.clone());
                 }
                 Command::SetDuress { passphrase, duress } => {
-                    if cryptiom_client::ProfileStore::open(&profile, &passphrase).is_err() {
-                        return Err(cryptiom_client::ClientError::Local("That is not this account's passphrase.".into()));
+                    if frontend_client::ProfileStore::open(&profile, &passphrase).is_err() {
+                        return Err(frontend_client::ClientError::Local("That is not this account's passphrase.".into()));
                     }
                     if let Some(d) = &duress {
                         if d.chars().count() < 4 {
-                            return Err(cryptiom_client::ClientError::Local("A duress password is at least 4 characters.".into()));
+                            return Err(frontend_client::ClientError::Local("A duress password is at least 4 characters.".into()));
                         }
                         if *d == passphrase {
-                            return Err(cryptiom_client::ClientError::Local("The duress password has to be different from your passphrase, or unlocking would delete your accounts.".into()));
+                            return Err(frontend_client::ClientError::Local("The duress password has to be different from your passphrase, or unlocking would delete your accounts.".into()));
                         }
                     }
-                    crate::security::set(&profile, duress.as_deref()).map_err(cryptiom_client::ClientError::Local)?;
+                    crate::security::set(&profile, duress.as_deref()).map_err(frontend_client::ClientError::Local)?;
                     send(Event::DuressSet(crate::security::is_set(&profile)));
                 }
-                Command::SwitchAccount { id } => go_to = Some(accounts.path_of(&id).ok_or_else(|| cryptiom_client::ClientError::Local(format!("the account \"{id}\" is not kept on this computer")))?),
+                Command::SwitchAccount { id } => go_to = Some(accounts.path_of(&id).ok_or_else(|| frontend_client::ClientError::Local(format!("the account \"{id}\" is not kept on this computer")))?),
                 Command::AddAccount => go_to = Some(accounts.fresh_path()),
                 Command::RemoveAccount { id } => {
-                    let path = accounts.path_of(&id).ok_or_else(|| cryptiom_client::ClientError::Local(format!("the account \"{id}\" is not kept on this computer")))?;
+                    let path = accounts.path_of(&id).ok_or_else(|| frontend_client::ClientError::Local(format!("the account \"{id}\" is not kept on this computer")))?;
                     let shown = accounts.id_for(&profile) == id;
                     let gone = if shown { client.take() } else { parked.remove(&id) };
                     if let Some(mut c) = gone {
@@ -68,7 +68,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                         c.go_offline();
                     }
                     news.remove(&id);
-                    crate::accounts::delete(&path).map_err(cryptiom_client::ClientError::Local)?;
+                    crate::accounts::delete(&path).map_err(frontend_client::ClientError::Local)?;
                     if shown {
                         // Show another account on this computer, or the sign-up screen when it was the last.
                         let others = accounts.entries(&profile);
@@ -80,8 +80,8 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                 }
                 Command::DeleteMyAccount { password } => {
                     let id = accounts.id_for(&profile);
-                    let path = accounts.path_of(&id).ok_or_else(|| cryptiom_client::ClientError::Local("this account is not kept on this computer".into()))?;
-                    let c = client.as_mut().ok_or_else(|| cryptiom_client::ClientError::Local("no account is open".into()))?;
+                    let path = accounts.path_of(&id).ok_or_else(|| frontend_client::ClientError::Local("this account is not kept on this computer".into()))?;
+                    let c = client.as_mut().ok_or_else(|| frontend_client::ClientError::Local("no account is open".into()))?;
                     send(Event::Busy("Ending your account...".into()));
                     c.delete_my_account(&password)?;
                     if let Some(mut c) = client.take() {
@@ -89,7 +89,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                         c.go_offline();
                     }
                     news.remove(&id);
-                    crate::accounts::delete(&path).map_err(cryptiom_client::ClientError::Local)?;
+                    crate::accounts::delete(&path).map_err(frontend_client::ClientError::Local)?;
                     // Another account on this computer, or the sign-up screen when it was the last.
                     let others = accounts.entries(&profile);
                     go_to = others.iter().filter(|a| a.id != id).filter_map(|a| accounts.path_of(&a.id)).find(|p| p.exists()).or(Some(path));
@@ -116,7 +116,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                     client = Some(c);
                 }
                 Command::JoinAccount { home_link, handle, password, pairing, passphrase, passkey } => {
-                    use cryptiom_client_model::app::PasskeyChoice;
+                    use client_model::app::PasskeyChoice;
                     send(Event::Busy("Signing in and joining your servers...".into()));
                     let method = match passkey {
                         PasskeyChoice::None => None,
@@ -130,7 +130,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                     // With no pairing code, the username and password alone bring the account here.
                     let mut c = if handle.trim().is_empty() {
                         // No username: the passkey says which account this is.
-                        let provider = provider.ok_or_else(|| cryptiom_client::ClientError::Local("leave the username empty only when signing in with a passkey; choose a passkey option below, or type your username".into()))?;
+                        let provider = provider.ok_or_else(|| frontend_client::ClientError::Local("leave the username empty only when signing in with a passkey; choose a passkey option below, or type your username".into()))?;
                         Client::sign_in_with_passkey(&profile, &passphrase, &home_link, &password, provider)?
                     } else if pairing.trim().is_empty() { Client::sign_in_with_password(&profile, &passphrase, &home_link, &handle, &password, provider)? } else { Client::join_account(&profile, &passphrase, &home_link, &handle, &password, &pairing, provider)? };
                     if let Some(m) = method
@@ -178,7 +178,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
                         }
                         return Ok(());
                     }
-                    let Some(c) = client.as_mut() else { return Err(cryptiom_client::ClientError::Local("sign in first".into())) };
+                    let Some(c) = client.as_mut() else { return Err(frontend_client::ClientError::Local("sign in first".into())) };
                     let mut env = handlers::Env { send: &send, tx, scanner, pin_slot, profile: &profile, watching: &mut watching, typers: &mut typers, kick_typing: &mut kick_typing };
                     match handlers::dispatch(c, &mut env, other)? {
                         handlers::Flow::Snapshot => {
@@ -236,7 +236,7 @@ pub(super) async fn commands_step(ctx: std::sync::Arc<Ctx>, mut rx: Receiver<Com
         }
         if let Err(e) = result {
             tracing::warn!(error = %e, "command failed");
-            if let cryptiom_client::ClientError::ApplicationNeeded(questions) = &e {
+            if let frontend_client::ClientError::ApplicationNeeded(questions) = &e {
                 send(Event::ApplicationQuestions(questions.clone()));
             }
             if !send(Event::Error(e.user_message())) {

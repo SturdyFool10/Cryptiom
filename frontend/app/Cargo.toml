@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-app"
+name = "app"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -13,22 +13,27 @@ workspace = true
 console = []
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-console = { workspace = true }
+constants = { workspace = true }
+frontend-console = { workspace = true }
 anyhow = { workspace = true }
-cryptiom-client = { workspace = true }
-cryptiom-client-model = { workspace = true }
-cryptiom-client-passkey = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-detect = { workspace = true }
-cryptiom-pings = { workspace = true }
-cryptiom-shared = { workspace = true }
-cryptiom-ui = { workspace = true }
-cryptiom-notify = { workspace = true }
-cryptiom-video = { workspace = true }
+frontend-client = { workspace = true }
+client-model = { workspace = true }
+client-passkey = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+detect = { workspace = true }
+shared-pings = { workspace = true }
+shared = { workspace = true }
+ui = { workspace = true }
+notify = { workspace = true }
+frontend-video = { workspace = true }
 serde_json = { workspace = true }
 sturdy = { workspace = true }
 tracing = { workspace = true }
 ureq = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+# The program keeps its name: the crate is called `app`.
+[[bin]]
+name = "cryptiom-app"
+path = "src/main.rs"

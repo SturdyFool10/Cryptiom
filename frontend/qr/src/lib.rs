@@ -36,11 +36,11 @@ impl Default for Palette {
     }
 }
 
-use cryptiom_constants::frontend::qr::MODULE_PX;
-use cryptiom_constants::frontend::qr::QUIET_MODULES;
-use cryptiom_constants::frontend::qr::SUPERSAMPLE;
-use cryptiom_constants::frontend::qr::ROUNDNESS;
-use cryptiom_constants::frontend::qr::K;
+use constants::frontend::qr::MODULE_PX;
+use constants::frontend::qr::QUIET_MODULES;
+use constants::frontend::qr::SUPERSAMPLE;
+use constants::frontend::qr::ROUNDNESS;
+use constants::frontend::qr::K;
 
 /// The QR matrix for `text`: its width and whether each module is dark (row by row).
 pub fn matrix(text: &str) -> Result<(usize, Vec<bool>), QrError> {

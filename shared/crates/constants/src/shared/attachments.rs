@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-attachments` (shared/crates/attachments), by the module they were in.
+//! Constants of `shared-attachments` (shared/crates/attachments), by the module they were in.
 
 pub const CHUNK_SIZE: usize = 64 * 1024;
 pub const PREFIX_LEN: usize = 8;

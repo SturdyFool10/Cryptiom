@@ -1,9 +1,9 @@
 //! The settings search: what can be found, and the page of results. Every setting is listed here with the page and group it lives in and a few words
-//! someone might look it up by; the matching is [`cryptiom_client_model::settings_search::fuzzy_matches`]. A result opens its page with its group unfolded.
+//! someone might look it up by; the matching is [`client_model::settings_search::fuzzy_matches`]. A result opens its page with its group unfolded.
 //! The settings of the text page (the Markdown constructs, the sizes, the toggles, the fonts) are listed from the same tables the page draws from.
 
-use cryptiom_client_model::SettingsPage;
-use cryptiom_client_model::settings_search::fuzzy_matches;
+use client_model::SettingsPage;
+use client_model::settings_search::fuzzy_matches;
 
 use super::*;
 use crate::text_settings::{FEATURES, FontSlot, steppers, toggles};
@@ -149,7 +149,7 @@ impl ClientView {
         }
         if let Some((page, group)) = chosen {
             if !group.is_empty() {
-                self.settings_open.insert(group.to_owned(), true);
+                self.pages.open.insert(group.to_owned(), true);
             }
             self.clear("settings.search");
             self.act(Action::Go(Destination::Settings(page)));

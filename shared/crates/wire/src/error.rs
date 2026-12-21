@@ -4,12 +4,12 @@
 //! Error = { 0: tstr, ? 1: tstr, ? 2: uint, ? 3: tstr, ? 4: int }
 //! ```
 
-use cryptiom_core::{ErrorCode, ProtocolError, UtcMicros};
+use shared_core::{ErrorCode, ProtocolError, UtcMicros};
 use thiserror::Error;
 
 use crate::cbor::{self, CborError, Limits, Value};
 
-pub use cryptiom_constants::shared::wire::error::MAX_ERROR_LEN;
+pub use constants::shared::wire::error::MAX_ERROR_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum WireError {

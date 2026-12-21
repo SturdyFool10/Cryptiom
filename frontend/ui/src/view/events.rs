@@ -1,6 +1,6 @@
 //! Planned events: the list of a server's events with who is interested, and the form to plan or change one.
 
-use cryptiom_client_model::app::{GuildSnap, date_time, parse_date_time, perm};
+use client_model::app::{GuildSnap, date_time, parse_date_time, perm};
 
 use super::*;
 
@@ -31,7 +31,7 @@ impl ClientView {
             }
             if e.can_edit {
                 if button(ui, t, &format!("event.edit.{}", e.id), "Edit", false) {
-                    self.event_edit = Some(e.id.clone());
+                    self.forms.event_edit = Some(e.id.clone());
                     self.set_field("form.event.title", &e.title);
                     self.set_field("form.event.description", &e.description);
                     self.set_field("form.event.starts", date_time(e.starts_at).trim_end_matches(" UTC"));
@@ -46,14 +46,14 @@ impl ClientView {
         if !g.can(perm::CREATE_EVENTS) && !g.can(perm::MANAGE_EVENTS) {
             return;
         }
-        ui.text(if self.event_edit.is_some() { "Change event" } else { "Plan an event" }, &text(t, 15, false));
+        ui.text(if self.forms.event_edit.is_some() { "Change event" } else { "Plan an event" }, &text(t, 15, false));
         self.field(ui, t, "form.event.title", "Title", false);
         self.field(ui, t, "form.event.starts", "Starts, in your time zone, like 2026-12-01 19:30", false);
         self.field(ui, t, "form.event.ends", "Ends (optional)", false);
         self.field(ui, t, "form.event.place", "Where (a place or a link; only the current channel's members are told, encrypted)", false);
         self.field(ui, t, "form.event.description", "What it is about (optional)", false);
         let _row = ui.element(&ElementDesc::new().id("event.save.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
-        if button(ui, t, "event.save", if self.event_edit.is_some() { "Save changes" } else { "Plan event" }, true) {
+        if button(ui, t, "event.save", if self.forms.event_edit.is_some() { "Save changes" } else { "Plan event" }, true) {
             let title = self.value("form.event.title");
             let (starts, ends) = (parse_date_time(&self.value("form.event.starts")), self.value("form.event.ends"));
             let ends = if ends.trim().is_empty() { Some(0) } else { parse_date_time(&ends) };
@@ -63,7 +63,7 @@ impl ClientView {
                 (_, _, None) => self.error = Some("Write when it ends the same way, or leave it empty.".into()),
                 (false, Some(starts_at), Some(ends_at)) => {
                     self.error = None;
-                    let (id, description, place) = (self.event_edit.take(), self.value("form.event.description"), self.value("form.event.place"));
+                    let (id, description, place) = (self.forms.event_edit.take(), self.value("form.event.description"), self.value("form.event.place"));
                     // The place goes to the channel you are looking at (or the server's first one), and only its members can read it.
                     let channel = self.selected.as_ref().filter(|(sg, _)| *sg == g.id).map(|(_, ch)| ch.clone()).or_else(|| g.channels.iter().find(|c| !c.voice).map(|c| c.id.clone()));
                     self.cmd(Command::SaveEvent { guild: g.id.clone(), id, title, description, starts_at, ends_at, place, channel });
@@ -73,8 +73,8 @@ impl ClientView {
                 }
             }
         }
-        if self.event_edit.is_some() && button(ui, t, "event.stop", "Stop editing", false) {
-            self.event_edit = None;
+        if self.forms.event_edit.is_some() && button(ui, t, "event.stop", "Stop editing", false) {
+            self.forms.event_edit = None;
             for f in ["title", "starts", "ends", "place", "description"] {
                 self.clear(&format!("form.event.{f}"));
             }

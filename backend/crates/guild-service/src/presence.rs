@@ -5,16 +5,16 @@
 //! "Invisible" is not a status the server ever sees: a client that wants to look offline sends nothing.
 //! The server can read these (they are not encrypted), the same as it can read the guild's structure.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, GuildId, ProtocolError, UtcMicros};
+use shared_core::{AccountRef, GuildId, ProtocolError, UtcMicros};
 
 use crate::service::{GuildService, Session};
-use cryptiom_storage::GuildBackend;
+use storage::GuildBackend;
 
-pub use cryptiom_constants::backend::guild_service::presence::PRESENCE_TTL_MICROS;
+pub use constants::backend::guild_service::presence::PRESENCE_TTL_MICROS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {

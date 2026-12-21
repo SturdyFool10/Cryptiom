@@ -1,6 +1,6 @@
-//! Settings > Console: what the program has logged, stacked like a browser's console (see `cryptiom-console`).
+//! Settings > Console: what the program has logged, stacked like a browser's console (see `frontend-console`).
 
-use cryptiom_console::{Level, Row};
+use frontend_console::{Level, Row};
 
 use super::*;
 
@@ -24,19 +24,19 @@ impl ClientView {
         {
             let _bar = ui.element(&ElementDesc::new().id("console.bar".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             for (i, level) in Level::ALL.into_iter().enumerate() {
-                if button(ui, t, &format!("console.level.{i}"), level.name(), self.console_levels[i]) {
-                    self.console_levels[i] = !self.console_levels[i];
+                if button(ui, t, &format!("console.level.{i}"), level.name(), self.console.levels[i]) {
+                    self.console.levels[i] = !self.console.levels[i];
                 }
             }
             if button(ui, t, "console.clear", "Clear", false) {
-                cryptiom_console::console().clear();
-                self.console_open.clear();
+                frontend_console::console().clear();
+                self.console.open.clear();
             }
         }
         let shown: Vec<Row> = {
-            let console = cryptiom_console::console();
+            let console = frontend_console::console();
             let rows = console.rows();
-            let keep: Vec<&Row> = rows.iter().filter(|r| r.pattern.iter().any(|l| self.console_levels[Level::ALL.iter().position(|x| *x == l.level).unwrap_or(2)])).collect();
+            let keep: Vec<&Row> = rows.iter().filter(|r| r.pattern.iter().any(|l| self.console.levels[Level::ALL.iter().position(|x| *x == l.level).unwrap_or(2)])).collect();
             keep[keep.len().saturating_sub(DRAWN_ROWS)..].iter().map(|r| (*r).clone()).collect()
         };
         // A scrolling list that follows the newest line until it is scrolled away from.
@@ -59,7 +59,7 @@ impl ClientView {
             return;
         }
         // A group: its header says how many lines repeat and how many times; opened, it shows the lines.
-        let open = self.console_open.contains(&row.first().id);
+        let open = self.console.open.contains(&row.first().id);
         let hot = ui.hovered(&id);
         {
             let _h = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(4, 2)).child_gap(8).background(c(if hot { t.hover } else { Rgba::default() })).corner_radius(CornerRadius::all(4.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).cursor(HAND));
@@ -67,8 +67,8 @@ impl ClientView {
             ui.text(&format!("{} lines, repeated", row.pattern.len()), &TextStyle { color: c(level_color(row.level())), font_size: 13, ..TextStyle::default() });
             self.console_badge(ui, t, &format!("{id}.count"), row.count);
         }
-        if ui.clicked(&id) && !self.console_open.remove(&row.first().id) {
-            self.console_open.insert(row.first().id);
+        if ui.clicked(&id) && !self.console.open.remove(&row.first().id) {
+            self.console.open.insert(row.first().id);
         }
         if open {
             for line in &row.pattern {
@@ -78,7 +78,7 @@ impl ClientView {
     }
 
     /// One line: its level in color, where it came from, what it said, and how many times if more than once.
-    fn console_line(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, line: &cryptiom_console::Line, count: u32, indent: u16) {
+    fn console_line(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, line: &frontend_console::Line, count: u32, indent: u16) {
         let _row = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding { left: indent + 4, right: 4, top: 2, bottom: 2 }).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Top)));
         if count > 1 {
             self.console_badge(ui, t, &format!("{id}.count"), count);

@@ -6,12 +6,12 @@
 //! On top of the certificate check, the server proves possession of the Installation Key over the
 //! live session (see `server-trust`), which defeats a man in the middle even if a CA is compromised.
 
-use cryptiom_core::RwLockExt;
+use shared_core::RwLockExt;
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use cryptiom_server_trust::InstallationKey;
+use server_trust::InstallationKey;
 use rcgen::{BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType};
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -22,7 +22,7 @@ use rustls::ServerConfig;
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
-pub use cryptiom_constants::backend::server_pki::MAX_LEAF_DAYS;
+pub use constants::backend::server_pki::MAX_LEAF_DAYS;
 
 #[derive(Debug, Error)]
 pub enum PkiError {
@@ -173,7 +173,7 @@ pub fn server_config(leaf: Leaf) -> Result<Arc<ServerConfig>, PkiError> {
     Ok(Arc::new(cfg))
 }
 
-pub use cryptiom_pinned_tls::{Exporter, TlsError, client_config, installation_exporter, public_client_config};
+pub use pinned_tls::{Exporter, TlsError, client_config, installation_exporter, public_client_config};
 
 #[cfg(test)]
 mod tests;

@@ -61,7 +61,7 @@ mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
-        cryptiom_core::hex::decode(s).unwrap()
+        shared_core::hex::decode(s).unwrap()
     }
 
     /// RFC 5869 appendix A.1.

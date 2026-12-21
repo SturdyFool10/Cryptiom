@@ -9,13 +9,13 @@ impl Client {
     pub fn save_event(&mut self, guild: &GuildId, id: Option<&str>, title: &str, description: &str, starts_at: i64, ends_at: i64, place: &str, channel: Option<&ChannelId>) -> Result<()> {
         let id: [u8; 16] = match id.filter(|i| !i.is_empty()) {
             Some(i) => unhex(i)?,
-            None => cryptiom_crypto_suite::random::array().map_err(local)?,
+            None => crypto_suite::random::array().map_err(local)?,
         };
         let place = place.trim();
         if !place.is_empty() && channel.is_none() {
             return Err(local("choose the channel whose members are told where it is"));
         }
-        let event = cryptiom_guild_state::ScheduledEvent { id, title: title.trim().to_owned(), description: description.trim().to_owned(), starts_at: UtcMicros::from_unix_micros(starts_at), ends_at: UtcMicros::from_unix_micros(ends_at), channel: channel.copied() };
+        let event = guild_state::ScheduledEvent { id, title: title.trim().to_owned(), description: description.trim().to_owned(), starts_at: UtcMicros::from_unix_micros(starts_at), ends_at: UtcMicros::from_unix_micros(ends_at), channel: channel.copied() };
         self.guild_event(guild, EventBody::EventUpsert { event })?;
         if let (false, Some(ch)) = (place.is_empty(), channel) {
             let body = Obj::new().put(0, "event_place").put(1, id.as_slice()).put(2, place.chars().take(200).collect::<String>()).build();

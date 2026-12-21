@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-client-qr` (frontend/qr), by the module they were in.
+//! Constants of `client-qr` (frontend/qr), by the module they were in.
 
 /// Pixels per module in the finished image, and the width of the empty border in modules.
 pub const MODULE_PX: u32 = 10;

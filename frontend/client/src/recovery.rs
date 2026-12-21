@@ -11,21 +11,21 @@
 //! can perform, by design. Passkeys are cleared by a recovery (add them again afterwards). What you lose: anything said
 //! before this computer joined, which stays on the computers that had it.
 
-use cryptiom_account_keys::{DeviceKind, LogEvent};
-use cryptiom_auth_recovery::{AccountSecretBundle, RecoveryCode, RecoveryKit, unwrap_recovery_key};
-use cryptiom_core::UtcMicros;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_pinned_tls::enroll::Enrollment;
-use cryptiom_wire::{Obj, Value};
+use account_keys::{DeviceKind, LogEvent};
+use auth_recovery::{AccountSecretBundle, RecoveryCode, RecoveryKit, unwrap_recovery_key};
+use shared_core::UtcMicros;
+use crypto_suite::hpke;
+use crypto_suite::sign::SigningKey;
+use pinned_tls::enroll::Enrollment;
+use wire::{Obj, Value};
 
 use crate::client::Client;
 use crate::identity::{DeviceIdentity, IdentityServer};
 use crate::profile::{Profile, ProfileStore};
 use crate::{ClientError, Result};
 
-use cryptiom_constants::frontend::client::recovery::DEVICE_CERT_DAYS;
-use cryptiom_constants::frontend::client::recovery::DAY_MICROS;
+use constants::frontend::client::recovery::DEVICE_CERT_DAYS;
+use constants::frontend::client::recovery::DAY_MICROS;
 
 fn local(m: impl Into<String>) -> ClientError {
     ClientError::Local(m.into())
@@ -63,7 +63,7 @@ impl Client {
         let device = SigningKey::generate().map_err(|e| local(format!("making this computer's key: {e}")))?;
         let (hpke_sk, hpke_pk) = hpke::generate_keypair();
         let others: Vec<_> = log.devices().filter(|d| d.revoked_at.is_none()).map(|d| d.cert.device_id).collect();
-        let step = |e: cryptiom_account_keys::AccountKeyError| local(format!("building the recovery log events: {e}"));
+        let step = |e: account_keys::AccountKeyError| local(format!("building the recovery log events: {e}"));
         log.rotate_ark(&old_ark, &new_ark, now).map_err(step)?;
         log.add_device(&new_ark, account, &device.verifying_key(), hpke_pk.to_bytes(), DeviceKind::Person, now, DEVICE_CERT_DAYS * DAY_MICROS).map_err(step)?;
         for d in &others {
@@ -71,7 +71,7 @@ impl Client {
         }
         log.record_recovery_used(&new_ark, now).map_err(step)?;
         let kit = RecoveryKit::generate().map_err(|e| local(format!("making new recovery codes: {e}")))?;
-        let kit_id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(|e| local(e.to_string()))?;
+        let kit_id: [u8; 16] = crypto_suite::random::array().map_err(|e| local(e.to_string()))?;
         log.record_kit_replaced(&new_ark, kit_id, now).map_err(step)?;
         let events: Vec<Vec<u8>> = log.events().get(base..).unwrap_or_default().iter().map(LogEvent::encode).collect();
         let new_bundle = AccountSecretBundle { ark_secret: new_ark.to_bytes(), vault_key: bundle.vault_key, backup_key: bundle.backup_key };
@@ -84,7 +84,7 @@ impl Client {
         let codes: Vec<String> = kit.codes.iter().map(|c| c.display().to_string()).collect();
         let me = DeviceIdentity { account, handle: handle.to_owned(), ark: new_ark, device, device_hpke: hpke_sk, vault_key: bundle.vault_key, log, recovery: None };
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(shared_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let tokens = crate::client::sign_in(&mut ident, &me, profile.password_verifier.as_deref(), None)?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, None);
@@ -137,7 +137,7 @@ impl Client {
         let sealed = ident.vault_entries(&tokens.access)?.into_iter().find(|e| e.entry_id == crate::client::PASSWORD_SEAL_ENTRY).ok_or_else(|| local("this account has no copy of its keys saved for password sign-in (it was made before that existed, or its password was changed from an older app). Add this computer from one that is signed in (Settings, Add another computer), or use a recovery code"))?;
         let key = ident.password_seal_key(handle, password)?;
         let content = sealed.open(&key).map_err(|e| local(format!("the account's saved keys did not open with this password ({e}); if the password was changed recently from another computer, give it a moment and try again")))?;
-        let r = cryptiom_wire::Reader::new(&content, &[0, 1]).map_err(|e| local(format!("the account's saved keys are malformed: {e}")))?;
+        let r = wire::Reader::new(&content, &[0, 1]).map_err(|e| local(format!("the account's saved keys are malformed: {e}")))?;
         let ark = SigningKey::from_bytes(&r.bytes_n(0).map_err(|e| local(e.to_string()))?);
         let vault_key: [u8; 32] = r.bytes_n(1).map_err(|e| local(e.to_string()))?;
 
@@ -153,7 +153,7 @@ impl Client {
 
         let me = DeviceIdentity { account, handle: handle.to_owned(), ark, device, device_hpke: hpke_sk, vault_key, log, recovery: None };
         let dev = crate::guild::mls_device(&me)?;
-        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(cryptiom_core::hex::encode(&verifier)) };
+        let profile = Profile { peer_pins: Default::default(), moved_peers: Default::default(), home: Some(home.to_link()), identity: me.export(), mls_state: dev.export_state().map_err(|e| local(e.to_string()))?, guilds: vec![], dms: vec![], dm_cursor: 0, verified: vec![], card: Default::default(), ignored: Default::default(), blocked: Default::default(), ping_levels: Default::default(), ping_cursor: 0, applications: Default::default(), sent_reports: Default::default(), password_verifier: Some(shared_core::hex::encode(&verifier)) };
         let store = ProfileStore::create(profile_path, passphrase, &profile)?;
         let mut client = Client::assemble(store, profile, me, dev, home, ident, tokens, passkeys);
         client.restore_guilds_from_vault(&[]);
@@ -165,7 +165,7 @@ impl Client {
 impl Client {
     /// Reads the community list from the account vault, joins each one's channels with this computer's keys, and takes the
     /// `lost` computers (if any) out of their key groups. Problems are shown as notices, not errors: the account itself is fine.
-    pub(crate) fn restore_guilds_from_vault(&mut self, lost: &[cryptiom_core::DeviceId]) {
+    pub(crate) fn restore_guilds_from_vault(&mut self, lost: &[shared_core::DeviceId]) {
         let client = self;
         match client.vault_guild_list() {
             Ok(guilds) => {

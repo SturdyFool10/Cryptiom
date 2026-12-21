@@ -37,7 +37,7 @@ pub(in crate::view) enum ColorTarget {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) enum ThemeColor {
     Seed(usize),
-    Slot(cryptiom_client_model::theme::PaletteSlot),
+    Slot(client_model::theme::PaletteSlot),
 }
 
 

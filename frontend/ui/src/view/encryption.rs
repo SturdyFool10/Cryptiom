@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use cryptiom_client_model::app::{GuildSnap, SendMode, perm};
+use client_model::app::{GuildSnap, SendMode, perm};
 
 use sturdy::interaction::{PopoverOptions, PopoverSide};
 use super::*;
@@ -34,12 +34,12 @@ pub(super) struct PendingPlain {
     pub(super) reply_ping: bool,
 }
 
-pub(super) use cryptiom_constants::frontend::ui::view::encryption::PLAIN_WARNING;
+pub(super) use constants::frontend::ui::view::encryption::PLAIN_WARNING;
 
 impl ClientView {
     /// How the next message in this channel will be sent.
     pub(super) fn mode_in(&self, channel: &str) -> SendMode {
-        self.send_modes.get(channel).cloned().unwrap_or_default()
+        self.composer.send_modes.get(channel).cloned().unwrap_or_default()
     }
 
     /// What the lock button says about the current choice: a heading and the explanation.
@@ -64,10 +64,10 @@ impl ClientView {
         let g = self.snapshot.guild(gid);
         let can = |bit: u64| g.is_some_and(|g| g.can(bit));
         let mut entries = vec![super::menu::Entry::new("Upload a File", Some(Icon::Plus), super::menu::Act::UploadFile)];
-        if can(cryptiom_client_model::app::perm::CREATE_PUBLIC_THREADS) || can(cryptiom_client_model::app::perm::CREATE_PRIVATE_THREADS) {
+        if can(client_model::app::perm::CREATE_PUBLIC_THREADS) || can(client_model::app::perm::CREATE_PRIVATE_THREADS) {
             entries.push(super::menu::Entry::new("Create Thread", Some(Icon::Hash), super::menu::Act::NewThread { guild: gid.to_owned(), channel: channel.to_owned() }));
         }
-        if can(cryptiom_client_model::app::perm::CREATE_POLLS) {
+        if can(client_model::app::perm::CREATE_POLLS) {
             entries.push(super::menu::Entry::new("Create Poll", Some(Icon::Check), super::menu::Act::NewPoll { guild: gid.to_owned(), channel: channel.to_owned() }));
         }
         // The menu opens above the button (it is at the bottom of the window); the engine finds its top from the menu's size.
@@ -80,7 +80,7 @@ impl ClientView {
     pub(super) fn composer_tools(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str, channel: &str, name: &str) {
         self.typing_toggle(ui, t, gid);
         if icon_button(ui, t, &mut self.icons, "composer.emoji", Icon::MoodSmile, "Emoji", false) {
-    self.react_target = Some(emoji::ReactTarget { guild: gid.to_owned(), channel: channel.to_owned(), message: String::new(), anchor: "composer.emoji".into() });
+    self.composer.react_target = Some(emoji::ReactTarget { guild: gid.to_owned(), channel: channel.to_owned(), message: String::new(), anchor: "composer.emoji".into() });
         }
         let mode = self.mode_in(channel);
         let unsafe_mode = matches!(mode, SendMode::Unencrypted);
@@ -97,8 +97,8 @@ impl ClientView {
             self.icons.draw(ui, "composer.lock.icon", icon, fg, 20.0);
         }
         if ui.hovered("composer.lock") && self.enc_manager.is_none() {
-            let g = self.snapshot.guild(gid).cloned();
-            let (head, mut body) = self.mode_text(g.as_ref(), channel, name);
+            let g = self.snapshot.guild_arc(gid);
+            let (head, mut body) = self.mode_text(g.as_deref(), channel, name);
             if let Some(k) = &keyed {
                 body.push_str("\n\n");
                 body.push_str(&k.summary());
@@ -128,7 +128,7 @@ impl ClientView {
         let Some(m) = &self.enc_manager else { return };
         let (guild, channel, mut kind) = (m.guild.clone(), m.channel.clone(), m.kind);
         let (mut accounts, mut roles) = (m.accounts.clone(), m.roles.clone());
-        let Some(g) = self.snapshot.guild(&guild).cloned() else {
+        let Some(g) = self.snapshot.guild_arc(&guild) else {
             self.enc_manager = None;
             return;
         };
@@ -180,7 +180,7 @@ impl ClientView {
                     for p in g.members.iter().filter(|p| !p.is_me) {
                         let on = accounts.contains(&p.account);
                         let label = p.card.as_ref().filter(|c| !c.display_name.is_empty()).map_or_else(|| p.name.clone(), |c| c.display_name.clone());
-                        if pick_row(ui, t, &mut self.icons, &format!("encmgr.person.{}", p.account), &cryptiom_client_model::emoji::clean(&label), on) && !accounts.remove(&p.account) {
+                        if pick_row(ui, t, &mut self.icons, &format!("encmgr.person.{}", p.account), &client_model::emoji::clean(&label), on) && !accounts.remove(&p.account) {
                             accounts.insert(p.account.clone());
                         }
                     }
@@ -200,7 +200,7 @@ impl ClientView {
         }
         if manage_people {
             self.enc_manager = None;
-            self.manage_tab = manage::Tab::Ignored;
+            self.overlays.manage_tab = manage::Tab::Ignored;
             self.act(Action::Go(Destination::DirectMessages));
         } else if done {
             let mode = match kind {
@@ -208,7 +208,7 @@ impl ClientView {
                 Kind::Chosen => SendMode::Only { accounts: accounts.into_iter().collect(), roles: roles.into_iter().collect() },
                 Kind::Unencrypted => SendMode::Unencrypted,
             };
-            self.send_modes.insert(channel, mode);
+            self.composer.send_modes.insert(channel, mode);
             self.enc_manager = None;
         } else if cancel {
             self.enc_manager = None;
@@ -221,7 +221,7 @@ impl ClientView {
 
     /// The warning before an unencrypted message is sent.
     pub(super) fn plain_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(p) = &self.plain_pending else { return };
+        let Some(p) = &self.composer.plain_pending else { return };
         let (guild, channel, text_value, reply_to, reply_ping) = (p.guild.clone(), p.channel.clone(), p.text.clone(), p.reply_to.clone(), p.reply_ping);
         let send: bool;
         let mut back = false;
@@ -242,10 +242,10 @@ impl ClientView {
         if send {
             self.cmd(Command::Send { guild, channel, text: text_value, reply_to, reply_ping, mode: SendMode::Unencrypted });
             self.clear("composer.text");
-            self.replying = None;
-            self.plain_pending = None;
+            self.composer.replying = None;
+            self.composer.plain_pending = None;
         } else if back {
-            self.plain_pending = None;
+            self.composer.plain_pending = None;
         }
     }
 }

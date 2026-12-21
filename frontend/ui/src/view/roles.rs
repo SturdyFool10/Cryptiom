@@ -1,7 +1,7 @@
 //! The roles dialog: the list of roles, and an editor for one with its name, color (one color, picked, or a gradient that is designed), icon, whether its members are
 //! listed apart, whether newcomers get it, and every permission.
 
-use cryptiom_client_model::app::{BLOOM_MAX, BLOOM_MIN, BLOOM_USUAL, clean_bloom, GRADIENT_MAX_COLORS, GRADIENT_MIN_COLORS, GuildSnap, MAX_SCALE, MAX_SPEED, MIN_SCALE, MIN_SPEED, Motion, NameGradient, RoleSnap, perm};
+use client_model::app::{BLOOM_MAX, BLOOM_MIN, BLOOM_USUAL, clean_bloom, GRADIENT_MAX_COLORS, GRADIENT_MIN_COLORS, GuildSnap, MAX_SCALE, MAX_SPEED, MIN_SCALE, MIN_SPEED, Motion, NameGradient, RoleSnap, perm};
 use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 
 use super::nameplate::NameLook;
@@ -127,11 +127,11 @@ impl ClientView {
         for r in &g.roles {
             self.role_row(ui, t, g, r);
         }
-        if self.role_edit.is_none() && button(ui, t, "role.new", "New role", true) {
-            self.role_edit = Some(Editing::new(None, perm::BASIC, false));
+        if self.forms.role_edit.is_none() && button(ui, t, "role.new", "New role", true) {
+            self.forms.role_edit = Some(Editing::new(None, perm::BASIC, false));
             self.set_field("form.rolename", "");
         }
-        if self.role_edit.is_some() {
+        if self.forms.role_edit.is_some() {
             self.role_editor(ui, t, g);
         }
     }
@@ -156,20 +156,20 @@ impl ClientView {
             self.name_plate(ui, t, &format!("role.plate.{}", r.id), &g.id, &name, 14, &look);
             ui.text(&rest, &text(t, 14, false));
         }
-        if button(ui, t, &format!("role.edit.{}", r.id), "Edit", self.role_edit.as_ref().is_some_and(|e| e.role.as_deref() == Some(&r.id))) {
-            self.role_edit = Some(Editing::from_role(r));
+        if button(ui, t, &format!("role.edit.{}", r.id), "Edit", self.forms.role_edit.as_ref().is_some_and(|e| e.role.as_deref() == Some(&r.id))) {
+            self.forms.role_edit = Some(Editing::from_role(r));
             self.set_field("form.rolename", if r.is_everyone { "" } else { &r.name });
         }
         if !r.is_everyone && button(ui, t, &format!("role.del.{}", r.id), "Delete", false) {
             self.cmd(Command::DeleteRole { guild: g.id.clone(), role: r.id.clone() });
-            if self.role_edit.as_ref().is_some_and(|e| e.role.as_deref() == Some(&r.id)) {
-                self.role_edit = None;
+            if self.forms.role_edit.as_ref().is_some_and(|e| e.role.as_deref() == Some(&r.id)) {
+                self.forms.role_edit = None;
             }
         }
     }
 
     fn role_editor(&mut self, ui: &mut Ui<'_>, t: &Theme, g: &GuildSnap) {
-        let Some(mut edit) = self.role_edit.take() else { return };
+        let Some(mut edit) = self.forms.role_edit.take() else { return };
         let everyone = edit.role.as_deref().is_some_and(|id| g.roles.iter().any(|r| r.id == id && r.is_everyone));
         ui.text(&if edit.role.is_none() { "New role".to_owned() } else if everyone { "@everyone".to_owned() } else { "Edit role".to_owned() }, &text(t, 16, false));
         if !everyone {
@@ -209,7 +209,7 @@ impl ClientView {
             keep = false;
         }
         if keep {
-            self.role_edit = Some(edit);
+            self.forms.role_edit = Some(edit);
         }
     }
 
@@ -263,7 +263,7 @@ impl ClientView {
     fn designer_bar(&mut self, gradient: &NameGradient) -> Option<sturdy::ui_effects::UiEffect> {
         use sturdy::ui_effects::{ColorSpace, GradientStop, HueMethod, Interpolation, UiEffect};
         let key = (gradient.colors.clone(), gradient.positions.clone());
-        if self.designer_bar.as_ref().is_none_or(|(k, _)| *k != key) {
+        if self.anim.designer_bar.as_ref().is_none_or(|(k, _)| *k != key) {
             let places = gradient.places();
             let ordered = places.windows(2).all(|w| w[1] >= w[0]);
             let stops: Vec<GradientStop> = gradient
@@ -276,9 +276,9 @@ impl ClientView {
                 })
                 .collect();
             let effect = UiEffect::linear_gradient(0.0, &stops, Interpolation { space: ColorSpace::Srgb, hue: HueMethod::Shorter }).ok()?;
-            self.designer_bar = Some((key, effect));
+            self.anim.designer_bar = Some((key, effect));
         }
-        self.designer_bar.as_ref().map(|(_, e)| e.clone())
+        self.anim.designer_bar.as_ref().map(|(_, e)| e.clone())
     }
 
     /// A square of a color that is a button: opens the color picker.
@@ -292,11 +292,11 @@ impl ClientView {
 
     /// Opens the color picker for the role's one color (`which` 0) or one of the gradient's colors.
     fn open_role_color(&mut self, rgb: u32, which: usize) {
-        if self.color_dialog.is_some() {
+        if self.profile.color_dialog.is_some() {
             return;
         }
         let v = profile::rgb(rgb);
-        self.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(v[0], v[1], v[2], 1.0), target: ColorTarget::Role(which) });
+        self.profile.color_dialog = Some(super::ColorDialog { state: sturdy::widgets::ColorPickerState::new(), color: Vec4::new(v[0], v[1], v[2], 1.0), target: ColorTarget::Role(which) });
     }
 
     /// A slider across the width of what it sits in, on `min..=max` in whole steps.
@@ -467,7 +467,7 @@ impl ClientView {
     }
 
     pub(super) fn set_field(&mut self, id: &str, words: &str) {
-        self.fields.entry(id.to_owned()).or_default().set_text(words);
+        self.inputs.fields.entry(id.to_owned()).or_default().set_text(words);
     }
 }
 
@@ -479,7 +479,7 @@ pub(super) fn holder_count(g: &GuildSnap, r: &RoleSnap) -> usize {
 #[cfg(test)]
 mod tests {
     use super::holder_count;
-    use cryptiom_client_model::app::{GuildSnap, MemberSnap, RoleSnap};
+    use client_model::app::{GuildSnap, MemberSnap, RoleSnap};
 
     #[test]
     fn everyone_counts_every_member_and_another_role_counts_those_who_hold_it() {

@@ -10,4 +10,9 @@ runner = "scripts/leave-two-threads.sh"
 # `cargo clean-engine [--dry-run]`: removes every SturdyEngine cache (checkouts, engine build trees, build script outputs) that does not belong to the revision pinned in Cargo.toml.
 # The build does the same by itself whenever the pin changes.
 [alias]
-clean-engine = "run -q -p cryptiom-engine-cache --"
+clean-engine = "run -q -p engine-cache --"
+
+# Build AWS-LC (rustls' crypto, pulled in by the object store adapter) from source even where the system has a copy: aws-lc-sys would otherwise link the
+# system's /usr/lib/aws-lc/libcrypto.so, which hides OpenSSL's libcrypto from the engine's C++ and breaks the link of a workspace-wide `cargo test`.
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"

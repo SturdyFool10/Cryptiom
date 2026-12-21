@@ -1,7 +1,7 @@
 //! The Members page of a server's moderation group: everyone in the server as a table (name, when they joined, their roles) that can be searched and sorted and is cut into
 //! pages, with a button on each row for their card and one for what a moderator may do to them. It is where moderators deal with other people.
 
-use cryptiom_client_model::app::{Command, GuildSnap, MemberSnap, date_time, perm, short};
+use client_model::app::{Command, GuildSnap, MemberSnap, date_time, perm, short};
 
 use super::menu::{Act, Entry};
 use super::*;
@@ -113,7 +113,7 @@ impl ClientView {
         }
         let _group = ui.element(&ElementDesc::new().id("modgroup".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2));
         ui.text("MODERATION", &text(t, 12, true));
-        let open = self.member_admin.as_ref().is_some_and(|m| m.guild == g.id);
+        let open = self.forms.member_admin.as_ref().is_some_and(|m| m.guild == g.id);
         let id = "modgroup.members";
         let hot = ui.hovered(id);
         {
@@ -122,19 +122,19 @@ impl ClientView {
             ui.text("Members", &text(t, 15, false));
         }
         if ui.clicked(id) {
-            self.voice_screen = None;
-            self.member_admin = Some(MemberAdmin::new(g.id.clone()));
+            self.calls.voice_screen = None;
+            self.forms.member_admin = Some(MemberAdmin::new(g.id.clone()));
             self.clear(SEARCH);
         }
     }
 
     /// The Members page, in the place of the channel.
     pub(super) fn member_admin_page(&mut self, ui: &mut Ui<'_>, t: &Theme, gid: &str) {
-        let Some(g) = self.snapshot.guild(gid).cloned() else {
-            self.member_admin = None;
+        let Some(g) = self.snapshot.guild_arc(gid) else {
+            self.forms.member_admin = None;
             return;
         };
-        let Some(mut admin) = self.member_admin.take() else { return };
+        let Some(mut admin) = self.forms.member_admin.take() else { return };
         let query = self.value(SEARCH);
         if query != admin.searched {
             admin.page = 0;
@@ -180,7 +180,7 @@ impl ClientView {
             }
         }
         self.member_pager(ui, t, &mut admin, people.len(), pages);
-        self.member_admin = Some(admin);
+        self.forms.member_admin = Some(admin);
     }
 
     fn member_table_head(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -203,7 +203,7 @@ impl ClientView {
             let _row = ui.element(&ElementDesc::new().id(id.clone()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::symmetric(14, 8)).child_gap(8).background(c(if hot { t.hover } else { Rgba::default() })).border(Border { color: c(t.divider), bottom: 1, ..Border::default() }).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             {
                 let _who = ui.element(&ElementDesc::new().id(format!("{id}.who")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).clip(Clip::horizontal()));
-                self.avatar_box(ui, &format!("{id}.avatar"), &m.account, &name, m.card.as_ref(), 36.0, 18.0);
+                self.avatar_box(ui, &format!("{id}.avatar"), &m.account, &name, m.card.as_deref(), 36.0, 18.0);
                 let _words = ui.element(&ElementDesc::new().id(format!("{id}.words")).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::TopToBottom));
                 let look = self.name_look(&m.account, &g.id, t.text);
                 self.name_plate(ui, t, &format!("{id}.plate"), &g.id, &name, 14, &look);
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn the_plus_offers_what_may_be_given_or_taken_and_a_pure_role_may_go_on_anyone() {
-        use cryptiom_client_model::app::RoleSnap;
+        use client_model::app::RoleSnap;
         let role = |id: &str, name: &str, can_assign: bool, pure: bool| RoleSnap { id: id.into(), name: name.into(), can_assign, can_remove: true, pure, ..RoleSnap::default() };
         let mut g = guild();
         g.id = "g".into();

@@ -536,6 +536,12 @@ fn build(sysroot: Option<&str>) -> io::Result<()> {
         configure.arg("--extra-cflags=-fPIC");
     }
 
+    // CRYPTIOM: Vulkan headers from 1.4.370 no longer define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, which FFmpeg 9.1's hwcontext_vulkan.c still uses; this header supplies it.
+    if matches!(target_os.as_str(), "linux") {
+        let compat = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("vulkan_compat.h");
+        configure.arg(format!("--extra-cflags=-include{}", compat.display()));
+    }
+
     // control debug build
     if env::var("DEBUG").is_ok() {
         configure.arg("--enable-debug");

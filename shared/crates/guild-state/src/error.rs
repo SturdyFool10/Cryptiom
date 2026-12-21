@@ -1,5 +1,5 @@
-use cryptiom_core::ErrorCode;
-use cryptiom_wire::WireError;
+use shared_core::ErrorCode;
+use wire::WireError;
 use thiserror::Error;
 
 use crate::perms::Permissions;

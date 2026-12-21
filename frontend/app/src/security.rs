@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use cryptiom_crypto_suite::passphrase::{Argon2Params, derive_key};
-use cryptiom_crypto_suite::random;
+use crypto_suite::passphrase::{Argon2Params, derive_key};
+use crypto_suite::random;
 
 /// What checking the duress password costs: 32 MiB and two passes, about a hundredth of a second on a fast computer and still well under a
 /// tenth on a weak one. It is a small fraction of unlocking a profile (which the format sets at 256 MiB and three passes), so the extra

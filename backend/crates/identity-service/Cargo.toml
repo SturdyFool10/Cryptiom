@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-identity-service"
+name = "identity-service"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,24 +9,24 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-account-vault = { workspace = true }
-cryptiom-auth-native = { workspace = true }
-cryptiom-auth-passkey = { workspace = true }
-cryptiom-auth-recovery = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-dm = { workspace = true }
-cryptiom-eula = { workspace = true }
-cryptiom-rate-limit = { workspace = true }
-cryptiom-pings = { workspace = true }
-cryptiom-server-trust = { workspace = true }
-cryptiom-sessions = { workspace = true }
-cryptiom-storage = { workspace = true }
+constants = { workspace = true }
+account-keys = { workspace = true }
+account-vault = { workspace = true }
+auth-native = { workspace = true }
+auth-passkey = { workspace = true }
+auth-recovery = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+shared-dm = { workspace = true }
+eula = { workspace = true }
+rate-limit = { workspace = true }
+shared-pings = { workspace = true }
+server-trust = { workspace = true }
+sessions = { workspace = true }
+storage = { workspace = true }
 
 [dev-dependencies]
-cryptiom-crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
+crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }
 p256 = { workspace = true }
-cryptiom-adapter-sqlite = { workspace = true }
-cryptiom-wire = { workspace = true }
+adapter-sqlite = { workspace = true }
+wire = { workspace = true }

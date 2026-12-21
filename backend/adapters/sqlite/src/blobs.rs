@@ -1,6 +1,6 @@
-use cryptiom_sql as sql;
-use cryptiom_core::{AccountRef, ChannelId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_storage::{BlobMeta, BlobStore, BlobWrite, EpochStore, ReportRecord, ReportStore, Result, StoreError, WebhookPost, WebhookStore};
+use sql as sql;
+use shared_core::{AccountRef, ChannelId, GuildScope, IssuerId, MessageId, SubjectId, UtcMicros};
+use storage::{BlobMeta, BlobStore, BlobWrite, EpochStore, ReportRecord, ReportStore, Result, StoreError, WebhookPost, WebhookStore};
 use rusqlite::{OptionalExtension, params};
 
 use crate::{SqliteStore, be};
@@ -9,12 +9,12 @@ fn arr<const N: usize>(b: Vec<u8>) -> Result<[u8; N]> {
     b.try_into().map_err(|_| StoreError::Corrupt("wrong-length id".into()))
 }
 
-use cryptiom_constants::backend::adapters_sqlite::blobs::PIECE;
+use constants::backend::adapters_sqlite::blobs::PIECE;
 
 impl SqliteStore {
     /// Where the file of a blob is (or would be): one folder per guild.
     fn blob_path(&self, guild: &[u8], id: &[u8; 32]) -> std::path::PathBuf {
-        self.blob_dir.join(cryptiom_core::hex::encode(guild)).join(cryptiom_core::hex::encode(id))
+        self.blob_dir.join(shared_core::hex::encode(guild)).join(shared_core::hex::encode(id))
     }
 
     /// Deletes the files of blobs whose rows were just removed.
@@ -42,7 +42,7 @@ impl BlobStore for SqliteStore {
         }
         // Written under a temporary name and moved into place only once it is known to be right: nothing half-written is ever served.
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
-        let mut hash = cryptiom_crypto_suite::hash::Sha256Stream::new();
+        let mut hash = crypto_suite::hash::Sha256Stream::new();
         let (mut total, mut piece) = (0u64, vec![0u8; PIECE]);
         loop {
             let n = source.read(&mut piece).map_err(io)?;
@@ -57,7 +57,7 @@ impl BlobStore for SqliteStore {
         if total != m.len {
             return Ok(BlobWrite::WrongLength);
         }
-        if !cryptiom_crypto_suite::kdf::ct_eq(&hash.finish(), &m.id) {
+        if !crypto_suite::kdf::ct_eq(&hash.finish(), &m.id) {
             return Ok(BlobWrite::WrongHash);
         }
         tmp.as_file().sync_all().map_err(io)?;

@@ -24,7 +24,7 @@ struct Tile {
     id: String,
     kind: TileKind,
     aspect: f32,
-    participant: cryptiom_client_model::app::ParticipantSnap,
+    participant: client_model::app::ParticipantSnap,
 }
 
 /// The color of a picture on average, from a small copy of it.
@@ -47,19 +47,19 @@ impl ClientView {
     /// The voice screen of the call this device is in is what the person is looking at.
     pub(super) fn looking_at_call_screen(&self) -> bool {
         let on_server = matches!(self.shell.here, Destination::Server(_) | Destination::Channel { .. });
-        on_server && self.call.as_ref().is_some_and(|c| self.voice_screen.as_ref().is_some_and(|(g, ch)| *g == c.guild && *ch == c.channel))
+        on_server && self.calls.call.as_ref().is_some_and(|c| self.calls.voice_screen.as_ref().is_some_and(|(g, ch)| *g == c.guild && *ch == c.channel))
     }
 
     /// Opens the voice screen of a channel.
     pub(super) fn open_voice_screen(&mut self, guild: String, channel: String) {
-        self.voice_screen = Some((guild, channel));
+        self.calls.voice_screen = Some((guild, channel));
     }
 
     /// The tiles of a channel's call, in the order of the call: each person's, then their stream's if they are live.
-    fn call_tiles(&self, people: &[cryptiom_client_model::app::ParticipantSnap]) -> Vec<Tile> {
+    fn call_tiles(&self, people: &[client_model::app::ParticipantSnap]) -> Vec<Tile> {
         let mut tiles = vec![];
         for p in people {
-            let shape = |key: &str| self.faces.get(key).and_then(|f| f.texture_size()).map(|(w, h)| w / h.max(1.0));
+            let shape = |key: &str| self.camera.faces.get(key).and_then(|f| f.texture_size()).map(|(w, h)| w / h.max(1.0));
             let camera = p.camera.then(|| shape(&p.account)).flatten();
             tiles.push(Tile { id: format!("vc.tile.{}", p.account), kind: if camera.is_some() { TileKind::Camera } else { TileKind::Person }, aspect: camera.unwrap_or(DEFAULT_ASPECT), participant: p.clone() });
             if p.live {
@@ -104,16 +104,16 @@ impl ClientView {
 
     /// The voice screen, in place of the channel; false when there is nothing to show (the screen is closed then).
     pub(super) fn voice_screen_view(&mut self, ui: &mut Ui<'_>, t: &Theme) -> bool {
-        let Some((gid, cid)) = self.voice_screen.clone() else { return false };
+        let Some((gid, cid)) = self.calls.voice_screen.clone() else { return false };
         let Some((name, people)) = self.snapshot.guild(&gid).and_then(|g| g.channels.iter().find(|c| c.id == cid)).map(|c| (c.name.clone(), c.participants.clone())) else {
-            self.voice_screen = None;
+            self.calls.voice_screen = None;
             return false;
         };
         {
             let _h = ui.element(&ElementDesc::new().id("vc.header".into()).width(Sizing::Grow).height(Sizing::Fixed(48.0)).padding(Padding::symmetric(16, 0)).background(c(t.surface)).border(Border { color: c(t.divider), bottom: 1, ..Border::default() }).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             self.icons.draw(ui, "vc.header.icon", Icon::Volume, t.text_muted, 20.0);
             ui.text(&format!(" {name}"), &text(t, 18, false));
-            ui.text(&format!("   {}", cryptiom_notify::natural::counted(people.len(), "person")), &text(t, 13, true));
+            ui.text(&format!("   {}", notify::natural::counted(people.len(), "person")), &text(t, 13, true));
             let mut at = Floating::new(FloatTarget::Parent);
             at.element_attach_point = AttachPoint::RightCenter;
             at.parent_attach_point = AttachPoint::RightCenter;
@@ -121,7 +121,7 @@ impl ClientView {
             at.z_index = 50;
             let _bar = ui.element(&ElementDesc::new().id("vc.toolbar".into()).width(Sizing::Fit).height(Sizing::Fit).floating(Some(at)));
             if widgets::icon_button(ui, t, &mut self.icons, "vc.close", Icon::X, "Close the voice screen", false) {
-                self.voice_screen = None;
+                self.calls.voice_screen = None;
             }
         }
         let tiles = self.call_tiles(&people);
@@ -142,7 +142,7 @@ impl ClientView {
         }
         // A picture changes on its own: the window is drawn again soon.
         if tiles.iter().any(|k| k.kind != TileKind::Person) {
-            ui.engine().request_redraw_after(self.camera_settings.picture_pace());
+            ui.engine().request_redraw_after(self.camera.settings.picture_pace());
         }
         true
     }
@@ -152,11 +152,11 @@ impl ClientView {
         let p = &tile.participant;
         let name = if p.name.is_empty() { short(&p.account) } else { p.name.clone() };
         let card = self.find_member(&p.account).and_then(|m| m.card.clone());
-        let talking = self.call.as_ref().is_some_and(|k| k.channel == cid && k.speaking.contains(&p.account)) && tile.kind != TileKind::Stream;
+        let talking = self.calls.call.as_ref().is_some_and(|k| k.channel == cid && k.speaking.contains(&p.account)) && tile.kind != TileKind::Stream;
         let quiet = self.talk_fade(ui, &tile.id, talking);
         // The picture's average color, a little darker so a name on it can be read; one from the account when the picture has no color to give.
-        let tint = card.as_ref().and_then(|k| k.avatar.as_deref()).and_then(|a| self.avatar_tints.get(&format!("avatar.{a}")).copied()).unwrap_or_else(|| {
-            let [r, g, b, _] = profile::rgb(cryptiom_client_model::app::accent_for(&p.account, card.as_ref().map_or(0, |k| k.accent)));
+        let tint = card.as_ref().and_then(|k| k.avatar.as_deref()).and_then(|a| self.media.avatar_tints.get(&format!("avatar.{a}")).copied()).unwrap_or_else(|| {
+            let [r, g, b, _] = profile::rgb(client_model::app::accent_for(&p.account, card.as_ref().map_or(0, |k| k.accent)));
             [r, g, b]
         });
         let back: Rgba = [tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.55, 1.0];
@@ -165,7 +165,7 @@ impl ClientView {
             TileKind::Stream => format!("{STREAM_PREFIX}{}", p.account),
             _ => p.account.clone(),
         };
-        let picture = self.faces.get(&key).and_then(|f| f.texture_handle());
+        let picture = self.camera.faces.get(&key).and_then(|f| f.texture_handle());
         {
             let _tile = ui.element(&ElementDesc::new().id(tile.id.clone()).width(Sizing::Fixed(w)).height(Sizing::Fixed(h)).background(c(if tile.kind == TileKind::Stream { t.raised } else { back })).corner_radius(CornerRadius::all(10.0)).border(ring).align(ChildAlignment::center()).clip(Clip::both()));
             match (tile.kind, picture) {
@@ -177,7 +177,7 @@ impl ClientView {
                 }
                 _ => {
                     let size = (h * 0.42).clamp(32.0, 140.0);
-                    self.avatar_box(ui, &format!("{}.avatar", tile.id), &p.account, &name, card.as_ref(), size, size / 2.0);
+                    self.avatar_box(ui, &format!("{}.avatar", tile.id), &p.account, &name, card.as_deref(), size, size / 2.0);
                 }
             }
             // The name, and what they are doing, over the bottom-left corner.
@@ -216,7 +216,7 @@ impl ClientView {
             if !self.find_member(&p.account).is_some_and(|m| m.is_me) && p.account != "me" {
                 entries.push(super::menu::Entry::new("Volume and output", Some(Icon::Volume), super::menu::Act::VoiceAudio(p.account.clone())).after_line());
             }
-            if let Some(g) = self.snapshot.guild(gid).cloned() {
+            if let Some(g) = self.snapshot.guild_arc(gid) {
                 entries.extend(self.voice_entries(&g, cid, p));
             }
             self.open_menu(at, entries);

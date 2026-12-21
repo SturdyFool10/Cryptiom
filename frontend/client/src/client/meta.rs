@@ -1,7 +1,7 @@
 //! What goes in a guild, channel or role `meta`: its name (sealed or plain), colour, bitrate and the server profile fields, and back.
 
 use super::*;
-use cryptiom_client_model::app::{MAX_SCALE, BLOOM_MAX, BLOOM_USUAL, MAX_SPEED, Motion, NameGradient, clean_bloom};
+use client_model::app::{MAX_SCALE, BLOOM_MAX, BLOOM_USUAL, MAX_SPEED, Motion, NameGradient, clean_bloom};
 
 pub(super) fn name_meta(name: &str) -> Vec<u8> {
     cbor::to_bytes(&Obj::new().put(0, name).build())
@@ -20,7 +20,7 @@ pub(super) fn meta_lossless(meta: &[u8]) -> bool {
 }
 
 pub(super) fn meta_bitrate(meta: &[u8]) -> u32 {
-    cbor::decode(meta, cbor::Limits::new(1024)).ok().and_then(|v| v.get(1).and_then(Value::as_u64)).map_or(0, |k| u32::try_from(k).unwrap_or(0).min(cryptiom_client_model::audio::MAX_KBPS))
+    cbor::decode(meta, cbor::Limits::new(1024)).ok().and_then(|v| v.get(1).and_then(Value::as_u64)).map_or(0, |k| u32::try_from(k).unwrap_or(0).min(client_model::audio::MAX_KBPS))
 }
 
 /// What a role gives the names of the people who hold it, besides its name: a color (`0xRRGGBB`; none is left out), or a gradient that moves along the name (key 2 the
@@ -164,9 +164,9 @@ pub(super) fn meta_name(meta: &[u8]) -> String {
 }
 
 /// A channel's overwrites as the window shows them (hex ids).
-pub(super) fn overwrite_snaps(list: &[cryptiom_guild_state::Overwrite]) -> Vec<cryptiom_client_model::app::OverwriteSnap> {
-    use cryptiom_client_model::app::{OverwriteSnap, OverwriteWho};
-    use cryptiom_guild_state::OverwriteTarget;
+pub(super) fn overwrite_snaps(list: &[guild_state::Overwrite]) -> Vec<client_model::app::OverwriteSnap> {
+    use client_model::app::{OverwriteSnap, OverwriteWho};
+    use guild_state::OverwriteTarget;
     list.iter()
         .map(|o| OverwriteSnap {
             who: match o.target {
@@ -181,9 +181,9 @@ pub(super) fn overwrite_snaps(list: &[cryptiom_guild_state::Overwrite]) -> Vec<c
 }
 
 /// What the window says a channel allows and denies, as overwrites; unknown permission bits or ids are refused. Parties with nothing set are left out.
-pub(super) fn overwrites_from(list: &[cryptiom_client_model::app::OverwriteSnap]) -> Result<Vec<cryptiom_guild_state::Overwrite>> {
-    use cryptiom_client_model::app::OverwriteWho;
-    use cryptiom_guild_state::OverwriteTarget;
+pub(super) fn overwrites_from(list: &[client_model::app::OverwriteSnap]) -> Result<Vec<guild_state::Overwrite>> {
+    use client_model::app::OverwriteWho;
+    use guild_state::OverwriteTarget;
     let mut out = Vec::new();
     for o in list.iter().filter(|o| o.allow != 0 || o.deny != 0) {
         let target = match &o.who {
@@ -194,7 +194,7 @@ pub(super) fn overwrites_from(list: &[cryptiom_client_model::app::OverwriteSnap]
         let allow = Permissions::from_wire(o.allow).ok_or_else(|| local("unknown permission"))?;
         // What is both allowed and denied is denied: the two columns cannot contradict each other.
         let deny = Permissions::from_wire(o.deny).ok_or_else(|| local("unknown permission"))?;
-        out.push(cryptiom_guild_state::Overwrite { target, allow: allow - deny, deny });
+        out.push(guild_state::Overwrite { target, allow: allow - deny, deny });
     }
     Ok(out)
 }
@@ -215,7 +215,7 @@ mod look_tests {
         assert_eq!(RoleLook { bloom: 100, ..Default::default() }.clean().bloom, 0);
         // A glow is kept between the least and the most: not a light over the screen. It is the usual when nothing was written.
         let glow = |strength: u8| meta_look(&role_meta("G", &RoleLook { color: 0xFF0000, bloom: strength, ..Default::default() })).bloom;
-        assert_eq!((glow(0), glow(1), glow(100), glow(255)), (0, cryptiom_client_model::app::BLOOM_MIN, 100, BLOOM_MAX));
+        assert_eq!((glow(0), glow(1), glow(100), glow(255)), (0, client_model::app::BLOOM_MIN, 100, BLOOM_MAX));
         assert_eq!(role_meta("G", &RoleLook { color: 0xFF0000, bloom: 100, ..Default::default() }), cbor::to_bytes(&Obj::new().put(0, "G").put(1, 0xFF0000u64).put(3, 1u64).build()));
         assert_eq!(RoleLook { gradient: NameGradient { colors: vec![1; 12], ..Default::default() }, ..Default::default() }.clean().gradient.colors.len(), 8);
         // Listing apart needs no color.

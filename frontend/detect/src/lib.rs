@@ -16,7 +16,7 @@ pub mod infer;
 pub mod model;
 pub mod safety;
 
-pub use cryptiom_client_model::censor::Feature;
+pub use client_model::censor::Feature;
 pub use infer::Detector;
 pub use safety::Safety;
 

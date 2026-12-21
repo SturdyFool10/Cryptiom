@@ -6,16 +6,16 @@
 
 use std::collections::HashMap;
 
-use cryptiom_core::AccountRef;
+use shared_core::AccountRef;
 use data_encoding::BASE32_NOPAD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use thiserror::Error;
 
-pub use cryptiom_constants::backend::auth_totp::DEFAULT_STEP_SECS;
-pub use cryptiom_constants::backend::auth_totp::DEFAULT_DIGITS;
-pub use cryptiom_constants::backend::auth_totp::DEFAULT_WINDOW;
+pub use constants::backend::auth_totp::DEFAULT_STEP_SECS;
+pub use constants::backend::auth_totp::DEFAULT_DIGITS;
+pub use constants::backend::auth_totp::DEFAULT_WINDOW;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TotpError {
@@ -50,7 +50,7 @@ pub fn hotp(secret: &[u8], counter: u64, digits: u32, alg: Algorithm) -> Result<
     };
     let modulus = (1..=9).contains(&digits).then(|| 10u32.pow(digits)).ok_or(TotpError::Compute("a code has 1 to 9 digits"))?;
     let off = mac.last().map(|b| usize::from(b & 0x0f)).ok_or(TotpError::Compute("the MAC is empty"))?;
-    let window: [u8; 4] = mac.get(off..off + 4).and_then(cryptiom_core::array_of).ok_or(TotpError::Compute("the MAC is too short for dynamic truncation"))?;
+    let window: [u8; 4] = mac.get(off..off + 4).and_then(shared_core::array_of).ok_or(TotpError::Compute("the MAC is too short for dynamic truncation"))?;
     let bin = u32::from_be_bytes(window) & 0x7fff_ffff;
     Ok(bin % modulus)
 }
@@ -107,7 +107,7 @@ impl TotpVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     /// RFC 4226 appendix D (secret "12345678901234567890", 6 digits).
     #[test]

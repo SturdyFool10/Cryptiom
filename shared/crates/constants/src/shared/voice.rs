@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-voice` (shared/crates/voice), by the module they were in.
+//! Constants of `shared-voice` (shared/crates/voice), by the module they were in.
 
 pub mod call_join {
     pub const MAX_LEN: usize = 8 * 1024;

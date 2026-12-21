@@ -6,20 +6,20 @@
 //! forever. It is held in memory only, never stored, and is not encrypted (the server can read who is typing where, as it
 //! can read presence).
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ChannelId, ErrorCode, GuildId, ProtocolError, UtcMicros};
-use cryptiom_guild_state::Permissions;
-use cryptiom_storage::GuildBackend;
+use shared_core::{AccountRef, ChannelId, ErrorCode, GuildId, ProtocolError, UtcMicros};
+use guild_state::Permissions;
+use storage::GuildBackend;
 
 use crate::service::{GuildService, Session};
 
-pub use cryptiom_constants::backend::guild_service::typing::TYPING_TTL_SECS;
-pub use cryptiom_constants::backend::guild_service::typing::TYPING_HEARTBEAT_SECS;
+pub use constants::backend::guild_service::typing::TYPING_TTL_SECS;
+pub use constants::backend::guild_service::typing::TYPING_HEARTBEAT_SECS;
 
-use cryptiom_constants::backend::guild_service::typing::TTL_MICROS;
+use constants::backend::guild_service::typing::TTL_MICROS;
 
 type Key = (GuildId, ChannelId);
 
@@ -116,7 +116,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     fn who(n: u8) -> AccountRef {
         AccountRef::new(IssuerId::from_bytes([1; 16]), SubjectId::from_bytes([n; 16]))

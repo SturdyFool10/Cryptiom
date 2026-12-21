@@ -40,7 +40,7 @@ impl<S: IdentityStore> IdentityService<S> {
     /// else first (`team_transfer_owner`).
     pub fn delete_own_account(&self, access: &Token, current: &[u8; 32]) -> Result<(), ProtocolError> {
         let info = self.authenticate(access)?;
-        self.rate(5, cryptiom_core::prefix(&sha256(info.account.subject.as_bytes())), Limit::new(10, 600, 10))?;
+        self.rate(5, shared_core::prefix(&sha256(info.account.subject.as_bytes())), Limit::new(10, 600, 10))?;
         if self.store.team_owner(&self.issuer).map_err(store_err)? == Some(info.account) {
             return Err(perr(ErrorCode::Forbidden, "you own this server: hand it to someone else before you end your account"));
         }

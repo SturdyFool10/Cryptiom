@@ -8,11 +8,11 @@
 //! The server also enforces who may do it: naming accounts is for everyone, but naming roles, `@everyone` or `@online` needs the
 //! permission to mention everyone.
 
-use cryptiom_core::AccountRef;
-use cryptiom_wire::{Reader, Value, WireError, account_from_value, account_to_value};
+use shared_core::AccountRef;
+use wire::{Reader, Value, WireError, account_from_value, account_to_value};
 
-pub use cryptiom_constants::shared::messaging::mention::MAX_MENTIONED_ACCOUNTS;
-pub use cryptiom_constants::shared::messaging::mention::MAX_MENTIONED_ROLES;
+pub use constants::shared::messaging::mention::MAX_MENTIONED_ACCOUNTS;
+pub use constants::shared::messaging::mention::MAX_MENTIONED_ROLES;
 
 /// Whom a message names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,7 +79,7 @@ impl Mentions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     fn account(n: u8) -> AccountRef {
         AccountRef::new(IssuerId::from_bytes([1; 16]), SubjectId::from_bytes([n; 16]))

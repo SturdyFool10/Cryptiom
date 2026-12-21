@@ -8,7 +8,7 @@
 use std::fmt;
 use std::net::IpAddr;
 
-use cryptiom_crypto_suite::kdf::hmac_sha256;
+use crypto_suite::kdf::hmac_sha256;
 use tracing_subscriber::EnvFilter;
 
 /// Wraps a value so it can never appear in a log line, even through `{:?}` or `{}`.
@@ -46,7 +46,7 @@ pub fn ip_prefix(ip: IpAddr) -> Vec<u8> {
 /// for 24 hours at most; the address itself is never stored. `secret` is a per-boot random key, so
 /// the values cannot be correlated across restarts or reversed by enumeration.
 pub fn ip_prefix_key(secret: &[u8; 32], ip: IpAddr) -> [u8; 16] {
-    cryptiom_core::prefix(&hmac_sha256(secret, &ip_prefix(ip)))
+    shared_core::prefix(&hmac_sha256(secret, &ip_prefix(ip)))
 }
 
 /// Installs the global subscriber. Safe to call once at startup.

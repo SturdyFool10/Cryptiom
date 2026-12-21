@@ -36,7 +36,7 @@ pub struct MediaTicket {
 }
 
 impl MediaTicket {
-    pub fn new(room: Room, participant: u32, join_by: UtcMicros, send: bool, session_until: UtcMicros) -> Result<Self, cryptiom_crypto_suite::CryptoError> {
+    pub fn new(room: Room, participant: u32, join_by: UtcMicros, send: bool, session_until: UtcMicros) -> Result<Self, crypto_suite::CryptoError> {
         Ok(Self { room, participant, join_by, session_key: random::array()?, ticket_id: random::array()?, send, recv: true, session_until })
     }
 
@@ -53,7 +53,7 @@ impl MediaTicket {
     }
 
     /// Signs with the guild server's installation key and seals to the relay's public key.
-    pub fn seal(&self, guild_key: &SigningKey, relay: &HpkePublicKey) -> Result<Vec<u8>, cryptiom_crypto_suite::CryptoError> {
+    pub fn seal(&self, guild_key: &SigningKey, relay: &HpkePublicKey) -> Result<Vec<u8>, crypto_suite::CryptoError> {
         let signer = guild_key.verifying_key();
         let body = cbor::to_bytes(&self.body(&signer).build());
         let sig = guild_key.sign(V, Label::MediaTicket, &body);

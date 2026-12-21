@@ -10,13 +10,13 @@
 
 use std::collections::HashMap;
 
-use cryptiom_core::{InstallationId, IssuerId, UtcMicros};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::{CryptoError, random};
-use cryptiom_wire::{Label, PROTOCOL_VERSION as V};
+use shared_core::{InstallationId, IssuerId, UtcMicros};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::{CryptoError, random};
+use wire::{Label, PROTOCOL_VERSION as V};
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::auth_native::CHALLENGE_TTL_MICROS;
+pub use constants::shared::auth_native::CHALLENGE_TTL_MICROS;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum NativeAuthError {
@@ -60,7 +60,7 @@ pub enum NativePublicKey {
 impl NativePublicKey {
     pub fn from_credential_data(data: &[u8]) -> Result<Self, NativeAuthError> {
         match data.len() {
-            32 => Ok(Self::Ed25519(VerifyingKey::from_bytes(&cryptiom_core::array_of::<32>(data).ok_or(NativeAuthError::BadKey)?).map_err(|_| NativeAuthError::BadKey)?)),
+            32 => Ok(Self::Ed25519(VerifyingKey::from_bytes(&shared_core::array_of::<32>(data).ok_or(NativeAuthError::BadKey)?).map_err(|_| NativeAuthError::BadKey)?)),
             65 => Ok(Self::P256(p256::ecdsa::VerifyingKey::from_sec1_bytes(data).map_err(|_| NativeAuthError::BadKey)?)),
             _ => Err(NativeAuthError::BadKey),
         }
@@ -72,7 +72,7 @@ impl NativePublicKey {
             Self::Ed25519(k) => verify_login(k, issuer, installation, credential_id, challenge, &Signature::from_bytes(*sig)),
             Self::P256(k) => {
                 use p256::ecdsa::signature::Verifier;
-                let preimage = cryptiom_wire::signing_preimage(V, Label::NativeLogin, &body(issuer, installation, credential_id, challenge));
+                let preimage = wire::signing_preimage(V, Label::NativeLogin, &body(issuer, installation, credential_id, challenge));
                 let sig = p256::ecdsa::Signature::from_slice(sig).map_err(|_| NativeAuthError::BadSignature)?;
                 k.verify(&preimage, &sig).map_err(|_| NativeAuthError::BadSignature)
             }
@@ -83,7 +83,7 @@ impl NativePublicKey {
 /// Client side for a P-256 key: the 64-byte raw signature.
 pub fn sign_login_p256(key: &p256::ecdsa::SigningKey, issuer: &IssuerId, installation: &InstallationId, credential_id: &[u8], challenge: &[u8; 32]) -> [u8; 64] {
     use p256::ecdsa::signature::Signer;
-    let preimage = cryptiom_wire::signing_preimage(V, Label::NativeLogin, &body(issuer, installation, credential_id, challenge));
+    let preimage = wire::signing_preimage(V, Label::NativeLogin, &body(issuer, installation, credential_id, challenge));
     let sig: p256::ecdsa::Signature = key.sign(&preimage);
     sig.to_bytes().into()
 }

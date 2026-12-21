@@ -1,22 +1,22 @@
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use cryptiom_account_keys::{AccountBinding, AccountKeyLog, DeviceKind};
-use cryptiom_adapter_local_eventing::LocalBus;
-use cryptiom_adapter_sqlite::SqliteStore;
-use cryptiom_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, IssuerId, MessageId, ProtocolError, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_eventing::Event;
-use cryptiom_group_keys::ces::ChannelEpochSecret;
-use cryptiom_group_keys::ratchet::SenderChain;
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
-use cryptiom_invites::{Invite, NewInvite};
-use cryptiom_messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_wire::Value;
+use account_keys::{AccountBinding, AccountKeyLog, DeviceKind};
+use adapter_local_eventing::LocalBus;
+use adapter_sqlite::SqliteStore;
+use shared_core::{AccountRef, ChannelId, ErrorCode, GuildId, Head, IssuerId, MessageId, ProtocolError, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::hpke;
+use crypto_suite::sign::SigningKey;
+use eventing::Event;
+use group_keys::ces::ChannelEpochSecret;
+use group_keys::ratchet::SenderChain;
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
+use shared_invites::{Invite, NewInvite};
+use messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, verify_chain};
+use server_trust::InstallationKey;
+use wire::Value;
 
 use super::*;
 
@@ -37,7 +37,7 @@ struct World {
     clock: Arc<AtomicI64>,
     dir: Arc<DeviceDirectory>,
     svc: GuildService<SqliteStore>,
-    install_pub: cryptiom_crypto_suite::sign::VerifyingKey,
+    install_pub: crypto_suite::sign::VerifyingKey,
     store: Arc<SqliteStore>,
     bus: LocalBus,
 }
@@ -127,7 +127,7 @@ impl Guild {
         let o = self.owner_ref();
         let (inv, secret) = Invite::create(
             &o.dev,
-            NewInvite { guild_id: self.id, issuer: o.acct, roles: vec![], max_uses: 0, expires_at: UtcMicros::from_unix_micros(self.w.now().as_unix_micros() + DAY), requires_approval: false, server_installation: cryptiom_core::InstallationId::from_installation_key(b"x"), address: "h:1".into() },
+            NewInvite { guild_id: self.id, issuer: o.acct, roles: vec![], max_uses: 0, expires_at: UtcMicros::from_unix_micros(self.w.now().as_unix_micros() + DAY), requires_approval: false, server_installation: shared_core::InstallationId::from_installation_key(b"x"), address: "h:1".into() },
         )
         .unwrap();
         self.submit(&o, EventBody::InviteCreate { invite: Box::new(inv.clone()) }).unwrap();
@@ -407,8 +407,8 @@ fn the_directory_refuses_untrusted_realms_bad_bindings_and_forks() {
 
 // ---- delivery (RFC 0001 section 19.4) ------------------------------------------------------
 
-use cryptiom_delivery::{DeliveryError, DeliveryWorker, Dispatcher};
-use cryptiom_storage::{Outbox, OutboxItem};
+use delivery::{DeliveryError, DeliveryWorker, Dispatcher};
+use storage::{Outbox, OutboxItem};
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -478,7 +478,7 @@ fn failed_deliveries_are_retried_and_then_dead_lettered_never_dropped() {
 #[test]
 fn an_unavailable_audience_fails_closed_instead_of_delivering_to_a_guess() {
     struct Down;
-    impl cryptiom_delivery::Audience for Down {
+    impl delivery::Audience for Down {
         fn viewers(&self, _: &GuildId, _: &ChannelId) -> Result<Vec<AccountRef>, ProtocolError> {
             Err(ProtocolError::new(ErrorCode::Forbidden))
         }
@@ -498,7 +498,7 @@ fn an_unavailable_audience_fails_closed_instead_of_delivering_to_a_guess() {
 
 // ---- channel epochs (RFC 0001 sections 10.3-10.5) -------------------------------------------
 
-use cryptiom_group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
+use group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
 
 fn shard_commit(g: &Guild, shard: u32, epoch: u64, tree: u8, ces: Option<[u8; 32]>) {
     g.submit(&g.owner_ref(), EventBody::ShardCommit { channel_id: g.channel, shard_id: shard, shard_epoch: epoch, tree_hash: [tree; 32], ces_commit: ces, root_key: None }).unwrap();
@@ -591,7 +591,7 @@ fn call_channel(g: &Guild, kind: ChannelKind, user_limit: u32) -> ChannelId {
 }
 
 fn call_join(g: &Guild, who: &Acct, ch: ChannelId) -> Vec<u8> {
-    cryptiom_voice::CallJoin::sign(&who.dev, g.id, ch, who.acct, g.w.now(), vec![1, 2, 3]).unwrap().encode()
+    shared_voice::CallJoin::sign(&who.dev, g.id, ch, who.acct, g.w.now(), vec![1, 2, 3]).unwrap().encode()
 }
 
 #[test]
@@ -624,7 +624,7 @@ fn voice_channels_have_a_text_companion_and_joining_follows_the_permissions() {
     g.join(&alice);
     g.join(&bob);
     let vc = call_channel(&g, ChannelKind::Voice, 0);
-    let companion = cryptiom_guild_state::companion_id(&vc);
+    let companion = guild_state::companion_id(&vc);
     assert!(g.w.svc.viewable_channels(&g.id, &alice.acct).unwrap().contains(&companion), "the call's chat is a normal channel");
 
     let mut sub = g.w.bus.subscribe();
@@ -681,7 +681,7 @@ fn a_device_that_stops_sending_heartbeats_leaves_the_call_and_one_that_keeps_sen
     g.w.svc.voice_join(&alice.session, &g.id, &vc, &call_join(&g, &alice, vc)).unwrap();
     g.w.svc.voice_join(&bob.session, &g.id, &vc, &call_join(&g, &bob, vc)).unwrap();
     // Alice keeps sending a heartbeat on time; Bob's app was closed and sends none.
-    let beat = cryptiom_constants::backend::guild_service::voice::HEARTBEAT_SECS as i64;
+    let beat = constants::backend::guild_service::voice::HEARTBEAT_SECS as i64;
     for _ in 0..3 {
         g.w.tick(beat);
         g.w.svc.voice_heartbeat(&alice.session, &g.id).unwrap();
@@ -720,7 +720,7 @@ fn stage_audience_raise_hands_and_moderators_promote() {
 
 #[test]
 fn the_guild_server_grants_relay_tickets_only_to_people_in_the_call() {
-    use cryptiom_voice::relay::{Inbound, MediaClient, Relay, RelayConfig};
+    use shared_voice::relay::{Inbound, MediaClient, Relay, RelayConfig};
     let g = with_guild();
     let (alice, bob) = (g.w.account(true), g.w.account(true));
     g.join(&alice);
@@ -807,7 +807,7 @@ fn sealed_call_keys_reach_only_devices_in_the_call_and_vanish_when_a_device_leav
 
 #[test]
 fn moderators_mute_deafen_and_move_and_the_relay_is_what_holds_them_to_it() {
-    use cryptiom_voice::relay::{Inbound, MediaClient, Relay, RelayConfig};
+    use shared_voice::relay::{Inbound, MediaClient, Relay, RelayConfig};
     let g = with_guild();
     let (alice, bob, carol) = (g.w.account(true), g.w.account(true), g.w.account(true));
     for p in [&alice, &bob, &carol] {
@@ -816,8 +816,8 @@ fn moderators_mute_deafen_and_move_and_the_relay_is_what_holds_them_to_it() {
     let vc = call_channel(&g, ChannelKind::Voice, 0);
     let other = call_channel(&g, ChannelKind::Voice, 0);
     // Alice is a moderator; carol has a role that outranks her but gives nothing; bob is ordinary.
-    let mods = cryptiom_guild_state::Role { id: [31; 16], meta: vec![], permissions: Permissions::DEFAULT_EVERYONE | Permissions::MUTE_MEMBERS | Permissions::DEAFEN_MEMBERS | Permissions::MOVE_MEMBERS, position: 5, flags: 0 };
-    let loud = cryptiom_guild_state::Role { id: [32; 16], meta: vec![], permissions: Permissions::DEFAULT_EVERYONE | Permissions::PRIORITY_SPEAKER, position: 9, flags: 0 };
+    let mods = guild_state::Role { id: [31; 16], meta: vec![], permissions: Permissions::DEFAULT_EVERYONE | Permissions::MUTE_MEMBERS | Permissions::DEAFEN_MEMBERS | Permissions::MOVE_MEMBERS, position: 5, flags: 0 };
+    let loud = guild_state::Role { id: [32; 16], meta: vec![], permissions: Permissions::DEFAULT_EVERYONE | Permissions::PRIORITY_SPEAKER, position: 9, flags: 0 };
     g.submit(&g.owner_ref(), EventBody::RoleUpsert { role: mods.clone() }).unwrap();
     g.submit(&g.owner_ref(), EventBody::RoleUpsert { role: loud.clone() }).unwrap();
     g.submit(&g.owner_ref(), EventBody::RoleAssign { target: alice.acct, role_id: mods.id }).unwrap();
@@ -894,7 +894,7 @@ fn a_camera_goes_on_only_where_the_channel_allows_video_and_is_shown_as_the_pers
     let open = call_channel(&g, ChannelKind::Voice, 0);
     // A second channel where everyone is refused cameras.
     let no_cameras = ChannelId::new_v7();
-    let ch = Channel { id: no_cameras, meta: vec![], kind: ChannelKind::Voice, overwrites: vec![cryptiom_guild_state::Overwrite { target: cryptiom_guild_state::OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::VIDEO }], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 2, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
+    let ch = Channel { id: no_cameras, meta: vec![], kind: ChannelKind::Voice, overwrites: vec![guild_state::Overwrite { target: guild_state::OverwriteTarget::Everyone, allow: Permissions::empty(), deny: Permissions::VIDEO }], history: HistoryPolicy::Shareable, slow_mode_secs: 0, parent: None, position: 2, user_limit: 0, nsfw: false, attached_to: None, expire_secs: 0 };
     g.submit(&g.owner_ref(), EventBody::ChannelUpsert { channel: ch }).unwrap();
 
     g.w.svc.voice_join(&alice.session, &g.id, &open, &call_join(&g, &alice, open)).unwrap();

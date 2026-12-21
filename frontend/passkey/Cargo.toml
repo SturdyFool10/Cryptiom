@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-client-passkey"
+name = "client-passkey"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,10 +11,10 @@ workspace = true
 [dependencies]
 authenticator = { workspace = true }
 base64 = { workspace = true }
-cryptiom-client = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-wire = { workspace = true }
+frontend-client = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+wire = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -26,6 +26,6 @@ webauthn-authenticator-rs = { workspace = true }
 winapi = { workspace = true }
 
 [dev-dependencies]
-cryptiom-auth-passkey = { workspace = true }
+auth-passkey = { workspace = true }
 # A software authenticator, for tests of the bridge.
 webauthn-authenticator-rs = { workspace = true, features = ["softpasskey"] }

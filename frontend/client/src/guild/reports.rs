@@ -39,7 +39,7 @@ impl<T: Transport> GuildServer<T> {
                 let subject: [u8; 16] = i.get(2).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or_else(bad)?;
                 Ok(RawReport {
                     id: i.get(0).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or_else(bad)?,
-                    reporter: AccountRef::new(cryptiom_core::IssuerId::from_bytes(issuer), cryptiom_core::SubjectId::from_bytes(subject)),
+                    reporter: AccountRef::new(shared_core::IssuerId::from_bytes(issuer), shared_core::SubjectId::from_bytes(subject)),
                     ciphertext: i.get(4).and_then(Value::as_bytes).ok_or_else(bad)?.to_vec(),
                     at: UtcMicros::from_unix_micros(i.get(5).and_then(Value::as_i64).ok_or_else(bad)?),
                 })

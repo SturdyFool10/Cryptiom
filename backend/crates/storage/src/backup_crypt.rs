@@ -7,13 +7,13 @@
 
 use std::io::{self, Read, Write};
 
-use cryptiom_crypto_suite::aead::{self, AeadKey};
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
-use cryptiom_crypto_suite::random;
+use crypto_suite::aead::{self, AeadKey};
+use crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
+use crypto_suite::random;
 
-use cryptiom_constants::backend::storage::backup_crypt::MAGIC;
-use cryptiom_constants::backend::storage::backup_crypt::INFO;
-use cryptiom_constants::backend::storage::backup_crypt::CHUNK;
+use constants::backend::storage::backup_crypt::MAGIC;
+use constants::backend::storage::backup_crypt::INFO;
+use constants::backend::storage::backup_crypt::CHUNK;
 
 fn nonce(index: u64, last: bool) -> [u8; 12] {
     let mut n = [0u8; 12];

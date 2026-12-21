@@ -4,10 +4,10 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_people_join_a_voice_channel_and_hear_each_other_through_the_relay() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_pinned_tls::enroll::Enrollment;
-    use cryptiom_voice::relay::{Relay, RelayConfig};
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use pinned_tls::enroll::Enrollment;
+    use shared_voice::relay::{Relay, RelayConfig};
     let s = start().await;
     // A relay that trusts this guild server, and the guild server told where it is.
     let (rsk, rpk) = hpke::generate_keypair();
@@ -27,7 +27,7 @@ async fn two_people_join_a_voice_channel_and_hear_each_other_through_the_relay()
             }
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
 
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -62,7 +62,7 @@ async fn two_people_join_a_voice_channel_and_hear_each_other_through_the_relay()
         assert_eq!((held_a, held_b), (1, 1), "each holds the other's key");
 
         std::thread::sleep(std::time::Duration::from_millis(900));
-        let loud = heard.lock_or_recover().iter().filter(|(_, pcm)| cryptiom_client::media::level(pcm) > 0.1).count();
+        let loud = heard.lock_or_recover().iter().filter(|(_, pcm)| frontend_client::media::level(pcm) > 0.1).count();
         assert!(loud >= 15, "bob heard alice speak through the relay ({loud} frames)");
 
         // The roster shows both, and bob sees alice speaking.
@@ -95,10 +95,10 @@ async fn two_people_join_a_voice_channel_and_hear_each_other_through_the_relay()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn someone_the_server_removes_from_a_call_is_cut_off_at_the_relay_at_once() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_pinned_tls::enroll::Enrollment;
-    use cryptiom_voice::relay::{Relay, RelayConfig};
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use pinned_tls::enroll::Enrollment;
+    use shared_voice::relay::{Relay, RelayConfig};
     let s = start().await;
     let (rsk, rpk) = hpke::generate_keypair();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -118,7 +118,7 @@ async fn someone_the_server_removes_from_a_call_is_cut_off_at_the_relay_at_once(
             sessions2.store(relay.stats().sessions, std::sync::atomic::Ordering::Relaxed);
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
     tokio::task::spawn_blocking(move || {
@@ -159,15 +159,15 @@ async fn someone_the_server_removes_from_a_call_is_cut_off_at_the_relay_at_once(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_call_stays_alive_on_its_own_heartbeat_and_a_dead_client_is_swept() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let (rsk, rpk) = hpke::generate_keypair();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(std::time::Duration::from_millis(30))).unwrap();
     let relay_addr = sock.local_addr().unwrap();
-    let mut relay = cryptiom_voice::relay::Relay::new(cryptiom_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
+    let mut relay = shared_voice::relay::Relay::new(shared_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop2 = stop.clone();
     std::thread::spawn(move || {
@@ -180,7 +180,7 @@ async fn a_call_stays_alive_on_its_own_heartbeat_and_a_dead_client_is_swept() {
             }
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
     let svc = s.guild_svc.clone();
@@ -197,7 +197,7 @@ async fn a_call_stays_alive_on_its_own_heartbeat_and_a_dead_client_is_swept() {
         alice.join_call_with(&gid, &lounge, move |_| Ok(Box::new(a_mic))).unwrap();
         bob.join_call_with(&gid, &lounge, move |_| Ok(Box::new(b_mic))).unwrap();
         // Neither client polls, ticks or speaks for longer than the server waits; the heartbeats alone keep both in the call.
-        let ttl = std::time::Duration::from_micros(cryptiom_constants::backend::guild_service::voice::IDLE_TTL_MICROS as u64);
+        let ttl = std::time::Duration::from_micros(constants::backend::guild_service::voice::IDLE_TTL_MICROS as u64);
         std::thread::sleep(ttl + std::time::Duration::from_secs(2));
         assert_eq!(svc.sweep_voice(), 0, "two live calls are not swept");
         // One vanishes (the app was killed, so nothing says goodbye): its heartbeat stops with it and it is swept; the other stays.
@@ -216,15 +216,15 @@ async fn a_call_stays_alive_on_its_own_heartbeat_and_a_dead_client_is_swept() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_change_in_a_call_reaches_the_others_at_once_without_waiting_for_a_poll() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let (rsk, rpk) = hpke::generate_keypair();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(std::time::Duration::from_millis(30))).unwrap();
     let relay_addr = sock.local_addr().unwrap();
-    let mut relay = cryptiom_voice::relay::Relay::new(cryptiom_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
+    let mut relay = shared_voice::relay::Relay::new(shared_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop2 = stop.clone();
     std::thread::spawn(move || {
@@ -237,7 +237,7 @@ async fn a_change_in_a_call_reaches_the_others_at_once_without_waiting_for_a_pol
             }
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
     tokio::task::spawn_blocking(move || {
@@ -302,10 +302,10 @@ async fn a_change_in_a_call_reaches_the_others_at_once_without_waiting_for_a_pol
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn custom_emoji_and_the_soundboard_work_without_a_count_limit_and_a_sound_is_heard_through_the_relay() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_pinned_tls::enroll::Enrollment;
-    use cryptiom_voice::relay::{Relay, RelayConfig};
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use pinned_tls::enroll::Enrollment;
+    use shared_voice::relay::{Relay, RelayConfig};
     let s = start().await;
     let (rsk, rpk) = hpke::generate_keypair();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -324,7 +324,7 @@ async fn custom_emoji_and_the_soundboard_work_without_a_count_limit_and_a_sound_
             }
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
     tokio::task::spawn_blocking(move || {
@@ -394,7 +394,7 @@ async fn custom_emoji_and_the_soundboard_work_without_a_count_limit_and_a_sound_
         alice.poll().unwrap();
         bob.play_sound(&gid, &beep.hash).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        let loud = heard.lock_or_recover().iter().filter(|(_, pcm)| cryptiom_client::media::level(pcm) > 0.1).count();
+        let loud = heard.lock_or_recover().iter().filter(|(_, pcm)| frontend_client::media::level(pcm) > 0.1).count();
         assert!(loud >= 15, "alice heard the sound bob played ({loud} loud frames)");
         // Muted, bob may not play one.
         bob.set_call_state(true, false, false, false).unwrap();
@@ -408,16 +408,16 @@ async fn custom_emoji_and_the_soundboard_work_without_a_count_limit_and_a_sound_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_camera_in_a_guild_call_is_declared_to_the_server_shown_to_the_others_and_let_go_of_when_it_goes_off() {
-    use cryptiom_client::Client;
-    use cryptiom_client::audio::SyntheticAudio;
-    use cryptiom_client_model::video::{EncoderPreference, Video, VideoFormat};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use frontend_client::audio::SyntheticAudio;
+    use client_model::video::{EncoderPreference, Video, VideoFormat};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let (rsk, rpk) = hpke::generate_keypair();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(std::time::Duration::from_millis(20))).unwrap();
     let relay_addr = sock.local_addr().unwrap();
-    let mut relay = cryptiom_voice::relay::Relay::new(cryptiom_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
+    let mut relay = shared_voice::relay::Relay::new(shared_voice::relay::RelayConfig::default(), rsk, vec![s.guild_svc.installation_public_key()]);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop2 = stop.clone();
     std::thread::spawn(move || {
@@ -430,7 +430,7 @@ async fn a_camera_in_a_guild_call_is_declared_to_the_server_shown_to_the_others_
             }
         }
     });
-    s.guild_svc.enable_media_relay(cryptiom_guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
+    s.guild_svc.enable_media_relay(guild_service::MediaRelayInfo { address: relay_addr.to_string(), public_key: rpk });
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
     tokio::task::spawn_blocking(move || {
@@ -449,7 +449,7 @@ async fn a_camera_in_a_guild_call_is_declared_to_the_server_shown_to_the_others_
         assert!(Client::create_account(&dir.join("c"), "pw", &id_link, "carol", "test-password", Some("welcome-code")).unwrap().0.start_camera().is_err(), "a camera is only for a call");
 
         alice.set_video(Video { fps: 15, encoder: EncoderPreference::Software, formats: vec![VideoFormat::Mjpeg], ..Video::default() });
-        alice.start_camera_from(|| Ok(Box::new(cryptiom_webcam::capture::TestPattern::new(320, 240, 15)))).unwrap();
+        alice.start_camera_from(|| Ok(Box::new(webcam::capture::TestPattern::new(320, 240, 15)))).unwrap();
         assert!(alice.camera_on());
         // Everyone is told by the server, not by the sender's say-so alone; bob looks and then sees.
         let mut seen = None;
@@ -489,7 +489,7 @@ async fn a_camera_in_a_guild_call_is_declared_to_the_server_shown_to_the_others_
         let roster = bob.guilds()[0].channels.iter().find(|c| c.voice).unwrap().participants.clone();
         assert!(roster.iter().all(|p| !p.camera));
         // Leaving the call lets go of everything.
-        alice.start_camera_from(|| Ok(Box::new(cryptiom_webcam::capture::TestPattern::new(320, 240, 15)))).unwrap();
+        alice.start_camera_from(|| Ok(Box::new(webcam::capture::TestPattern::new(320, 240, 15)))).unwrap();
         alice.leave_call().unwrap();
         assert!(alice.call_pictures().is_none() && !alice.camera_on());
         stop.store(true, std::sync::atomic::Ordering::Relaxed);

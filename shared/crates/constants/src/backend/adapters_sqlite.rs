@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-adapter-sqlite` (backend/adapters/sqlite), by the module they were in.
+//! Constants of `adapter-sqlite` (backend/adapters/sqlite), by the module they were in.
 
 pub mod blobs {
     /// The largest piece read from an upload at a time.

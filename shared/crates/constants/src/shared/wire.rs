@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-wire` (shared/crates/wire), by the module they were in.
+//! Constants of `wire` (shared/crates/wire), by the module they were in.
 
 pub mod cbor {
     /// Critical keys are 0-999, optional keys are 1000 and above (RFC 0001 section 5.1).

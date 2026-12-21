@@ -1,10 +1,10 @@
-use cryptiom_core::{Head, MessageId, UtcMicros};
-use cryptiom_messaging::{Header, SecurityMode, SignOnlyEnvelope, VisibleKind};
-use cryptiom_wire::{Obj, Value, cbor, error::decode_error};
+use shared_core::{Head, MessageId, UtcMicros};
+use messaging::{Header, SecurityMode, SignOnlyEnvelope, VisibleKind};
+use wire::{Obj, Value, cbor, error::decode_error};
 
 use crate::tests::{decode, hex, start};
 use crate::ws_tests::{Fixture, setup};
-use cryptiom_core::ErrorCode;
+use shared_core::ErrorCode;
 
 fn control(f: &Fixture, s: &crate::tests::Server, seq: u64, kind: VisibleKind, target: Option<[u8; 16]>, id: MessageId, content: &[u8]) -> Vec<u8> {
     let o = &s.owner;
@@ -21,7 +21,7 @@ async fn encrypted_attachments_upload_bind_download_and_vanish_with_their_messag
     let (g, c) = (hex(f.gid.as_bytes()), hex(f.ch.as_bytes()));
 
     let plain = vec![0x42u8; 100_000];
-    let (aref, ct) = cryptiom_attachments::encrypt(&plain, "application/octet-stream", "photo.bin", cryptiom_attachments::DEFAULT_MAX_FILE_BYTES).unwrap();
+    let (aref, ct) = shared_attachments::encrypt(&plain, "application/octet-stream", "photo.bin", shared_attachments::DEFAULT_MAX_FILE_BYTES).unwrap();
     let aid = hex(&aref.id);
     let tok = f.token_hex.clone();
 
@@ -34,7 +34,7 @@ async fn encrypted_attachments_upload_bind_download_and_vanish_with_their_messag
     // The uploader can fetch it back and decrypt it; the server only ever saw ciphertext.
     let r = f.http.call("GET", &format!("/v1/guilds/{g}/attachments/{aid}"), Some(&tok), vec![]).await;
     assert_eq!((r.status, r.body.clone()), (200, ct.clone()));
-    assert_eq!(cryptiom_attachments::decrypt(&aref, &r.body).unwrap(), plain);
+    assert_eq!(shared_attachments::decrypt(&aref, &r.body).unwrap(), plain);
     assert!(!ct.windows(16).any(|w| w.iter().all(|&b| b == 0x42)), "no run of the plaintext byte survives encryption");
 
     // Send a message, then bind the upload to it. Binding is once, and only to your own accepted message.
@@ -63,8 +63,8 @@ async fn size_limits_apply_at_the_http_layer_and_in_the_service() {
     let (g, c, tok) = (hex(f.gid.as_bytes()), hex(f.ch.as_bytes()), f.token_hex.clone());
     // The server's limit has room for the biggest picture or video once it is padded and encrypted, and an upload that says nothing about its
     // length is refused.
-    let biggest = cryptiom_attachments::Sealer::new(cryptiom_attachments::MAX_FILE_BYTES, cryptiom_attachments::MAX_FILE_BYTES).unwrap().ciphertext_len();
-    assert!(biggest <= cryptiom_guild_service::MAX_ATTACHMENT_BYTES as u64, "{biggest}");
+    let biggest = shared_attachments::Sealer::new(shared_attachments::MAX_FILE_BYTES, shared_attachments::MAX_FILE_BYTES).unwrap().ciphertext_len();
+    assert!(biggest <= guild_service::MAX_ATTACHMENT_BYTES as u64, "{biggest}");
     // A body that is not the id it was uploaded under is refused, and so is one of the wrong hash (nothing is kept).
     let r = f.http.call("PUT", &format!("/v1/guilds/{g}/channels/{c}/attachments/{}", hex(&[3; 32])), Some(&tok), vec![0u8; 5000]).await;
     assert_eq!(r.status, 403);
@@ -98,9 +98,9 @@ async fn reports_are_accepted_sealed_listed_to_moderators_and_deletable() {
 
 #[tokio::test]
 async fn channel_epoch_records_are_published_and_fetched_over_http() {
-    use cryptiom_group_keys::ces::ChannelEpochSecret;
-    use cryptiom_group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
-    use cryptiom_guild_state::{EventBody, GuildEvent};
+    use group_keys::ces::ChannelEpochSecret;
+    use group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
+    use guild_state::{EventBody, GuildEvent};
     let s = start().await;
     let mut f = setup(&s).await;
     let (g, c, tok) = (hex(f.gid.as_bytes()), hex(f.ch.as_bytes()), f.token_hex.clone());
@@ -108,7 +108,7 @@ async fn channel_epoch_records_are_published_and_fetched_over_http() {
     // The owner commits shard 0 (a signed guild event), then publishes a channel epoch record for it.
     let sc = GuildEvent::new(&o.dev, o.acct, Some(f.head), UtcMicros::now(), EventBody::ShardCommit { channel_id: f.ch, shard_id: 0, shard_epoch: 1, tree_hash: [4; 32], ces_commit: None, root_key: None });
     assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/events"), Some(&tok), sc.encode()).await.status, 200);
-    let rec = ChannelEpochRecord::build(&o.dev, o.acct, &ChannelEpochSecret::generate().unwrap(), f.ch, 1, UtcMicros::now(), vec![ShardTarget { shard_id: 0, shard_epoch: 1, tree_hash: [4; 32], recipients: Recipients::Root(cryptiom_crypto_suite::hpke::generate_keypair().1) }]).unwrap().encode();
+    let rec = ChannelEpochRecord::build(&o.dev, o.acct, &ChannelEpochSecret::generate().unwrap(), f.ch, 1, UtcMicros::now(), vec![ShardTarget { shard_id: 0, shard_epoch: 1, tree_hash: [4; 32], recipients: Recipients::Root(crypto_suite::hpke::generate_keypair().1) }]).unwrap().encode();
     let r = f.http.call("POST", &format!("/v1/guilds/{g}/channels/{c}/epochs"), Some(&tok), rec.clone()).await;
     assert_eq!((r.status, decode(&r.body).get(0).and_then(Value::as_u64)), (201, Some(1)), "{:?}", decode_error(&r.body));
     assert_eq!(f.http.call("POST", &format!("/v1/guilds/{g}/channels/{c}/epochs"), Some(&tok), rec.clone()).await.status, 409, "first wins");

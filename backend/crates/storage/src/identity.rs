@@ -1,6 +1,6 @@
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_auth_recovery::Verifier;
-use cryptiom_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
+use account_vault::VaultEntry;
+use auth_recovery::Verifier;
+use shared_core::{AccountRef, IssuerId, SubjectId, UtcMicros};
 
 use crate::Result;
 

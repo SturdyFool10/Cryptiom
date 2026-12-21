@@ -4,13 +4,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::exec::{self, EventReceiver as Receiver, Sender};
 
-use cryptiom_client_model::app::{AccountEntry, CallSnap, Command, Event, MessageSnap, Protection, Snapshot, clock, human_size, short, unread};
+use client_model::app::{AccountEntry, CallSnap, Command, Event, MessageSnap, Protection, Snapshot, clock, human_size, short, unread};
 
-use cryptiom_client_model::search::{Directory, Hit, HitKind, Suggestion};
+use client_model::search::{Directory, Hit, HitKind, Suggestion};
 
-use cryptiom_client_model::shell::{ADD_CHOICES, Action, AddChoice, Destination, Effect, RailItem, Shell, rail_layout};
+use client_model::shell::{ADD_CHOICES, Action, AddChoice, Destination, Effect, RailItem, Shell, rail_layout};
 
-use cryptiom_client_model::theme::{Rgba, Theme};
+use client_model::theme::{Rgba, Theme};
 
 mod channels;
 mod nameplate;
@@ -36,6 +36,7 @@ mod graphics_page;
 mod settings_index;
 
 mod composer;
+mod composer_mentions;
 
 mod emoji;
 
@@ -50,6 +51,8 @@ mod member_admin;
 mod server_info;
 mod notifications;
 
+mod floating;
+mod mention_plates;
 mod mentionrich;
 
 mod mentions;
@@ -102,7 +105,7 @@ use crate::text_settings;
 
 use crate::chrome;
 
-use cryptiom_icons::Icon;
+use icons::Icon;
 
 use sturdy::assets::RendererTextureHandle;
 
@@ -112,13 +115,13 @@ use sturdy::ui::{self, AlignX, AlignY, AttachPoint, Border, ChildAlignment, Clip
 
 use sturdy::widgets::{ScrollAreaState, TextEditState, TextInputStyle, ToggleState, ToggleStyle};
 
-use cryptiom_constants::frontend::ui::view::RAIL_W;
+use constants::frontend::ui::view::RAIL_W;
 
-use cryptiom_constants::frontend::ui::view::{SIDEBAR_MIN_W, SIDEBAR_W};
+use constants::frontend::ui::view::{SIDEBAR_MIN_W, SIDEBAR_W};
 
-use cryptiom_constants::frontend::ui::view::CALL_BUTTON_MIN;
+use constants::frontend::ui::view::CALL_BUTTON_MIN;
 
-use cryptiom_constants::frontend::ui::view::ICON;
+use constants::frontend::ui::view::ICON;
 
 mod call_ui;
 mod camera_ui;
@@ -136,6 +139,7 @@ mod widgets;
 pub use self::state::*;
 #[allow(unused_imports)]
 pub use self::widgets::*;
+use self::floating::overlay;
 #[allow(unused_imports)]
 pub use self::style::*;
 #[allow(unused_imports)]

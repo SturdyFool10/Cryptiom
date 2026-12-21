@@ -40,7 +40,7 @@ pub(super) fn system_offset(at_micros: i64) -> i32 {
 
 /// The engine effect that draws a theme's gradient: the engine's gradient maker, with the colors spaced evenly and mixed in sRGB as a CSS
 /// gradient is. The angle is CSS's (0 is upward); the engine's is 0 left to right, growing clockwise.
-pub(super) fn gradient_effect(g: &cryptiom_client_model::theme::Gradient, opacity_percent: u8) -> Result<sturdy::ui_effects::UiEffect, String> {
+pub(super) fn gradient_effect(g: &client_model::theme::Gradient, opacity_percent: u8) -> Result<sturdy::ui_effects::UiEffect, String> {
     use sturdy::ui_effects::{ColorSpace, EffectOptions, HueMethod, Interpolation};
     // A window that is see-through shows what is behind it through the gradient too: its colors are as opaque as the interface is.
     let alpha = f32::from(opacity_percent.min(100)) / 100.0;

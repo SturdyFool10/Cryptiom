@@ -54,7 +54,7 @@ impl ClientView {
                 return;
             }
         }
-        let input = self.input.get_or_insert_with(|| {
+        let input = self.inputs.input.get_or_insert_with(|| {
             let mut s = TextEditState::new();
             s.set_focused(true);
             s
@@ -69,7 +69,7 @@ impl ClientView {
             // The model may have turned the text into a chip; mirror what it kept.
             let kept = self.shell.search.as_ref().map(|s| s.composer.text.clone()).unwrap_or_default();
             if kept != typed
-                && let Some(i) = self.input.as_mut()
+                && let Some(i) = self.inputs.input.as_mut()
             {
                 i.set_text(&kept);
             }
@@ -89,7 +89,7 @@ impl ClientView {
         if enter {
             self.act(Action::SearchCommit);
             let kept = self.shell.search.as_ref().map(|s| s.composer.text.clone()).unwrap_or_default();
-            if let Some(i) = self.input.as_mut() {
+            if let Some(i) = self.inputs.input.as_mut() {
                 i.set_text(&kept);
             }
             return;

@@ -4,20 +4,20 @@
 //! event is valid for exactly one position in the log. A stale submission gets `STATE_CONFLICT`
 //! and the author rebuilds it on the new head.
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, Head, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_invites::{Invite, InviteId};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
+use shared_core::{AccountRef, ChannelId, DeviceId, Head, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::hash::sha256;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use shared_invites::{Invite, InviteId};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor, head_from_value, head_to_value};
 
 use crate::error::GuildError;
 use crate::model::{Channel, EventId, Expression, ExpressionId, Role, RoleId, ScheduledEvent, Webhook, WebhookId};
 use crate::perms::Permissions;
 
-pub use cryptiom_constants::shared::guild_state::event::MAX_QUESTIONS;
-pub use cryptiom_constants::shared::guild_state::event::MAX_QUESTION_BYTES;
-pub use cryptiom_constants::shared::guild_state::event::MAX_ANSWER_BYTES;
+pub use constants::shared::guild_state::event::MAX_QUESTIONS;
+pub use constants::shared::guild_state::event::MAX_QUESTION_BYTES;
+pub use constants::shared::guild_state::event::MAX_ANSWER_BYTES;
 
 fn texts_value(items: &[String]) -> Value {
     Value::Array(items.iter().map(|s| Value::Text(s.clone())).collect())
@@ -30,19 +30,19 @@ fn texts_from(items: &[Value], key: u64) -> Result<Vec<String>, GuildError> {
     items.iter().map(|v| v.as_text().map(str::to_owned).ok_or(WireError::Field { key, expected: "text" }.into())).collect()
 }
 
-pub use cryptiom_constants::shared::guild_state::event::MAX_NICKNAME_CHARS;
+pub use constants::shared::guild_state::event::MAX_NICKNAME_CHARS;
 
-pub use cryptiom_constants::shared::guild_state::event::MAX_TIMED_ROLES;
+pub use constants::shared::guild_state::event::MAX_TIMED_ROLES;
 
-pub use cryptiom_constants::shared::guild_state::event::MAX_MOVE_LOG;
-pub use cryptiom_constants::shared::guild_state::event::MAX_MOVE_LINK;
-pub use cryptiom_constants::shared::guild_state::event::MAX_FALLBACKS;
-pub use cryptiom_constants::shared::guild_state::event::{MAX_NAME_WRAPS, MAX_NAME_WRAP_BYTES};
-use cryptiom_constants::shared::guild_state::event::MAX_EVENT_LEN;
+pub use constants::shared::guild_state::event::MAX_MOVE_LOG;
+pub use constants::shared::guild_state::event::MAX_MOVE_LINK;
+pub use constants::shared::guild_state::event::MAX_FALLBACKS;
+pub use constants::shared::guild_state::event::{MAX_NAME_WRAPS, MAX_NAME_WRAP_BYTES};
+use constants::shared::guild_state::event::MAX_EVENT_LEN;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventBody {
-    GuildCreate { guild_id: cryptiom_core::GuildId, meta: Vec<u8>, min_suite: SuiteId, everyone_permissions: u64 },
+    GuildCreate { guild_id: shared_core::GuildId, meta: Vec<u8>, min_suite: SuiteId, everyone_permissions: u64 },
     RoleUpsert { role: Role },
     RoleDelete { role_id: RoleId },
     RoleAssign { target: AccountRef, role_id: RoleId },
@@ -124,7 +124,7 @@ pub enum EventBody {
     JoinReject { target: AccountRef },
 }
 
-pub use cryptiom_constants::shared::guild_state::event::MAX_CHANNEL_MOVES;
+pub use constants::shared::guild_state::event::MAX_CHANNEL_MOVES;
 
 /// Where one channel goes: under `parent` (a category) or at the top level, at `position` among its siblings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +134,7 @@ pub struct ChannelMove {
     pub position: u32,
 }
 
-use cryptiom_constants::shared::guild_state::event::MAX_ROTATIONS;
+use constants::shared::guild_state::event::MAX_ROTATIONS;
 
 fn rotations_value(r: &[(ChannelId, u64)]) -> Value {
     Value::Array(r.iter().map(|(c, e)| Obj::new().put(0, c.as_bytes()).put(1, *e).build()).collect())
@@ -317,7 +317,7 @@ impl EventBody {
         };
         Ok(match r.u64(0)? {
             0 => Self::GuildCreate {
-                guild_id: cryptiom_core::GuildId::from_bytes(r.bytes_n(1)?),
+                guild_id: shared_core::GuildId::from_bytes(r.bytes_n(1)?),
                 meta: r.bytes(2)?.to_vec(),
                 min_suite: suite(3)?,
                 everyone_permissions: r.u64(4)?,

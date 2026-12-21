@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-detect"
+name = "detect"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,9 +9,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-client-model = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
+constants = { workspace = true }
+client-model = { workspace = true }
+crypto-suite = { workspace = true }
 image = { workspace = true }
 tract-onnx = { workspace = true }
 ureq = { workspace = true }

@@ -1,7 +1,7 @@
 //! The realm's mailbox of pings.
 //!
 //! A person's device keeps one connection, to its own realm, and the realm holds what guild servers want to tell it: a ping that something
-//! in a guild is for them (see `cryptiom-pings`). The realm is the one place every one of the person's servers can reach and the person's
+//! in a guild is for them (see `shared-pings`). The realm is the one place every one of the person's servers can reach and the person's
 //! device can always reach.
 //!
 //! **A guild server can only ping a person about a guild that person gave it a token for.** The person asks their realm for a token for
@@ -12,23 +12,23 @@
 //! Pings are kept in memory, a few hundred per person, for a week. They are hints: if one is lost the person finds out the next time they
 //! open the guild.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ErrorCode, GuildId, ProtocolError, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::kdf;
-use cryptiom_pings::{Parcel, Ping, Queued};
-use cryptiom_rate_limit::Limit;
-use cryptiom_sessions::Token;
-use cryptiom_storage::IdentityStore;
+use shared_core::{AccountRef, ErrorCode, GuildId, ProtocolError, SubjectId, UtcMicros};
+use crypto_suite::kdf;
+use shared_pings::{Parcel, Ping, Queued};
+use rate_limit::Limit;
+use sessions::Token;
+use storage::IdentityStore;
 
 use crate::IdentityService;
 
-pub use cryptiom_constants::backend::identity_service::pings::KEEP_PER_ACCOUNT;
-pub use cryptiom_constants::backend::identity_service::pings::KEEP_MICROS;
-use cryptiom_constants::backend::identity_service::pings::PER_GUILD_PER_MINUTE;
-pub use cryptiom_constants::backend::identity_service::pings::ONLINE_FOR_MICROS;
+pub use constants::backend::identity_service::pings::KEEP_PER_ACCOUNT;
+pub use constants::backend::identity_service::pings::KEEP_MICROS;
+use constants::backend::identity_service::pings::PER_GUILD_PER_MINUTE;
+pub use constants::backend::identity_service::pings::ONLINE_FOR_MICROS;
 
 #[derive(Default)]
 struct Box_ {
@@ -123,11 +123,11 @@ impl<S: IdentityStore> IdentityService<S> {
                 continue;
             }
             // `@online` is for the people who are online: this realm is the one place that knows.
-            if p.ping.reason == cryptiom_pings::Reason::Online && !self.pings.is_online(&account, now) {
+            if p.ping.reason == shared_pings::Reason::Online && !self.pings.is_online(&account, now) {
                 continue;
             }
             let mut key = [0u8; 16];
-            key.copy_from_slice(&cryptiom_crypto_suite::hash::sha256(&[p.subject.as_bytes().as_slice(), p.ping.guild.as_bytes().as_slice()].concat())[..16]);
+            key.copy_from_slice(&crypto_suite::hash::sha256(&[p.subject.as_bytes().as_slice(), p.ping.guild.as_bytes().as_slice()].concat())[..16]);
             if self.rate(22, key, Limit::new(PER_GUILD_PER_MINUTE, 60, PER_GUILD_PER_MINUTE)).is_err() {
                 refused += 1;
                 continue;
@@ -169,8 +169,8 @@ impl<S: IdentityStore> IdentityService<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{ChannelId, IssuerId, MessageId};
-    use cryptiom_pings::Reason;
+    use shared_core::{ChannelId, IssuerId, MessageId};
+    use shared_pings::Reason;
 
     fn ping(guild: u8, sender: u8) -> Ping {
         Ping {

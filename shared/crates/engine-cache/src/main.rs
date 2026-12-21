@@ -24,19 +24,19 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some(pin) = cryptiom_engine_cache::pinned_revision(&manifest) else {
+    let Some(pin) = engine_cache::pinned_revision(&manifest) else {
         eprintln!("the workspace Cargo.toml pins no engine revision, so nothing can be told apart from it");
         return ExitCode::from(2);
     };
     // Both the debug and release folders of the target directory.
-    let mut roots = cryptiom_engine_cache::Roots::usual(None);
+    let mut roots = engine_cache::Roots::usual(None);
     let mut found = Vec::new();
     for profile in ["debug", "release"] {
         roots.target_build = target.as_ref().map(|t| t.join(profile).join("build"));
-        let for_profile = cryptiom_engine_cache::stale(&roots, &pin);
+        let for_profile = engine_cache::stale(&roots, &pin);
         // The checkouts and the store are the same for both: listed once.
         for item in for_profile {
-            if !found.iter().any(|f: &cryptiom_engine_cache::Stale| f.path == item.path) {
+            if !found.iter().any(|f: &engine_cache::Stale| f.path == item.path) {
                 found.push(item);
             }
         }
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     if dry_run {
         return ExitCode::SUCCESS;
     }
-    let (gone, failed) = cryptiom_engine_cache::remove(&found);
+    let (gone, failed) = engine_cache::remove(&found);
     println!("removed {}", gone.len());
     for f in &failed {
         eprintln!("could not remove {f}");

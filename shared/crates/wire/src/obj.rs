@@ -4,7 +4,7 @@
 //! (RFC 0001 section 5.1) and returning the unknown optional keys so a signed object can be
 //! re-encoded byte-for-byte for signature verification.
 
-use cryptiom_core::{AccountRef, Head, IssuerId, SubjectId};
+use shared_core::{AccountRef, Head, IssuerId, SubjectId};
 
 use crate::cbor::{self, Value};
 use crate::error::WireError;

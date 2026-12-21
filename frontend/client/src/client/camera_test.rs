@@ -6,15 +6,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cryptiom_client_model::video::Video;
-use cryptiom_webcam::capture::{Camera, FrameSource};
-use cryptiom_webcam::convert::{fit, scale, yuv_to_picture};
-use cryptiom_webcam::frame::Picture;
+use client_model::video::Video;
+use webcam::capture::{Camera, FrameSource};
+use webcam::convert::{fit, scale, yuv_to_picture};
+use webcam::frame::Picture;
 
 use super::*;
 use super::camera::Face;
 
-pub use cryptiom_client_model::app::TEST_CAMERA_FACE as TEST_FACE;
+pub use client_model::app::TEST_CAMERA_FACE as TEST_FACE;
 
 /// The tallest the copy of the picture that is sent to the window is: the window draws it a tenth of its own height tall.
 const PREVIEW_HEIGHT: u32 = 270;
@@ -160,8 +160,8 @@ mod tests {
 
     #[test]
     fn a_test_shows_the_picture_at_the_size_chosen_and_lets_go_of_it_when_it_stops() {
-        let video = Video { resolution: cryptiom_client_model::video::Resolution::P360, fps: 30, ..Video::default() };
-        let mut test = CameraTest::start(|| Ok(Box::new(cryptiom_webcam::capture::TestPattern::new(1280, 720, 30))), video);
+        let video = Video { resolution: client_model::video::Resolution::P360, fps: 30, ..Video::default() };
+        let mut test = CameraTest::start(|| Ok(Box::new(webcam::capture::TestPattern::new(1280, 720, 30))), video);
         let (w, h, number) = wait_for(|| test.shot.lock_or_recover().picture.as_ref().map(|p| (p.width, p.height, 0))).expect("a picture arrived");
         assert_eq!((w, h, number), (480, 270, 0), "drawn small");
         assert_eq!(test.shot.lock_or_recover().full, (640, 360), "the picture a call would send, not the camera's own size");

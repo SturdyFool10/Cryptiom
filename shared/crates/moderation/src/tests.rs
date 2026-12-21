@@ -1,11 +1,11 @@
-use cryptiom_account_keys::{AccountKeyLog, DeviceKind};
-use cryptiom_core::{AccountRef, ChannelId, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_group_keys::ces::ChannelEpochSecret;
-use cryptiom_group_keys::ratchet::SenderChain;
-use cryptiom_messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode};
-use cryptiom_wire::Value;
+use account_keys::{AccountKeyLog, DeviceKind};
+use shared_core::{AccountRef, ChannelId, GuildId, Head, IssuerId, MessageId, SubjectId, UtcMicros};
+use crypto_suite::hpke;
+use crypto_suite::sign::SigningKey;
+use group_keys::ces::ChannelEpochSecret;
+use group_keys::ratchet::SenderChain;
+use messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode};
+use wire::Value;
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! Constants of `cryptiom-app` (frontend/app), by the module they were in.
+//! Constants of `app` (frontend/app), by the module they were in.
 
 pub mod controller {
     use std::time::Duration;

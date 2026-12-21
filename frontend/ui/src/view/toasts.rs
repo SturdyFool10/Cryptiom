@@ -1,15 +1,15 @@
 //! The notification cards: top right of the window under the title bar, newest on top, each with a strip down its left edge in the color of its severity, its
 //! heading (with a count when identical ones were folded together), a close button, the message, a bar for progress or a spinner, buttons, and a thin bar along the
-//! bottom that runs down with its time. What is shown comes from [`cryptiom_notify`] (see its docs for posting and stacking); this only draws it.
+//! bottom that runs down with its time. What is shown comes from [`notify`] (see its docs for posting and stacking); this only draws it.
 //!
 //! The old line of text that sat in whatever page was open (and said what the last thing done said) is gone: [`ClientView::notify`] posts there instead.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use cryptiom_notify::{Display, Severity};
+use notify::{Display, Severity};
 
-use cryptiom_constants::frontend::ui::view::toasts::{FADE_OUT, MARGIN, PADDING, WIDTH};
+use constants::frontend::ui::view::toasts::{FADE_OUT, MARGIN, PADDING, WIDTH};
 
 use super::*;
 
@@ -42,7 +42,7 @@ pub(super) fn classify(text: &str) -> Severity {
 impl ClientView {
     /// Posts a notification from the interface: it shows as a card top right, and is also in the log.
     pub(super) fn notify(&mut self, severity: Severity, text: impl Into<String>) {
-        cryptiom_notify::emit(severity, "app", text);
+        notify::emit(severity, "app", text);
     }
 
     /// Posts a line of plain words, its severity judged by [`classify`].
@@ -54,7 +54,7 @@ impl ClientView {
 
     /// Draws the cards. Call it last in a frame, so they are over everything else.
     pub(super) fn toasts(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let cards = cryptiom_notify::visible(&Display { fade_out: FADE_OUT });
+        let cards = notify::visible(&Display { fade_out: FADE_OUT });
         if cards.is_empty() {
             return;
         }
@@ -124,7 +124,7 @@ impl ClientView {
             }
         }
         for id in dismissed {
-            cryptiom_notify::dismiss(id);
+            notify::dismiss(id);
         }
     }
 }

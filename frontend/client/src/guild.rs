@@ -9,33 +9,33 @@ use std::collections::{BTreeMap, HashMap};
 
 use std::time::Duration;
 
-use cryptiom_attachments::AttachmentRef;
+use shared_attachments::AttachmentRef;
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
+use shared_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, Head, InstallationId, IssuerId, MessageId, SubjectId, UtcMicros};
 
-use cryptiom_crypto_suite::SuiteId;
+use crypto_suite::SuiteId;
 
-use cryptiom_crypto_suite::sign::{Signature, VerifyingKey};
+use crypto_suite::sign::{Signature, VerifyingKey};
 
-use cryptiom_group_keys::ces::ChannelEpochSecret;
+use group_keys::ces::ChannelEpochSecret;
 
-use cryptiom_group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
+use group_keys::epoch::{ChannelEpochRecord, Recipients, ShardTarget};
 
-use cryptiom_group_keys::mls::{MlsChannel, MlsDevice};
+use group_keys::mls::{MlsChannel, MlsDevice};
 
-use cryptiom_group_keys::ratchet::{HistoryChain, SenderChain};
+use group_keys::ratchet::{HistoryChain, SenderChain};
 
-use cryptiom_guild_state::{EventBody, GuildEvent, GuildState, Permissions, Webhook, WebhookId};
+use guild_state::{EventBody, GuildEvent, GuildState, Permissions, Webhook, WebhookId};
 
-use cryptiom_invites::{Invite, InviteExtras, InviteId, NewInvite, ParsedLink};
+use shared_invites::{Invite, InviteExtras, InviteId, NewInvite, ParsedLink};
 
-use cryptiom_messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, peek_header};
+use messaging::{EncryptedEnvelope, Header, Inner, InnerKind, KeyRef, Receipt, SecurityMode, SignOnlyEnvelope, VisibleKind, peek_header};
 
-use cryptiom_server_trust::{installation_id, verify_proof};
+use server_trust::{installation_id, verify_proof};
 
-use cryptiom_sessions::{AccessAssertion, sign_guild_login};
+use sessions::{AccessAssertion, sign_guild_login};
 
-use cryptiom_wire::{Obj, Reader, Value, cbor};
+use wire::{Obj, Reader, Value, cbor};
 
 use crate::identity::{DeviceIdentity, IdentityServer, check};
 
@@ -45,7 +45,7 @@ use crate::transport::{Response, Transport};
 
 use crate::{ClientError, Result};
 
-pub use cryptiom_constants::frontend::client::guild::NEVER_EXPIRES;
+pub use constants::frontend::client::guild::NEVER_EXPIRES;
 
 pub struct GuildServer<T: Transport> {
     t: T,
@@ -55,53 +55,22 @@ pub struct GuildServer<T: Transport> {
     /// Single-use, tied to this connection: the login must be made on the connection that fetched it.
     nonce: [u8; 32],
     /// The realms this server trusts, fetched once per connection.
-    realm_cache: Option<Vec<(cryptiom_core::IssuerId, VerifyingKey)>>,
+    realm_cache: Option<Vec<(shared_core::IssuerId, VerifyingKey)>>,
 }
 
-pub use cryptiom_constants::frontend::client::guild::MAX_POLL_QUESTION;
+pub use constants::frontend::client::guild::MAX_POLL_QUESTION;
 
-pub use cryptiom_constants::frontend::client::guild::MAX_POLL_OPTION;
+pub use constants::frontend::client::guild::MAX_POLL_OPTION;
 
-pub use cryptiom_constants::frontend::client::guild::MAX_POLL_OPTIONS;
+pub use constants::frontend::client::guild::MAX_POLL_OPTIONS;
 
-pub use cryptiom_constants::frontend::client::guild::MAX_PLAIN_TEXT;
+pub use constants::frontend::client::guild::MAX_PLAIN_TEXT;
 
-use cryptiom_constants::frontend::client::guild::PLAIN_CONTENT_TYPE;
+use constants::frontend::client::guild::PLAIN_CONTENT_TYPE;
 
 #[cfg(test)]
-mod log_tests {
-    use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
-    use cryptiom_crypto_suite::sign::SigningKey;
+mod log_tests;
 
-    fn chain(key: &SigningKey, who: AccountRef, n: usize, tag: &[u8]) -> Vec<GuildEvent> {
-        let mut log: Vec<GuildEvent> = vec![];
-        for i in 0..n {
-            let body = if i == 0 { EventBody::GuildCreate { guild_id: GuildId::from_bytes([1; 16]), meta: tag.to_vec(), min_suite: SuiteId::V1, everyone_permissions: 0 } } else { EventBody::SettingsUpdate { meta: tag.to_vec() } };
-            let ev = GuildEvent::new(key, who, log.last().map(GuildEvent::head), UtcMicros::from_unix_micros(i as i64), body);
-            log.push(ev);
-        }
-        log
-    }
-
-    #[test]
-    fn a_shorter_log_is_a_rollback_a_longer_one_is_normal_and_a_different_one_is_a_fork() {
-        let (key, who) = (SigningKey::generate().unwrap(), AccountRef::new(IssuerId::random(), SubjectId::random()));
-        let known = chain(&key, who, 5, b"a");
-        assert_eq!(compare_logs(&known, &known), LogCheck::Consistent);
-        assert_eq!(compare_logs(&known[..3], &known), LogCheck::Consistent, "the server is ahead of what we saw");
-        assert_eq!(compare_logs(&known, &known[..3]), LogCheck::Behind { missing: 2 });
-        assert_eq!(compare_logs(&[], &known), LogCheck::Consistent, "nothing seen yet");
-
-        // Same length or shorter, but a different event at position 3: a different history, not a rollback.
-        let mut other = known[..3].to_vec();
-        let alt = GuildEvent::new(&key, who, Some(other[2].head()), UtcMicros::from_unix_micros(99), EventBody::SettingsUpdate { meta: b"different".to_vec() });
-        other.push(alt);
-        assert_eq!(compare_logs(&known, &other), LogCheck::Fork { at: 3 });
-        let diverged = chain(&key, who, 5, b"c");
-        assert_eq!(compare_logs(&known, &diverged), LogCheck::Fork { at: 0 });
-    }
-}
 
 mod session;
 mod channels;

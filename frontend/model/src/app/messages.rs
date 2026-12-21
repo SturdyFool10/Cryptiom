@@ -106,25 +106,20 @@ pub struct ReactionSnap {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MessageSnap {
-    /// The sender's avatar id (hex hash of the picture), when their card has one.
-    pub avatar: Option<String>,
+    /// The sender's avatar id (hex hash of the picture), when their card has one. What every message of one person repeats (this, `sender` and `name`) is shared between them.
+    pub avatar: Option<std::sync::Arc<str>>,
     pub seq: u64,
     /// Hex message id (empty for direct messages).
     pub id: String,
     pub edited: bool,
     pub deleted: bool,
-    /// Who and what this replies to, when it does.
-    pub reply: Option<(String, String)>,
-    /// Hex id of the message that this one replies to (empty when it is not a reply).
-    pub reply_to: String,
-    /// Hex account id of the author of the message this one replies to (empty when unknown), and whether the reply pinged them.
-    pub reply_author: String,
-    pub reply_pinged: bool,
+    /// What this replies to, when it does (most messages do not, so it is kept apart and costs a pointer).
+    pub reply: Option<Box<ReplySnap>>,
     pub reactions: Vec<ReactionSnap>,
     pub files: Vec<FileSnap>,
     /// Hex account id of the sender.
-    pub sender: String,
-    pub name: String,
+    pub sender: std::sync::Arc<str>,
+    pub name: std::sync::Arc<str>,
     pub mine: bool,
     pub text: String,
     /// False for messages sent before this device joined.
@@ -135,7 +130,7 @@ pub struct MessageSnap {
     /// How this message was protected, for the lock beside it.
     pub protection: Protection,
     /// Set when someone other than the sender made it visible to you with a report.
-    pub disclosure: Option<DisclosureSnap>,
+    pub disclosure: Option<Box<DisclosureSnap>>,
     /// The message names you (by your tag, or `@everyone` / `@online`), so it is shown highlighted.
     pub mentions_me: bool,
     /// The thread this was written in (hex id of the message it hangs from); empty for the channel itself.
@@ -143,9 +138,29 @@ pub struct MessageSnap {
     /// How many messages hang in the thread that starts from this one.
     pub thread_replies: usize,
     /// Set when this message is a poll.
-    pub poll: Option<PollSnap>,
+    pub poll: Option<Box<PollSnap>>,
     /// Whether the sender may have their links previewed (the right to embed links).
     pub may_embed: bool,
+}
+
+impl MessageSnap {
+    /// Hex id of the message that this one replies to (empty when it is not a reply).
+    pub fn reply_to(&self) -> &str {
+        self.reply.as_ref().map_or("", |r| &r.to)
+    }
+}
+
+/// The message another one replies to, as the reply line above it shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReplySnap {
+    /// Who wrote it, as they are called, and the start of what they wrote.
+    pub name: String,
+    pub quoted: String,
+    /// Its hex id.
+    pub to: String,
+    /// Hex account id of its author (empty when unknown), and whether the reply pinged them.
+    pub author: String,
+    pub pinged: bool,
 }
 
 /// One thread of a channel, as the thread list shows it.

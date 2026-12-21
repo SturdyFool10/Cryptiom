@@ -39,7 +39,7 @@ async fn a_dm_travels_user_to_their_server_to_the_recipients_server_to_the_recip
     let r = ac.call("POST", "/v1/federation/dm", None, b"not a frame".to_vec()).await;
     assert_eq!(r.status, 403);
     let stranger = InstallationKey::generate().unwrap();
-    let frame = cryptiom_dm::RelayFrame::sign(stranger.signing_key(), a.svc.issuer(), UtcMicros::now(), dm_envelope(&alice, &bob.account, "spoof")).unwrap().encode();
+    let frame = shared_dm::RelayFrame::sign(stranger.signing_key(), a.svc.issuer(), UtcMicros::now(), dm_envelope(&alice, &bob.account, "spoof")).unwrap().encode();
     assert_eq!(bc.call("POST", "/v1/federation/dm", None, frame).await.status, 403, "signed by a key B did not pin for realm A");
     assert_eq!(inbox_texts(&bc.call("GET", "/v1/dm/requests", Some(&bt), vec![]).await.body), Vec::<String>::new());
 
@@ -98,8 +98,8 @@ async fn a_waiting_client_is_woken_the_moment_a_dm_arrives_from_another_server()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn direct_messages_are_encrypted_requested_accepted_and_answered() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let id_link = Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     tokio::task::spawn_blocking(move || {
@@ -157,8 +157,8 @@ async fn direct_messages_are_encrypted_requested_accepted_and_answered() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_people_see_the_same_safety_number_and_can_mark_it_verified() {
-    use cryptiom_client::{Client, SafetyStatus};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::{Client, SafetyStatus};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let id_link = link(s.identity_addr, &s.identity_pub, &s.identity_root);
@@ -190,7 +190,7 @@ async fn two_people_see_the_same_safety_number_and_can_mark_it_verified() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn blocking_keeps_your_messages_from_them_and_tells_them_when_they_write_to_you() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {

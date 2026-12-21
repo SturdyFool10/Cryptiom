@@ -12,9 +12,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::CryptoError;
 
-pub use cryptiom_constants::shared::crypto_suite::aead::KEY_LEN;
-pub use cryptiom_constants::shared::crypto_suite::aead::NONCE_LEN;
-pub use cryptiom_constants::shared::crypto_suite::aead::TAG_LEN;
+pub use constants::shared::crypto_suite::aead::KEY_LEN;
+pub use constants::shared::crypto_suite::aead::NONCE_LEN;
+pub use constants::shared::crypto_suite::aead::TAG_LEN;
 
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct AeadKey([u8; KEY_LEN]);
@@ -51,7 +51,7 @@ mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
-        cryptiom_core::hex::decode(s).unwrap()
+        shared_core::hex::decode(s).unwrap()
     }
 
     /// RFC 8439 section 2.8.2.

@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use cryptiom_crypto_suite::hash::sha256;
+use crypto_suite::hash::sha256;
 
 use crate::DetectError;
 
@@ -114,7 +114,7 @@ mod tests {
         assert!(matches!(e, DetectError::Folder(_)), "{e}");
     }
 
-    /// Fetches the real models into a scratch folder. Needs the network: `cargo test -p cryptiom-detect -- --ignored`.
+    /// Fetches the real models into a scratch folder. Needs the network: `cargo test -p detect -- --ignored`.
     #[test]
     #[ignore = "downloads 25 MB"]
     fn the_real_models_download_and_check_out() {

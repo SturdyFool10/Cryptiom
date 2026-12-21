@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test]
 async fn a_second_device_is_added_by_pairing_over_the_relay_and_a_wrong_code_burns_the_session() {
-    use cryptiom_account_keys::pairing::{PairedChannel, Pairing, PairingCode, Role};
+    use account_keys::pairing::{PairedChannel, Pairing, PairingCode, Role};
     let sys = start().await;
     let mut alice = sys.register("alice", b"welcome-code").await.unwrap();
 
@@ -53,13 +53,13 @@ async fn a_second_device_is_added_by_pairing_over_the_relay_and_a_wrong_code_bur
     let got = decode(&chan_e.open(&get(&mut e, &slot("new", "payload")).await.unwrap()).unwrap());
     let (pk_sign, pk_hpke, pk_login): ([u8; 32], [u8; 32], [u8; 32]) = (got.get(0).and_then(Value::as_bytes).unwrap().try_into().unwrap(), got.get(1).and_then(Value::as_bytes).unwrap().try_into().unwrap(), got.get(2).and_then(Value::as_bytes).unwrap().try_into().unwrap());
     let before = alice.log.events().len();
-    let cert = alice.log.add_device(&alice.ark, alice.account, &cryptiom_crypto_suite::sign::VerifyingKey::from_bytes(&pk_sign).unwrap(), pk_hpke, DeviceKind::Person, UtcMicros::now(), 30 * DAY).unwrap();
+    let cert = alice.log.add_device(&alice.ark, alice.account, &crypto_suite::sign::VerifyingKey::from_bytes(&pk_sign).unwrap(), pk_hpke, DeviceKind::Person, UtcMicros::now(), 30 * DAY).unwrap();
     assert_eq!(e.call("POST", "/v1/log/events", Some(&access), alice.log.events()[before].encode()).await.status, 200);
     let _ = pk_login;
     assert_eq!(put(&mut e, &slot("existing", "payload"), chan_e.seal(&cert.encode()).unwrap()).await, 200);
 
     // The new device receives its certificate and signs in with the account password.
-    let cert_back = cryptiom_account_keys::DeviceCert::decode(&chan_d.open(&get(&mut d, &slot("existing", "payload")).await.unwrap()).unwrap()).unwrap();
+    let cert_back = account_keys::DeviceCert::decode(&chan_d.open(&get(&mut d, &slot("existing", "payload")).await.unwrap()).unwrap()).unwrap();
     assert_eq!(cert_back, cert);
     let phone_user = User { handle: "alice".into(), ark: SigningKey::from_bytes(&alice.ark.to_bytes()), dev: phone, verifier: alice.verifier, account: alice.account, log: alice.log.clone(), kit: RecoveryKit::generate().unwrap() };
     assert!(sys.login_everywhere(&phone_user).await.is_ok(), "the paired device signs in with the same password and can log in to guilds");
@@ -85,10 +85,10 @@ async fn a_second_device_is_added_by_pairing_over_the_relay_and_a_wrong_code_bur
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_passkey_is_the_second_step_after_the_password_over_the_wire() {
-    use cryptiom_auth_passkey::testing::Authenticator;
+    use auth_passkey::testing::Authenticator;
     let sys = start().await;
     assert_eq!(sys.identity().await.call("GET", "/v1/passkey/rp", None, vec![]).await.status, 404, "off until enabled");
-    sys.svc.enable_passkeys(cryptiom_auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into(), "android:apk-key-hash:abc".into()] });
+    sys.svc.enable_passkeys(auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into(), "android:apk-key-hash:abc".into()] });
     let alice = sys.register("alice", b"welcome-code").await.unwrap();
     let (mut ic, access) = sys.identity_login(&alice).await;
     let rp = decode(&ic.call("GET", "/v1/passkey/rp", None, vec![]).await.body);
@@ -142,8 +142,8 @@ async fn a_passkey_is_the_second_step_after_the_password_over_the_wire() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_account_can_move_to_another_identity_server_and_keep_its_place_and_its_mentions() {
-    use cryptiom_client::Client;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use pinned_tls::enroll::Enrollment;
     let f = start_federated().await;
     f.a.federate(&[&f.b]);
     f.b.federate(&[&f.a]);
@@ -198,18 +198,18 @@ async fn an_account_can_move_to_another_identity_server_and_keep_its_place_and_i
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_app_adds_a_passkey_and_then_needs_it_to_sign_in() {
-    use cryptiom_client::Client;
-    use cryptiom_client_passkey::{AuthenticatorProvider, prompts};
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use client_passkey::{AuthenticatorProvider, prompts};
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
-    s.svc.enable_passkeys(cryptiom_auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into()] });
+    s.svc.enable_passkeys(auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into()] });
     let id_link = Enrollment { address: format!("127.0.0.1:{}", s.identity_addr.port()), installation_key: s.identity_pub.to_bytes(), root_der: s.identity_root.as_ref().to_vec() }.to_link();
     tokio::task::spawn_blocking(move || {
         let dir = std::env::temp_dir().join(format!("cryptiom-passkey-app-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a");
         let phone = SoftKey(Arc::new(std::sync::Mutex::new(webauthn_authenticator_rs::softpasskey::SoftPasskey::new(false))));
-        let provider = |p: &SoftKey| -> Box<dyn cryptiom_client::PasskeyProvider> { Box::new(AuthenticatorProvider::new(p.clone(), prompts().0, false)) };
+        let provider = |p: &SoftKey| -> Box<dyn frontend_client::PasskeyProvider> { Box::new(AuthenticatorProvider::new(p.clone(), prompts().0, false)) };
 
         let (mut alice, _) = Client::create_account(&path, "device passphrase", &id_link, "alice", "first password", Some("welcome-code")).unwrap();
         assert!(alice.add_passkey().unwrap_err().to_string().contains("no way to make passkeys"), "without a provider nothing can be added");
@@ -233,7 +233,7 @@ async fn the_app_adds_a_passkey_and_then_needs_it_to_sign_in() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_pairing_code_shares_nothing_and_both_computers_are_told() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     use std::sync::mpsc::channel;
     let s = start().await;
     let (id_link, _) = links(&s);
@@ -247,7 +247,7 @@ async fn a_wrong_pairing_code_shares_nothing_and_both_computers_are_told() {
             alice.pair_new_device(|text| code_tx.send(text.to_owned()).unwrap(), std::time::Duration::from_secs(30)).err().map(|e| e.to_string())
         });
         let text = code_rx.recv().unwrap();
-        let wrong = format!("{}-{}", text.split('-').next().unwrap(), cryptiom_account_keys::pairing::PairingCode::generate().unwrap().display());
+        let wrong = format!("{}-{}", text.split('-').next().unwrap(), account_keys::pairing::PairingCode::generate().unwrap().display());
         let e = Client::join_account(&dir.join("b"), "pw", &id_link, "alice", "test-password", &wrong, None).err().expect("a wrong code is refused");
         assert!(e.to_string().contains("did not match"), "{e}");
         assert!(first.join().unwrap().expect("the first computer is told too").contains("did not match"));
@@ -260,7 +260,7 @@ async fn a_wrong_pairing_code_shares_nothing_and_both_computers_are_told() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_computer_joins_the_account_by_pairing_and_takes_part_in_the_same_channels() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     use std::sync::mpsc::channel;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
@@ -348,7 +348,7 @@ async fn a_second_computer_joins_the_account_by_pairing_and_takes_part_in_the_sa
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_account_comes_back_from_a_recovery_code_when_every_computer_is_gone() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -403,7 +403,7 @@ async fn an_account_comes_back_from_a_recovery_code_when_every_computer_is_gone(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_computer_signs_in_with_only_the_username_and_password() {
-    use cryptiom_client::Client;
+    use frontend_client::Client;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     tokio::task::spawn_blocking(move || {
@@ -445,10 +445,10 @@ async fn a_new_computer_signs_in_with_only_the_username_and_password() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_passkey_alone_names_the_account_on_a_new_computer() {
-    use cryptiom_client::Client;
-    use cryptiom_client_passkey::{AuthenticatorProvider, prompts};
+    use frontend_client::Client;
+    use client_passkey::{AuthenticatorProvider, prompts};
     let s = start().await;
-    s.svc.enable_passkeys(cryptiom_auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into()] });
+    s.svc.enable_passkeys(auth_passkey::RelyingParty { rp_id: "chat.example".into(), origins: vec!["https://chat.example".into()] });
     let (id_link, _) = links(&s);
     tokio::task::spawn_blocking(move || {
         let dir = std::env::temp_dir().join(format!("cryptiom-passkey-alone-test-{}", std::process::id()));
@@ -456,7 +456,7 @@ async fn a_passkey_alone_names_the_account_on_a_new_computer() {
         // `true` makes the software key claim it checked a PIN, which is what a passkey used alone must have.
         let soft = || SoftKey(Arc::new(std::sync::Mutex::new(webauthn_authenticator_rs::softpasskey::SoftPasskey::new(true))));
         let key = ResidentKey { inner: Some(soft()), ids: Default::default() };
-        let provider = |p: &ResidentKey| -> Box<dyn cryptiom_client::PasskeyProvider> { Box::new(AuthenticatorProvider::new(p.clone(), prompts().0, false)) };
+        let provider = |p: &ResidentKey| -> Box<dyn frontend_client::PasskeyProvider> { Box::new(AuthenticatorProvider::new(p.clone(), prompts().0, false)) };
         let (mut alice, _) = Client::create_account(&dir.join("one"), "pw", &id_link, "alice", "a long password", Some("welcome-code")).unwrap();
         alice.set_passkey_provider(provider(&key));
         alice.add_passkey().unwrap();

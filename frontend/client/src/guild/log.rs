@@ -34,7 +34,7 @@ impl<T: Transport> GuildServer<T> {
     }
 
     /// The realms this server trusts, with their keys.
-    pub fn realms(&mut self, s: &GuildSession) -> Result<Vec<(cryptiom_core::IssuerId, VerifyingKey)>> {
+    pub fn realms(&mut self, s: &GuildSession) -> Result<Vec<(shared_core::IssuerId, VerifyingKey)>> {
         if let Some(r) = &self.realm_cache {
             return Ok(r.clone());
         }
@@ -45,7 +45,7 @@ impl<T: Transport> GuildServer<T> {
             .map(|i| {
                 let issuer: [u8; 16] = i.get(0).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or_else(|| ClientError::BadReply("realm issuer".into()))?;
                 let key: [u8; 32] = i.get(1).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or_else(|| ClientError::BadReply("realm key".into()))?;
-                Ok((cryptiom_core::IssuerId::from_bytes(issuer), VerifyingKey::from_bytes(&key).map_err(|_| ClientError::BadReply("realm key".into()))?))
+                Ok((shared_core::IssuerId::from_bytes(issuer), VerifyingKey::from_bytes(&key).map_err(|_| ClientError::BadReply("realm key".into()))?))
             })
             .collect::<Result<Vec<_>>>()?;
         self.realm_cache = Some(list.clone());
@@ -54,7 +54,7 @@ impl<T: Transport> GuildServer<T> {
 
     /// An account's key log from another realm, fetched through this server and checked here: the realm's signed
     /// binding must verify under that realm's pinned key, and the log must replay and match the binding.
-    pub(super) fn foreign_log(&mut self, s: &GuildSession, account: &AccountRef, peers: &mut PeerKeys) -> Result<cryptiom_account_keys::AccountKeyLog> {
+    pub(super) fn foreign_log(&mut self, s: &GuildSession, account: &AccountRef, peers: &mut PeerKeys) -> Result<account_keys::AccountKeyLog> {
         let key = match peers.realm_key(&account.issuer) {
             Some(k) => k,
             None => {
@@ -65,11 +65,11 @@ impl<T: Transport> GuildServer<T> {
         };
         let r = check(self.call("GET", &format!("/v1/accounts/{}/{}/log", hex(account.issuer.as_bytes()), hex(account.subject.as_bytes())), Some(&s.token), &[])?, &[200])?;
         let v = dec(&r.body)?;
-        let binding = cryptiom_account_keys::AccountBinding::decode(v.get(0).and_then(Value::as_bytes).ok_or_else(|| ClientError::BadReply("binding".into()))?).map_err(|e| ClientError::BadReply(e.to_string()))?;
+        let binding = account_keys::AccountBinding::decode(v.get(0).and_then(Value::as_bytes).ok_or_else(|| ClientError::BadReply("binding".into()))?).map_err(|e| ClientError::BadReply(e.to_string()))?;
         binding.verify(&key).map_err(|_| ClientError::WrongServer("an account binding is not signed by its realm"))?;
         let Some(Value::Array(items)) = v.get(1) else { return Err(ClientError::BadReply("log".into())) };
-        let events = items.iter().map(|i| cryptiom_account_keys::LogEvent::decode(i.as_bytes().unwrap_or_default()).map_err(|e| ClientError::BadReply(e.to_string()))).collect::<Result<Vec<_>>>()?;
-        let log = cryptiom_account_keys::AccountKeyLog::from_events(events).map_err(|e| ClientError::BadReply(format!("an account log does not verify: {e}")))?;
+        let events = items.iter().map(|i| account_keys::LogEvent::decode(i.as_bytes().unwrap_or_default()).map_err(|e| ClientError::BadReply(e.to_string()))).collect::<Result<Vec<_>>>()?;
+        let log = account_keys::AccountKeyLog::from_events(events).map_err(|e| ClientError::BadReply(format!("an account log does not verify: {e}")))?;
         if binding.account != *account || binding.genesis_hash != log.genesis_hash() {
             return Err(ClientError::WrongServer("a binding is for a different log"));
         }

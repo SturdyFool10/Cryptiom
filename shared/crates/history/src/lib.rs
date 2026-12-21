@@ -7,16 +7,16 @@
 
 use std::collections::HashMap;
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, UtcMicros};
-use cryptiom_crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_group_keys::ces::{ChannelEpochSecret, matches_commit};
-use cryptiom_guild_state::HistoryPolicy;
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
+use shared_core::{AccountRef, ChannelId, DeviceId, UtcMicros};
+use crypto_suite::hpke::{self, HpkePublicKey, HpkeSecretKey, Sealed};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::CryptoError;
+use group_keys::ces::{ChannelEpochSecret, matches_commit};
+use guild_state::HistoryPolicy;
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, account_from_value, account_to_value, cbor};
 use thiserror::Error;
 
-use cryptiom_constants::shared::history::MAX_SHARE_LEN;
+use constants::shared::history::MAX_SHARE_LEN;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum HistoryError {
@@ -152,7 +152,7 @@ impl HistoryShare {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     struct Setup {
         sharer: SigningKey,

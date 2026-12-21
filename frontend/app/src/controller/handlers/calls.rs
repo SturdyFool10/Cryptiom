@@ -3,7 +3,7 @@
 use super::*;
 
 /// Does the command if it is one of these; hands it back if it is not.
-pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let send = env.send;
     match cmd {
         Command::JoinCall { guild, channel } => {

@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-delivery"
+name = "delivery"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-core = { workspace = true }
-cryptiom-eventing = { workspace = true }
-cryptiom-storage = { workspace = true }
+shared-core = { workspace = true }
+eventing = { workspace = true }
+storage = { workspace = true }
 thiserror = { workspace = true }

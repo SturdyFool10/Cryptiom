@@ -9,7 +9,7 @@
 //! RESUME after a drop. Every event is re-checked against who may read the channel right now before
 //! it is sent, so a removed member stops receiving immediately (fails closed).
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,14 +17,14 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Extension, State};
 use axum::response::Response;
-use cryptiom_core::{AccountRef, ChannelId, GuildId, UtcMicros};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::{kdf, random};
-use cryptiom_eventing::Event;
-use cryptiom_guild_service::Session;
-use cryptiom_sessions::Token;
-use cryptiom_storage::GuildBackend;
-use cryptiom_wire::{Obj, Reader, Value};
+use shared_core::{AccountRef, ChannelId, GuildId, UtcMicros};
+use crypto_suite::hash::sha256;
+use crypto_suite::{kdf, random};
+use eventing::Event;
+use guild_service::Session;
+use sessions::Token;
+use storage::GuildBackend;
+use wire::{Obj, Reader, Value};
 use tokio::sync::Notify;
 
 use crate::api::{ConnInfo, GatewayState};
@@ -32,8 +32,8 @@ use crate::frames::{DEFAULT_HEARTBEAT_MS, Frame, Op, RESUME_WINDOW_SECS, SUBPROT
 
 /// A session with no connection attached is dropped after this long (the resume window).
 const DETACHED_TTL: Duration = Duration::from_secs(RESUME_WINDOW_SECS);
-use cryptiom_constants::backend::gateway::ws::MAX_BUFFERED;
-use cryptiom_constants::backend::gateway::ws::MAX_SUBSCRIPTIONS;
+use constants::backend::gateway::ws::MAX_BUFFERED;
+use constants::backend::gateway::ws::MAX_SUBSCRIPTIONS;
 
 struct Inner {
     seq: u64,
@@ -140,7 +140,7 @@ fn spawn_pump<S: GuildBackend + 'static>(st: Arc<GatewayState<S>>, sess: Arc<WsS
                         }
                         Ok(Event::VoiceStateChanged { guild, channel, account, present, speaker, muted, deafened, hand_raised, server_muted, server_deafened, priority, live, camera }) => {
                             // Subscribers of the call or of its attached text channel hear about it, if they may see the call.
-                            let companion = cryptiom_guild_service::companion_id(&channel);
+                            let companion = guild_service::companion_id(&channel);
                             let wanted = {
                                 let i = sess.inner.lock_or_recover();
                                 i.subs.contains(&(guild, channel)) || i.subs.contains(&(guild, companion))

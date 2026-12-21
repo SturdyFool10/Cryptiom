@@ -86,18 +86,18 @@ impl Modal {
 impl ClientView {
     fn is_open(&self, m: Modal) -> bool {
         match m {
-            Modal::Font => self.font_picker.is_some(),
-            Modal::Link => self.link_pending.is_some(),
-            Modal::Report => self.report_draft.is_some(),
+            Modal::Font => self.text.font_picker.is_some(),
+            Modal::Link => self.text.link_pending.is_some(),
+            Modal::Report => self.overlays.report_draft.is_some(),
             Modal::Form => self.form.is_some(),
-            Modal::Pairing => self.pairing.is_some(),
-            Modal::Passkey => self.passkey.is_some(),
-            Modal::Color => self.color_dialog.is_some(),
-            Modal::Confirm => self.confirm.is_some(),
+            Modal::Pairing => self.security.pairing.is_some(),
+            Modal::Passkey => self.security.passkey.is_some(),
+            Modal::Color => self.profile.color_dialog.is_some(),
+            Modal::Confirm => self.overlays.confirm.is_some(),
             Modal::Encryption => self.enc_manager.is_some(),
-            Modal::PlainWarning => self.plain_pending.is_some(),
-            Modal::Viewer => self.viewer.is_some(),
-            Modal::Video => self.video.as_ref().is_some_and(|v| !v.mini),
+            Modal::PlainWarning => self.composer.plain_pending.is_some(),
+            Modal::Viewer => self.media.viewer.is_some(),
+            Modal::Video => self.media.video.as_ref().is_some_and(|v| !v.mini),
         }
     }
 
@@ -111,44 +111,44 @@ impl ClientView {
         match m {
             Modal::Font => {
                 self.clear("font.search");
-                self.font_picker = None;
+                self.text.font_picker = None;
             }
-            Modal::Link => self.link_pending = None,
+            Modal::Link => self.text.link_pending = None,
             Modal::Report => {
                 self.clear("report.note");
-                self.report_draft = None;
+                self.overlays.report_draft = None;
             }
             Modal::Form => {
                 self.form = None;
                 self.error = None;
             }
-            Modal::Pairing => self.pairing = None,
+            Modal::Pairing => self.security.pairing = None,
             Modal::Passkey => {
-                self.passkey = None;
-                self.qr_image = None;
+                self.security.passkey = None;
+                self.security.qr_image = None;
             }
-            Modal::Color => self.color_dialog = None,
+            Modal::Color => self.profile.color_dialog = None,
             Modal::Confirm => {
-                self.confirm = None;
-                self.confirm_duress = false;
+                self.overlays.confirm = None;
+                self.security.confirm_duress = false;
             }
             Modal::Encryption => self.enc_manager = None,
-            Modal::PlainWarning => self.plain_pending = None,
-            Modal::Viewer => self.viewer = None,
+            Modal::PlainWarning => self.composer.plain_pending = None,
+            Modal::Viewer => self.media.viewer = None,
             Modal::Video => {
-                self.video = None;
-                self.video_wait = None;
+                self.media.video = None;
+                self.media.video_wait = None;
             }
         }
     }
 
     /// Closes the popups that are not modals: a modal opening takes the screen, and they would otherwise sit under its dimming.
     pub(super) fn close_popups_for_modal(&mut self) {
-        self.menu = None;
-        self.person_card = None;
-        self.react_target = None;
-        self.chan_menu = None;
-        self.account_card_until = None;
+        self.overlays.menu = None;
+        self.overlays.person_card = None;
+        self.composer.react_target = None;
+        self.panels.chan_menu = None;
+        self.panels.account_card_until = None;
         if self.shell.search.is_some() {
             self.act(Action::CloseSearch);
         }
@@ -156,32 +156,32 @@ impl ClientView {
 
     /// Draws every open modal, bottom to top, and gives Escape to the top one.
     pub(super) fn modals(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let escape = self.escape;
+        let escape = self.inputs.escape;
         // Bring the stack in line with what is open: closed ones go, newly opened ones go on top.
         let open: Vec<Modal> = ALL.iter().copied().filter(|m| self.is_open(*m)).collect();
-        self.modal_host.stack.retain(|m| open.contains(m));
+        self.overlays.modal_host.stack.retain(|m| open.contains(m));
         for m in open {
-            if !self.modal_host.stack.contains(&m) {
-                self.modal_host.stack.push(m);
+            if !self.overlays.modal_host.stack.contains(&m) {
+                self.overlays.modal_host.stack.push(m);
             }
         }
-        let stack = self.modal_host.stack.clone();
+        let stack = self.overlays.modal_host.stack.clone();
         let top = stack.len().saturating_sub(1);
         let mut dismissed = None;
         for (i, kind) in stack.iter().copied().enumerate() {
             let (width, scrim_closes) = kind.shape();
             // The player fills the window by itself too, and handles Escape itself (it leaves fullscreen first).
             if kind == Modal::Video {
-                self.in_modal = true;
+                self.overlays.in_modal = true;
                 self.video_player(ui, t, UiLayer::Modal.z(0) + 20 * i as i16);
-                self.in_modal = false;
+                self.overlays.in_modal = false;
                 continue;
             }
             // The viewer fills the window by itself instead of sitting in a panel.
             if kind == Modal::Viewer {
-                self.in_modal = true;
+                self.overlays.in_modal = true;
                 self.image_viewer(ui, t, UiLayer::Modal.z(0) + 20 * i as i16);
-                self.in_modal = false;
+                self.overlays.in_modal = false;
                 if i == top && escape {
                     dismissed = Some(kind);
                 }
@@ -191,7 +191,7 @@ impl ClientView {
             // A click that opens a modal is also a click outside it: a modal only closes by a click once it has been drawn.
             let was_new = ui.is_new(kind.id());
             let was_dismissed = host_modal(ui, kind.id(), &style, i == top, |ui| {
-                self.in_modal = true;
+                self.overlays.in_modal = true;
                 match kind {
                     Modal::Font => self.font_body(ui, t),
                     Modal::Link => self.link_body(ui, t),
@@ -205,7 +205,7 @@ impl ClientView {
                     Modal::PlainWarning => self.plain_body(ui, t),
                     Modal::Viewer | Modal::Video => {}
                 }
-                self.in_modal = false;
+                self.overlays.in_modal = false;
             });
             if i == top && (escape || (was_dismissed && scrim_closes && !was_new)) {
                 // Said every time, with why: a dialog that closes by itself is told apart here from one that was told to close elsewhere.

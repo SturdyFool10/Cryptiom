@@ -5,28 +5,28 @@
 //! Every voice and stage channel has an attached text channel, so a call's chat is an ordinary
 //! encrypted channel that anyone who can see the call can read.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Mutex;
 
-use cryptiom_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, ProtocolError, UtcMicros};
-use cryptiom_eventing::Event;
-use cryptiom_guild_state::{ChannelKind, GuildState, Permissions};
-use cryptiom_rate_limit::{Operation, Request};
-use cryptiom_storage::GuildBackend;
-use cryptiom_voice::CallJoin;
-use cryptiom_voice::relay::MediaTicket;
+use shared_core::{AccountRef, ChannelId, DeviceId, ErrorCode, GuildId, ProtocolError, UtcMicros};
+use eventing::Event;
+use guild_state::{ChannelKind, GuildState, Permissions};
+use rate_limit::{Operation, Request};
+use storage::GuildBackend;
+use shared_voice::CallJoin;
+use shared_voice::relay::MediaTicket;
 
 use crate::service::{GuildService, Session};
 
-pub use cryptiom_constants::backend::guild_service::voice::MEDIA_SESSION_SECS;
+pub use constants::backend::guild_service::voice::MEDIA_SESSION_SECS;
 
 /// Where the media relay is and the key tickets are sealed to.
 #[derive(Clone)]
 pub struct MediaRelayInfo {
     /// `host:port` (UDP) that clients send media to.
     pub address: String,
-    pub public_key: cryptiom_crypto_suite::hpke::HpkePublicKey,
+    pub public_key: crypto_suite::hpke::HpkePublicKey,
 }
 
 /// What a participant needs to start sending and receiving media.
@@ -39,7 +39,7 @@ pub struct MediaGrant {
     pub session_until: UtcMicros,
 }
 
-pub use cryptiom_constants::backend::guild_service::voice::IDLE_TTL_MICROS;
+pub use constants::backend::guild_service::voice::IDLE_TTL_MICROS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Participant {
@@ -102,9 +102,9 @@ struct Inner {
     started: HashMap<(GuildId, ChannelId), UtcMicros>,
 }
 
-use cryptiom_constants::backend::guild_service::voice::MAX_MAIL;
-use cryptiom_constants::backend::guild_service::voice::MAX_RECIPIENTS;
-use cryptiom_constants::backend::guild_service::voice::MAX_SEALED_KEY;
+use constants::backend::guild_service::voice::MAX_MAIL;
+use constants::backend::guild_service::voice::MAX_RECIPIENTS;
+use constants::backend::guild_service::voice::MAX_SEALED_KEY;
 
 #[derive(Default)]
 pub struct VoiceRegistry {
@@ -219,7 +219,7 @@ impl<S: GuildBackend + 'static> GuildService<S> {
         use std::net::ToSocketAddrs;
         let Some(relay) = self.media_relay() else { return };
         let Some(addr) = relay.address.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return };
-        let datagram = cryptiom_voice::relay::revoke_datagram(self.installation_signing_key(), (*guild.as_bytes(), *channel.as_bytes()), slot, self.directory_public().now());
+        let datagram = shared_voice::relay::revoke_datagram(self.installation_signing_key(), (*guild.as_bytes(), *channel.as_bytes()), slot, self.directory_public().now());
         let bind = if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
         // Best effort: nothing to do about a failure but let the ticket run out.
         let _ = std::net::UdpSocket::bind(bind).and_then(|s| s.send_to(&datagram, addr));

@@ -1,7 +1,7 @@
-use cryptiom_core::ErrorCode;
-use cryptiom_crypto_suite::CryptoError;
-use cryptiom_group_keys::GroupKeyError;
-use cryptiom_wire::WireError;
+use shared_core::ErrorCode;
+use crypto_suite::CryptoError;
+use group_keys::GroupKeyError;
+use wire::WireError;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub enum MessagingError {
 impl MessagingError {
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::Wire(WireError::Cbor(cryptiom_wire::CborError::UnknownCriticalKey(_))) => ErrorCode::UnsupportedCriticalField,
+            Self::Wire(WireError::Cbor(wire::CborError::UnknownCriticalKey(_))) => ErrorCode::UnsupportedCriticalField,
             Self::BadSignature | Self::SignerMismatch => ErrorCode::InvalidSignature,
             Self::Crypto(c) => c.code(),
             _ => ErrorCode::Forbidden,

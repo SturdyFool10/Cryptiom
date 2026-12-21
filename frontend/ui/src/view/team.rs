@@ -2,8 +2,8 @@
 //! team's roles. Only people with a role there see it, and the server checks every action again, so hiding a button is a courtesy and
 //! not the lock.
 
-use cryptiom_client_model::SettingsPage;
-use cryptiom_client_model::app::{Command, TeamCommand, TeamSnap, team_rights};
+use client_model::SettingsPage;
+use client_model::app::{Command, TeamCommand, TeamSnap, team_rights};
 
 use super::typography::OptionKind;
 use super::*;
@@ -30,8 +30,8 @@ pub(super) struct TeamEdit {
     origins: usize,
 }
 
-use cryptiom_constants::frontend::ui::view::team::MAX_QUESTIONS;
-use cryptiom_constants::frontend::ui::view::team::MAX_ORIGINS;
+use constants::frontend::ui::view::team::MAX_QUESTIONS;
+use constants::frontend::ui::view::team::MAX_ORIGINS;
 
 impl ClientView {
     /// Whether this account has any part in running its identity server.
@@ -44,8 +44,8 @@ impl ClientView {
         self.cmd(Command::Team(TeamCommand::Refresh));
         self.set_field("team.days", "7");
         self.set_field("team.uses", "10");
-        self.team_edit.mode = None;
-        self.team_edit.passkeys_loaded = false;
+        self.profile.team_edit.mode = None;
+        self.profile.team_edit.passkeys_loaded = false;
     }
 
     pub(super) fn team_page(&mut self, ui: &mut Ui<'_>, t: &Theme) {
@@ -98,25 +98,25 @@ impl ClientView {
             ui.text("Loading...", &text(t, 13, true));
             return;
         };
-        if !self.team_edit.passkeys_loaded {
-            self.team_edit.passkeys_loaded = true;
-            self.team_edit.passkeys_on = current.enabled;
+        if !self.profile.team_edit.passkeys_loaded {
+            self.profile.team_edit.passkeys_loaded = true;
+            self.profile.team_edit.passkeys_on = current.enabled;
             // Off, the fields start from what this server's own address suggests, so turning them on is one click.
             let id = if current.enabled { current.rp_id.clone() } else { current.suggested_id.clone() };
             let origins = if current.enabled { current.origins.clone() } else { vec![current.suggested_origin.clone()] };
             self.set_field("team.pk.rp", &id);
-            self.team_edit.origins = origins.len().clamp(1, MAX_ORIGINS);
+            self.profile.team_edit.origins = origins.len().clamp(1, MAX_ORIGINS);
             for i in 0..MAX_ORIGINS {
                 self.set_field(&format!("team.pk.o.{i}"), origins.get(i).map_or("", String::as_str));
             }
         }
         let may_change = team.can(team_rights::TEAM);
         ui.text("A passkey is a security key or a phone that people add to their account. Once an account has one, signing in needs it as well as the password. People add theirs in Settings, Computers and sign-in.", &text(t, 13, true));
-        let on = self.team_edit.passkeys_on;
+        let on = self.profile.team_edit.passkeys_on;
         if self.option_row(ui, t, "team.pk.on", ("Let people use passkeys", Some("When this is off, nobody can add a passkey, and an account that already has one cannot sign in until passkeys are turned on again for the same domain.")), on, OptionKind::Checkbox) && may_change {
-            self.team_edit.passkeys_on = !on;
+            self.profile.team_edit.passkeys_on = !on;
         }
-        if self.team_edit.passkeys_on {
+        if self.profile.team_edit.passkeys_on {
             {
                 let _line = ui.element(&ElementDesc::new().id("team.pk.rp.line".into()).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
                 ui.text("Domain (relying-party id)", &text(t, 14, false));
@@ -131,34 +131,34 @@ impl ClientView {
                 ui.text("Accepted origins", &text(t, 14, false));
                 self.info_icon(ui, t, "team.pk.origins", "Where a passkey may be made and used from: https:// and the domain above (or a subdomain of it), or an app's own identity such as android:apk-key-hash:... for a phone app. Up to 8.");
             }
-            for i in 0..self.team_edit.origins {
+            for i in 0..self.profile.team_edit.origins {
                 self.field(ui, t, &format!("team.pk.o.{i}"), &current.suggested_origin, false);
             }
             if may_change {
-                if self.team_edit.origins < MAX_ORIGINS && button(ui, t, "team.pk.o.add", "Add an origin", false) {
-                    self.team_edit.origins += 1;
+                if self.profile.team_edit.origins < MAX_ORIGINS && button(ui, t, "team.pk.o.add", "Add an origin", false) {
+                    self.profile.team_edit.origins += 1;
                 }
-                if self.team_edit.origins > 1 && button(ui, t, "team.pk.o.remove", "Remove the last origin", false) {
-                    self.team_edit.origins -= 1;
-                    self.set_field(&format!("team.pk.o.{}", self.team_edit.origins), "");
+                if self.profile.team_edit.origins > 1 && button(ui, t, "team.pk.o.remove", "Remove the last origin", false) {
+                    self.profile.team_edit.origins -= 1;
+                    self.set_field(&format!("team.pk.o.{}", self.profile.team_edit.origins), "");
                 }
             }
         }
-        let rp_id = if self.team_edit.passkeys_on { self.value("team.pk.rp").trim().to_owned() } else { String::new() };
-        let origins: Vec<String> = if self.team_edit.passkeys_on { (0..self.team_edit.origins).map(|i| self.value(&format!("team.pk.o.{i}")).trim().to_owned()).filter(|o| !o.is_empty()).collect() } else { Vec::new() };
+        let rp_id = if self.profile.team_edit.passkeys_on { self.value("team.pk.rp").trim().to_owned() } else { String::new() };
+        let origins: Vec<String> = if self.profile.team_edit.passkeys_on { (0..self.profile.team_edit.origins).map(|i| self.value(&format!("team.pk.o.{i}")).trim().to_owned()).filter(|o| !o.is_empty()).collect() } else { Vec::new() };
         let (enabled, saved_origins): (bool, Vec<String>) = (current.enabled, current.origins.iter().map(|o| o.trim().to_owned()).collect());
-        let changed = self.team_edit.passkeys_on != enabled || (self.team_edit.passkeys_on && (!rp_id.eq_ignore_ascii_case(&current.rp_id) || origins != saved_origins));
+        let changed = self.profile.team_edit.passkeys_on != enabled || (self.profile.team_edit.passkeys_on && (!rp_id.eq_ignore_ascii_case(&current.rp_id) || origins != saved_origins));
         // Say what a change costs before it is made.
-        if enabled && !self.team_edit.passkeys_on {
+        if enabled && !self.profile.team_edit.passkeys_on {
             ui.text("Turning passkeys off locks out every account that has one, until they are turned on again with the same domain.", &text(t, 12, true));
-        } else if enabled && self.team_edit.passkeys_on && !rp_id.eq_ignore_ascii_case(&current.rp_id) {
+        } else if enabled && self.profile.team_edit.passkeys_on && !rp_id.eq_ignore_ascii_case(&current.rp_id) {
             ui.text("A different domain makes every passkey made under the old one useless.", &text(t, 12, true));
         }
         if may_change {
-            let label = if !changed { "Saved" } else if !self.team_edit.passkeys_on { "Turn passkeys off" } else if enabled { "Save passkey settings" } else { "Turn passkeys on" };
+            let label = if !changed { "Saved" } else if !self.profile.team_edit.passkeys_on { "Turn passkeys off" } else if enabled { "Save passkey settings" } else { "Turn passkeys on" };
             if button(ui, t, "team.passkeys.save", label, changed) && changed {
                 self.error = None;
-                self.cmd(Command::Team(TeamCommand::SetPasskeys { enabled: self.team_edit.passkeys_on, rp_id, origins }));
+                self.cmd(Command::Team(TeamCommand::SetPasskeys { enabled: self.profile.team_edit.passkeys_on, rp_id, origins }));
             }
         } else {
             ui.text("Only the people who run the team can change this.", &text(t, 12, true));
@@ -167,21 +167,21 @@ impl ClientView {
 
     fn team_codes(&mut self, ui: &mut Ui<'_>, t: &Theme, team: &TeamSnap) {
         ui.text("A code lets people register on this server when it is invite-only. Pick how long it works and how many people may use it, or leave either one open.", &text(t, 13, true));
-        if self.option_row(ui, t, "team.forever", ("Never expires", None), self.team_edit.code_forever, OptionKind::Checkbox) {
-            self.team_edit.code_forever = !self.team_edit.code_forever;
+        if self.option_row(ui, t, "team.forever", ("Never expires", None), self.profile.team_edit.code_forever, OptionKind::Checkbox) {
+            self.profile.team_edit.code_forever = !self.profile.team_edit.code_forever;
         }
-        if !self.team_edit.code_forever {
+        if !self.profile.team_edit.code_forever {
             self.field(ui, t, "team.days", "Days it works (1 to 365)", false);
         }
-        if self.option_row(ui, t, "team.unlimited", ("Any number of people may use it", None), self.team_edit.code_unlimited, OptionKind::Checkbox) {
-            self.team_edit.code_unlimited = !self.team_edit.code_unlimited;
+        if self.option_row(ui, t, "team.unlimited", ("Any number of people may use it", None), self.profile.team_edit.code_unlimited, OptionKind::Checkbox) {
+            self.profile.team_edit.code_unlimited = !self.profile.team_edit.code_unlimited;
         }
-        if !self.team_edit.code_unlimited {
+        if !self.profile.team_edit.code_unlimited {
             self.field(ui, t, "team.uses", "How many people may use it (1 to 10000)", false);
         }
         if button(ui, t, "team.make_code", "Make a code", true) {
-            let days = if self.team_edit.code_forever { Ok(0) } else { self.value("team.days").trim().parse::<u32>().ok().filter(|d| *d > 0).ok_or(()) };
-            let uses = if self.team_edit.code_unlimited { Ok(0) } else { self.value("team.uses").trim().parse::<u32>().ok().filter(|u| *u > 0).ok_or(()) };
+            let days = if self.profile.team_edit.code_forever { Ok(0) } else { self.value("team.days").trim().parse::<u32>().ok().filter(|d| *d > 0).ok_or(()) };
+            let uses = if self.profile.team_edit.code_unlimited { Ok(0) } else { self.value("team.uses").trim().parse::<u32>().ok().filter(|u| *u > 0).ok_or(()) };
             match (days, uses) {
                 (Ok(days), Ok(uses)) => {
                     self.error = None;
@@ -204,14 +204,14 @@ impl ClientView {
             ui.text("Loading...", &text(t, 13, true));
             return;
         };
-        if self.team_edit.mode.is_none() {
-            self.team_edit.mode = Some(current.mode.clone());
-            self.team_edit.questions = current.questions.len();
+        if self.profile.team_edit.mode.is_none() {
+            self.profile.team_edit.mode = Some(current.mode.clone());
+            self.profile.team_edit.questions = current.questions.len();
             for i in 0..MAX_QUESTIONS {
                 self.set_field(&format!("team.q.{i}"), current.questions.get(i).map_or("", String::as_str));
             }
         }
-        let mode = self.team_edit.mode.clone().unwrap_or_default();
+        let mode = self.profile.team_edit.mode.clone().unwrap_or_default();
         let may_change = team.can(team_rights::TEAM);
         ui.text("Who can make an account on this identity server.", &text(t, 13, true));
         for (id, label, hint) in [
@@ -220,25 +220,25 @@ impl ClientView {
             ("approval", "Approval", "Anyone can ask to join, and someone on the team lets them in."),
         ] {
             if self.option_row(ui, t, &format!("team.mode.{id}"), (label, Some(hint)), mode == id, OptionKind::Radio) && may_change {
-                self.team_edit.mode = Some(id.to_owned());
+                self.profile.team_edit.mode = Some(id.to_owned());
             }
         }
         if mode == "approval" {
             ui.text("Application form (optional). Leave it empty and people just ask. Otherwise they answer these questions, and you read the answers next to the request. The server can read the answers.", &text(t, 13, true));
-            for i in 0..self.team_edit.questions {
+            for i in 0..self.profile.team_edit.questions {
                 self.field(ui, t, &format!("team.q.{i}"), &format!("Question {}", i + 1), false);
             }
             if may_change {
-                if self.team_edit.questions < MAX_QUESTIONS && button(ui, t, "team.q.add", "Add a question", false) {
-                    self.team_edit.questions += 1;
+                if self.profile.team_edit.questions < MAX_QUESTIONS && button(ui, t, "team.q.add", "Add a question", false) {
+                    self.profile.team_edit.questions += 1;
                 }
-                if self.team_edit.questions > 0 && button(ui, t, "team.q.remove", "Remove the last question", false) {
-                    self.team_edit.questions -= 1;
-                    self.set_field(&format!("team.q.{}", self.team_edit.questions), "");
+                if self.profile.team_edit.questions > 0 && button(ui, t, "team.q.remove", "Remove the last question", false) {
+                    self.profile.team_edit.questions -= 1;
+                    self.set_field(&format!("team.q.{}", self.profile.team_edit.questions), "");
                 }
             }
         }
-        let questions: Vec<String> = if mode == "approval" { (0..self.team_edit.questions).map(|i| self.value(&format!("team.q.{i}")).trim().to_owned()).filter(|q| !q.is_empty()).collect() } else { current.questions.clone() };
+        let questions: Vec<String> = if mode == "approval" { (0..self.profile.team_edit.questions).map(|i| self.value(&format!("team.q.{i}")).trim().to_owned()).filter(|q| !q.is_empty()).collect() } else { current.questions.clone() };
         let changed = mode != current.mode || questions != current.questions;
         if may_change {
             if button(ui, t, "team.registration.save", if changed { "Save how people join" } else { "Saved" }, changed) && changed {
@@ -275,7 +275,7 @@ impl ClientView {
 
     /// Everyone registered on the server, searched and paged, with what the team may do to each; and the same by name for someone not in view.
     fn team_accounts(&mut self, ui: &mut Ui<'_>, t: &Theme, team: &TeamSnap) {
-        use cryptiom_client_model::app::USERS_PAGE;
+        use client_model::app::USERS_PAGE;
         ui.text("Everyone registered on this server, newest first. You can only act on people who rank below you, never the owner.", &text(t, 13, true));
         {
             let _row = ui.element(&ElementDesc::new().id("team.users.search".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
@@ -283,7 +283,7 @@ impl ClientView {
             go |= button(ui, t, "team.users.go", "Search", true);
             if go {
                 let query = self.value("team.users.q");
-                self.team_edit.confirm = None;
+                self.profile.team_edit.confirm = None;
                 self.cmd(Command::Team(TeamCommand::Users { query, offset: 0 }));
             }
         }
@@ -311,31 +311,31 @@ impl ClientView {
             let account = u.account.clone();
             let (to_do, label) = if u.status == "suspended" { ("unsuspend", "Restore") } else { ("suspend", "Suspend") };
             if u.status != "pending" && button(ui, t, &format!("team.user.{account}.{to_do}"), label, false) {
-                self.team_edit.confirm = None;
+                self.profile.team_edit.confirm = None;
                 self.cmd(Command::Team(TeamCommand::Act { who: account.clone(), action: to_do.into() }));
             }
             for (action, ask, sure, danger) in [("delete", "Delete", "Delete for good: yes", false), ("owner", "Make owner", "Hand the server over: yes", team.owner && u.status == "active")] {
                 if action == "owner" && !danger {
                     continue;
                 }
-                if self.team_edit.confirm.as_ref().is_some_and(|(a, w)| *a == account && w == action) {
+                if self.profile.team_edit.confirm.as_ref().is_some_and(|(a, w)| *a == account && w == action) {
                     if button(ui, t, &format!("team.user.{account}.{action}.sure"), sure, true) {
-                        self.team_edit.confirm = None;
+                        self.profile.team_edit.confirm = None;
                         self.cmd(Command::Team(if action == "delete" { TeamCommand::Act { who: account.clone(), action: "delete".into() } } else { TeamCommand::TransferOwner { who: account.clone() } }));
                     }
                 } else if button(ui, t, &format!("team.user.{account}.{action}"), ask, false) {
-                    self.team_edit.confirm = Some((account.clone(), action.to_owned()));
+                    self.profile.team_edit.confirm = Some((account.clone(), action.to_owned()));
                 }
             }
         }
         {
             let _row = ui.element(&ElementDesc::new().id("team.users.pages".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if team.users_offset > 0 && button(ui, t, "team.users.prev", "Previous", false) {
-                self.team_edit.confirm = None;
+                self.profile.team_edit.confirm = None;
                 self.cmd(Command::Team(TeamCommand::Users { query: team.users_query.clone(), offset: team.users_offset.saturating_sub(USERS_PAGE) }));
             }
             if to < team.users_total && button(ui, t, "team.users.next", "Next", false) {
-                self.team_edit.confirm = None;
+                self.profile.team_edit.confirm = None;
                 self.cmd(Command::Team(TeamCommand::Users { query: team.users_query.clone(), offset: team.users_offset + USERS_PAGE }));
             }
         }
@@ -345,17 +345,17 @@ impl ClientView {
         let who = self.value("team.who").trim().to_owned();
         for (id, label, action) in [("suspend", "Suspend", "suspend"), ("restore", "Restore", "unsuspend")] {
             if button(ui, t, &format!("team.account.{id}"), label, false) && !who.is_empty() {
-                self.team_edit.confirm_delete = false;
+                self.profile.team_edit.confirm_delete = false;
                 self.cmd(Command::Team(TeamCommand::Act { who: who.clone(), action: action.into() }));
             }
         }
-        if self.team_edit.confirm_delete {
+        if self.profile.team_edit.confirm_delete {
             if button(ui, t, "team.account.delete_sure", "Delete for good: yes", true) && !who.is_empty() {
-                self.team_edit.confirm_delete = false;
+                self.profile.team_edit.confirm_delete = false;
                 self.cmd(Command::Team(TeamCommand::Act { who, action: "delete".into() }));
             }
         } else if button(ui, t, "team.account.delete", "Delete", false) {
-            self.team_edit.confirm_delete = true;
+            self.profile.team_edit.confirm_delete = true;
         }
     }
 
@@ -367,8 +367,8 @@ impl ClientView {
             let _row = ui.element(&ElementDesc::new().id(format!("team.role.{}", r.id)).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             ui.text(&format!("{} (rank {})", r.name, r.rank), &text(t, 14, false));
             if button(ui, t, &format!("team.role.edit.{}", r.id), "Edit", false) {
-                self.team_edit.role = Some(r.id.clone());
-                self.team_edit.rights = r.rights;
+                self.profile.team_edit.role = Some(r.id.clone());
+                self.profile.team_edit.rights = r.rights;
                 self.set_field("team.role.name", &r.name);
                 self.set_field("team.role.rank", &r.rank.to_string());
             }
@@ -376,32 +376,32 @@ impl ClientView {
                 self.cmd(Command::Team(TeamCommand::RemoveRole { id: r.id.clone() }));
             }
         }
-        ui.text(if self.team_edit.role.is_some() { "Change this role" } else { "Make a role" }, &text(t, 14, false));
+        ui.text(if self.profile.team_edit.role.is_some() { "Change this role" } else { "Make a role" }, &text(t, 14, false));
         self.field(ui, t, "team.role.name", "Role name", false);
         self.field(ui, t, "team.role.rank", "Rank (higher is above; it must be below your own)", false);
         for (bit, label) in team_rights::LIST {
             let held = team.can(bit);
-            let on = self.team_edit.rights & bit != 0;
+            let on = self.profile.team_edit.rights & bit != 0;
             if self.option_row(ui, t, &format!("team.right.{bit}"), (label, if held { None } else { Some("You do not hold this, so you cannot give it") }), on, OptionKind::Checkbox) && held {
-                self.team_edit.rights ^= bit;
+                self.profile.team_edit.rights ^= bit;
             }
         }
-        if button(ui, t, "team.role.save", if self.team_edit.role.is_some() { "Save the role" } else { "Make the role" }, true) {
+        if button(ui, t, "team.role.save", if self.profile.team_edit.role.is_some() { "Save the role" } else { "Make the role" }, true) {
             match self.value("team.role.rank").trim().parse::<u32>() {
                 Ok(rank) => {
                     self.error = None;
-                    let id = self.team_edit.role.take();
-                    self.cmd(Command::Team(TeamCommand::SaveRole { id, name: self.value("team.role.name"), rights: self.team_edit.rights, rank }));
-                    self.team_edit.rights = 0;
+                    let id = self.profile.team_edit.role.take();
+                    self.cmd(Command::Team(TeamCommand::SaveRole { id, name: self.value("team.role.name"), rights: self.profile.team_edit.rights, rank }));
+                    self.profile.team_edit.rights = 0;
                     self.set_field("team.role.name", "");
                     self.set_field("team.role.rank", "");
                 }
                 Err(_) => self.error = Some("A rank is a whole number.".into()),
             }
         }
-        if self.team_edit.role.is_some() && button(ui, t, "team.role.cancel", "Cancel", false) {
-            self.team_edit.role = None;
-            self.team_edit.rights = 0;
+        if self.profile.team_edit.role.is_some() && button(ui, t, "team.role.cancel", "Cancel", false) {
+            self.profile.team_edit.role = None;
+            self.profile.team_edit.rights = 0;
         }
         self.status(ui, t);
     }

@@ -1,6 +1,6 @@
 //! Tests with made-up pictures: no camera is ever turned on.
 
-use cryptiom_client_model::video::{EncoderPreference, Engine, Video, VideoFormat};
+use client_model::video::{EncoderPreference, Engine, Video, VideoFormat};
 
 use crate::convert::{fit, jpeg_to_yuv, nv12_to_yuv, rgb_to_yuv, scale, yuv_to_picture, yuyv_to_yuv};
 use crate::decode::Decoder;

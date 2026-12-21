@@ -1,0 +1,29 @@
+[package]
+name = "client-media"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+client-base = { workspace = true }
+frontend-isolation = { workspace = true }
+constants = { workspace = true }
+flacenc = { workspace = true }
+claxon = { workspace = true }
+client-model = { workspace = true }
+webcam = { workspace = true }
+zeroize = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+sturdy = { workspace = true }
+opus = { workspace = true }
+symphonia = { workspace = true }
+shared-voice = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }

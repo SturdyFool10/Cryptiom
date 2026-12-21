@@ -1,21 +1,21 @@
 //! The standalone voice media relay process (RFC 0001 sections 16.1 and 19.1).
 //!
-//! A UDP socket around `cryptiom_voice::relay::Relay`. It forwards opaque, end-to-end encrypted media
+//! A UDP socket around `shared_voice::relay::Relay`. It forwards opaque, end-to-end encrypted media
 //! between the people in one call and keeps no state on disk besides its own key.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::Context;
-use cryptiom_configuration::{Config, secrets};
-use cryptiom_core::UtcMicros;
-use cryptiom_crypto_suite::hpke;
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_voice::relay::{MAX_DATAGRAM, Relay, RelayConfig};
+use configuration::{Config, secrets};
+use shared_core::UtcMicros;
+use crypto_suite::hpke;
+use crypto_suite::sign::VerifyingKey;
+use shared_voice::relay::{MAX_DATAGRAM, Relay, RelayConfig};
 use tokio::net::UdpSocket;
 
 fn unhex32(s: &str) -> Option<[u8; 32]> {
-    cryptiom_core::hex::decode_array(s)
+    shared_core::hex::decode_array(s)
 }
 
 /// The relay's public key as the hex a Guild Server's `[guild.media_relay]` takes.
@@ -55,8 +55,8 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     serve(socket, relay, async { let _ = tokio::signal::ctrl_c().await; }).await
 }
 
-use cryptiom_constants::backend::server_runtime::relay::REPORT_EVERY;
-use cryptiom_constants::backend::server_runtime::relay::OVERLOADED_AT;
+use constants::backend::server_runtime::relay::REPORT_EVERY;
+use constants::backend::server_runtime::relay::OVERLOADED_AT;
 
 /// The receive loop, split out so tests can drive it on a loopback socket.
 pub async fn serve(socket: UdpSocket, mut relay: Relay, stop: impl std::future::Future<Output = ()>) -> anyhow::Result<()> {
@@ -104,8 +104,8 @@ pub async fn serve(socket: UdpSocket, mut relay: Relay, stop: impl std::future::
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_crypto_suite::sign::SigningKey;
-    use cryptiom_voice::relay::{Inbound, MediaClient, MediaTicket};
+    use crypto_suite::sign::SigningKey;
+    use shared_voice::relay::{Inbound, MediaClient, MediaTicket};
 
     /// Two clients talk through a real UDP socket and the relay loop.
     #[tokio::test]

@@ -16,7 +16,7 @@ impl<T: Transport> GuildServer<T> {
         let ces = &ch.epochs.get(&epoch).ok_or_else(|| local(format!("this device has no keys for epoch {epoch} of the channel, so it cannot publish it")))?.ces;
         let (_, root_pk) = ch.group.shard_root_keypair(dev).map_err(local)?;
         let group_info = ch.group.group_info(dev).map_err(local)?;
-        let tree_hash = cryptiom_crypto_suite::hash::sha256(&group_info);
+        let tree_hash = crypto_suite::hash::sha256(&group_info);
         // The shard commit carries no ces_commit: the epoch record that follows is what advances the epoch.
         self.submit_event(s, me, state, EventBody::ShardCommit { channel_id: ch.channel, shard_id: 0, shard_epoch: epoch, tree_hash, ces_commit: None, root_key: Some(root_pk.to_bytes()) })?;
         let rec = ChannelEpochRecord::build(&me.device, me.account, ces, ch.channel, epoch, UtcMicros::now(), vec![ShardTarget { shard_id: 0, shard_epoch: epoch, tree_hash, recipients: Recipients::Root(root_pk) }]).map_err(local)?;

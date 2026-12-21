@@ -6,7 +6,7 @@ impl Client {
     /// Adds a custom emoji (a picture) or a soundboard sound. There is no limit on how many a guild has. The file is checked here first: a
     /// picture must be what its extension says, and a sound must be one this app can play.
     pub fn add_expression(&mut self, guild: &GuildId, sound: bool, name: &str, file_name: &str, bytes: Vec<u8>) -> Result<()> {
-        use cryptiom_guild_state::{Expression, ExpressionKind};
+        use guild_state::{Expression, ExpressionKind};
         let kind = if sound { ExpressionKind::Sound } else { ExpressionKind::Emoji };
         let name = name.trim().trim_matches(':');
         if !Expression::valid_name(name) {
@@ -29,10 +29,10 @@ impl Client {
         } else {
             image_media_type(&bytes).ok_or_else(|| local("an emoji is a PNG, JPEG, GIF or WebP picture"))?
         };
-        let hash = cryptiom_attachments::sign_only_digest(&bytes);
+        let hash = shared_attachments::sign_only_digest(&bytes);
         let gi = self.index(guild)?;
         self.with_retry(gi, |c| c.with_conn(gi, |conn, session, _| conn.upload_expression(session, guild, &hash, &bytes)))?;
-        let id: [u8; 16] = cryptiom_crypto_suite::random::array().map_err(local)?;
+        let id: [u8; 16] = crypto_suite::random::array().map_err(local)?;
         let expression = Expression { id, kind, name: name.to_owned(), media_type: media_type.to_owned(), hash, size: bytes.len() as u64 };
         self.guild_event(guild, EventBody::ExpressionUpsert { expression })?;
         self.expression_files.insert(hex(&hash), std::sync::Arc::new(bytes));
@@ -43,17 +43,17 @@ impl Client {
     pub fn rename_expression(&mut self, guild: &GuildId, id: &str, name: &str) -> Result<()> {
         let old = self.guild_expression(guild, id)?;
         let name = name.trim().trim_matches(':');
-        if !cryptiom_guild_state::Expression::valid_name(name) {
+        if !guild_state::Expression::valid_name(name) {
             return Err(local("a name is 2 to 32 letters, digits or underscores"));
         }
-        self.guild_event(guild, EventBody::ExpressionUpsert { expression: cryptiom_guild_state::Expression { name: name.to_owned(), ..old } })
+        self.guild_event(guild, EventBody::ExpressionUpsert { expression: guild_state::Expression { name: name.to_owned(), ..old } })
     }
 
     pub fn delete_expression(&mut self, guild: &GuildId, id: &str) -> Result<()> {
         self.guild_event(guild, EventBody::ExpressionDelete { expression_id: unhex(id)? })
     }
 
-    pub(super) fn guild_expression(&mut self, guild: &GuildId, id: &str) -> Result<cryptiom_guild_state::Expression> {
+    pub(super) fn guild_expression(&mut self, guild: &GuildId, id: &str) -> Result<guild_state::Expression> {
         let gi = self.index(guild)?;
         let id: [u8; 16] = unhex(id)?;
         self.with_conn(gi, |conn, session, c| Ok(conn.state(session, guild, &mut c.ident, &mut c.peers)?.expressions().into_iter().find(|(e, _)| e.id == id).map(|(e, _)| e.clone())))?.ok_or_else(|| local("no such emoji or sound"))

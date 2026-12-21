@@ -1,7 +1,7 @@
 //! The Home page when no conversation is open: the people you ignore and block, and reports (the ones you sent, and for
 //! moderators the ones sent to you, with every check that was made on what they show). Also the dialog for reporting a message.
 
-use cryptiom_client_model::app::{Command, REPORT_REASONS, ReportItemSnap, ReportSnap, date_time};
+use client_model::app::{Command, REPORT_REASONS, ReportItemSnap, ReportSnap, date_time};
 
 use super::*;
 
@@ -31,14 +31,14 @@ impl ClientView {
         {
             let _row = ui.element(&ElementDesc::new().id("manage.tabs".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
             for (tab, id, label) in [(Tab::Ignored, "manage.tab.ignored", "Ignored"), (Tab::Blocked, "manage.tab.blocked", "Blocked"), (Tab::Reports, "manage.tab.reports", "Reports")] {
-                let active = self.manage_tab == tab;
+                let active = self.overlays.manage_tab == tab;
                 let hot = ui.hovered(id);
                 {
                     let _b = ui.element(&ElementDesc::new().id(id.to_owned()).width(Sizing::Grow).height(Sizing::Fixed(34.0)).background(c(if active { t.accent } else if hot { t.hover } else { t.raised })).corner_radius(CornerRadius::all(6.0)).align(ChildAlignment::center()).cursor(HAND));
                     ui.text(label, &TextStyle { color: c(if active { t.accent_text } else { t.text }), font_size: 14, ..TextStyle::default() });
                 }
                 if ui.clicked(id) {
-                    self.manage_tab = tab;
+                    self.overlays.manage_tab = tab;
                     if tab == Tab::Reports {
                         self.cmd(Command::RefreshReports);
                     }
@@ -46,7 +46,7 @@ impl ClientView {
             }
         }
         let _body = ui.element(&ElementDesc::new().id("manage.body".into()).width(Sizing::Grow).height(Sizing::Grow).direction(Direction::TopToBottom).child_gap(10).clip(Clip::vertical()));
-        match self.manage_tab {
+        match self.overlays.manage_tab {
             Tab::Ignored => self.people_tab(ui, t, false),
             Tab::Blocked => self.people_tab(ui, t, true),
             Tab::Reports => self.reports_tab(ui, t),
@@ -83,7 +83,7 @@ impl ClientView {
 
     /// Reports to review (for moderators), and the ones you sent.
     fn reports_tab(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let moderator = self.snapshot.guilds.iter().any(|g| g.can(cryptiom_client_model::app::perm::MODERATE_REPORTS));
+        let moderator = self.snapshot.guilds.iter().any(|g| g.can(client_model::app::perm::MODERATE_REPORTS));
         if moderator {
             ui.text("Reports to review", &text(t, 20, false));
             ui.text("Each report shows the message with every check made on it by this computer, not on the reporter's word. A message nobody here could read is also shown in place in its channel, with a lock that says it was shown by a report.", &text(t, 13, true));
@@ -137,7 +137,7 @@ impl ClientView {
         {
             let _row = ui.element(&ElementDesc::new().id(format!("report.{index}.buttons")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
             if button(ui, t, &format!("report.{index}.dismiss"), "Dismiss report", false) {
-                self.confirm = Some(menu::ask("Dismiss this report? It is removed for every moderator. Messages it made visible go back to being unreadable for those who could not read them.".to_owned(), Command::DismissReport { guild: r.guild.clone(), report: r.id.clone() }));
+                self.overlays.confirm = Some(menu::ask("Dismiss this report? It is removed for every moderator. Messages it made visible go back to being unreadable for those who could not read them.".to_owned(), Command::DismissReport { guild: r.guild.clone(), report: r.id.clone() }));
             }
         }
     }
@@ -166,7 +166,7 @@ impl ClientView {
 
     /// The report dialog's body: what will be shared, the reason, an optional note.
     pub(super) fn report_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(d) = &self.report_draft else { return };
+        let Some(d) = &self.overlays.report_draft else { return };
         let (guild, channel, message, who, preview, mut reason) = (d.guild.clone(), d.channel.clone(), d.message.clone(), d.who.clone(), d.preview.clone(), d.reason);
         ui.text("Report this message", &text(t, 20, false));
         ui.text("The moderators of this server will be able to read this message, even though it was not encrypted for them, and they will see that you reported it. They can check that it is really what the sender sent. Nothing else of yours is shared.", &text(t, 13, true));
@@ -204,14 +204,14 @@ impl ClientView {
                 let note = self.value("report.note");
                 self.cmd(Command::ReportMessage { guild, channel, message, reason: REPORT_REASONS.get(reason).copied().unwrap_or("Something else").to_owned(), note });
                 self.clear("report.note");
-                self.report_draft = None;
+                self.overlays.report_draft = None;
             }
             Some(false) => {
                 self.clear("report.note");
-                self.report_draft = None;
+                self.overlays.report_draft = None;
             }
             None => {
-                if let Some(d) = &mut self.report_draft {
+                if let Some(d) = &mut self.overlays.report_draft {
                     d.reason = reason;
                 }
             }

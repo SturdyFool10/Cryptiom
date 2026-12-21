@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use cryptiom_guild_state::DeviceKeys;
+use guild_state::DeviceKeys;
 
 use super::*;
 use crate::guild::{LogCheck, compare_logs};
@@ -34,7 +34,7 @@ pub(crate) struct Hints {
 struct Checked;
 
 impl DeviceKeys for Checked {
-    fn device_key(&self, _: &AccountRef, _: &cryptiom_core::DeviceId) -> Option<cryptiom_crypto_suite::sign::VerifyingKey> {
+    fn device_key(&self, _: &AccountRef, _: &shared_core::DeviceId) -> Option<crypto_suite::sign::VerifyingKey> {
         None
     }
 

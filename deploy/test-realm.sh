@@ -2,7 +2,7 @@
 # Runs a throwaway realm (identity server), guild host and voice relay on this machine, as three processes, and keeps them
 # running until you stop this script (Ctrl-C). Prints the two links to paste into the app and a registration code.
 #
-#   deploy/test-realm.sh [target-dir]       (release binaries; `cargo build --release -p cryptiom-identity-server -p cryptiom-guild-server -p cryptiom-voice-relay` first)
+#   deploy/test-realm.sh [target-dir]       (release binaries; `cargo build --release -p identity-server -p guild-server -p voice-relay` first)
 # State is kept in $CRYPTIOM_TEST_DIR (default ~/.cache/cryptiom-testrealm) between runs, so the links and accounts survive a restart.
 # CRYPTIOM_PROFILE=debug uses the debug binaries (the same without `--release`).
 # Set CRYPTIOM_TEST_FRESH=1 to start from nothing (new links).

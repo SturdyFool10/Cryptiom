@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use cryptiom_crypto_suite::aead::{self, AeadKey};
-use cryptiom_crypto_suite::passphrase::{Argon2Params, KEY_FILE_PARAMS, derive_key};
-use cryptiom_crypto_suite::random;
+use crypto_suite::aead::{self, AeadKey};
+use crypto_suite::passphrase::{Argon2Params, KEY_FILE_PARAMS, derive_key};
+use crypto_suite::random;
 use serde::{Deserialize, Serialize};
 
 use crate::{ClientError, Result};
 
-use cryptiom_constants::frontend::client::profile::MAGIC;
+use constants::frontend::client::profile::MAGIC;
 
 fn bad(m: impl std::fmt::Display) -> ClientError {
     ClientError::Local(m.to_string())
@@ -84,14 +84,14 @@ pub struct StoredMessage {
     pub thread: String,
     /// Set when this message is a poll (its text is the question).
     #[serde(default)]
-    pub poll: Option<StoredPoll>,
+    pub poll: Option<Box<StoredPoll>>,
     /// Each person's latest vote on this poll.
     #[serde(default)]
     pub votes: Vec<StoredVote>,
     /// Set for a row that is not a message but something the channel's members told each other (an event's place, a thread's name and
     /// members). Such rows are kept with the history, so they come and go with it, but are never shown as messages.
     #[serde(default)]
-    pub system: Option<StoredSystem>,
+    pub system: Option<Box<StoredSystem>>,
 }
 
 /// What a channel's members told each other that is not a message.
@@ -448,5 +448,18 @@ mod tests {
         assert!(ProfileStore::open(&path, "correct horse").is_err());
         assert!(ProfileStore::create(&path, "x", &sample()).is_err(), "never overwrites a profile");
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    /// A channel's history is kept in memory, so what is kept for each message stays small: what most messages do not have is behind a pointer.
+    #[test]
+    fn a_stored_message_stays_small() {
+        let size = std::mem::size_of::<StoredMessage>();
+        eprintln!("StoredMessage {size}");
+        assert!(size <= 336, "a stored message is {size} bytes");
     }
 }

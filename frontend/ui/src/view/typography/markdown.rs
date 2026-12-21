@@ -43,166 +43,230 @@ pub(in crate::view) fn image_addresses(text: &str) -> Vec<&str> {
     found
 }
 
+/// What the style is worked out from: the person's text settings, the theme's Markdown colors, and the engine's own defaults.
+struct Looks<'a> {
+    settings: &'a TextSettings,
+    colors: &'a client_model::theme::MarkdownColors,
+    defaults: &'a MarkdownStyle,
+}
+
+impl Looks<'_> {
+    /// The person's color for `slot`, or the theme's.
+    fn color(&self, slot: ColorSlot, theme: Vec4) -> Vec4 {
+        self.settings.color(slot).map_or(theme, unpack)
+    }
+
+    /// The font chosen for `slot`, when one was.
+    fn font(&self, slot: FontSlot) -> Option<u16> {
+        (!self.settings.font(slot).family.is_empty()).then_some(slot.font_id())
+    }
+}
+
+/// Which parts of Markdown are used: all of them the person has not turned off.
+fn features_of(s: &TextSettings) -> MarkdownFeatures {
+    let mut features = MarkdownFeatures::all();
+    for (name, ..) in FEATURES {
+        let on = s.feature_on(name);
+        match name {
+            "headings" => features.headings = on,
+            "heading_attributes" => features.heading_attributes = on,
+            "emphasis" => features.emphasis = on,
+            "strong" => features.strong = on,
+            "strikethrough" => features.strikethrough = on,
+            "inline_code" => features.inline_code = on,
+            "links" => features.links = on,
+            "wikilinks" => features.wikilinks = on,
+            "images" => features.images = on,
+            "footnotes" => features.footnotes = on,
+            "math" => features.math = on,
+            "superscript" => features.superscript = on,
+            "subscript" => features.subscript = on,
+            "tables" => features.tables = on,
+            "task_lists" => features.task_lists = on,
+            "lists" => features.lists = on,
+            "block_quotes" => features.block_quotes = on,
+            "alerts" => features.alerts = on,
+            "code_blocks" => features.code_blocks = on,
+            "rules" => features.rules = on,
+            "definition_lists" => features.definition_lists = on,
+            _ => {}
+        }
+    }
+    features
+}
+
+/// The text itself: its colors, size, spacing, and what Markdown is used.
+fn text_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let (s, md, defaults) = (looks.settings, looks.colors, looks.defaults);
+    let color = |slot: ColorSlot, theme: Vec4| looks.color(slot, theme);
+    let features = features_of(s);
+    style.code_colorizer = None;
+    style.text = color(ColorSlot::Text, c(md.text));
+    style.muted = color(ColorSlot::Quiet, c(md.muted));
+    style.font_size = s.size;
+    style.line_height = s.line_height;
+    style.letter_spacing = s.letter_spacing;
+    style.smart_punctuation = s.smart_punctuation;
+    style.underline_syntax = s.underline_syntax;
+    style.soft_break = if s.keep_line_breaks { SoftBreak::Newline } else { SoftBreak::Space };
+    style.autolink = s.autolink;
+    style.unicode_scripts = s.unicode_scripts;
+    style.task_glyphs = false;
+    style.math_hook = None;
+    style.math_mode = match s.math {
+        MathChoice::Layout => MathMode::Layout,
+        MathChoice::Unicode => MathMode::Unicode,
+        MathChoice::Source => MathMode::Source,
+    };
+    style.features = features;
+    style.selection_color = c(md.selection);
+    style.script_scale = f32::from(s.script_percent) / 100.0;
+    style.superscript_shift = defaults.superscript_shift;
+    style.subscript_shift = defaults.subscript_shift;
+    style.math_color = Some(color(ColorSlot::Math, c(md.text)));
+}
+
+/// Which font each kind of text is in.
+fn fonts_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let font = |slot: FontSlot| looks.font(slot);
+    style.regular_font = FontSlot::Body.font_id();
+    style.bold_font = FontSlot::Bold.font_id();
+    style.italic_font = FontSlot::Italic.font_id();
+    style.bold_italic_font = FontSlot::BoldItalic.font_id();
+    style.mono_font = FontSlot::Code.font_id();
+    style.heading_font = font(FontSlot::Heading);
+    style.quote_font = font(FontSlot::Quote);
+    style.table_font = font(FontSlot::Table);
+    style.table_header_font = font(FontSlot::TableHeader);
+    style.link_font = font(FontSlot::Link);
+    style.list_marker_font = font(FontSlot::ListMarker);
+}
+
+/// How links look: color, underline, and what hovering does.
+fn links_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let (s, md) = (looks.settings, looks.colors);
+    let color = |slot: ColorSlot, theme: Vec4| looks.color(slot, theme);
+    let link = color(ColorSlot::Link, c(md.link));
+    style.link = link;
+    style.link_visited = Some(color(ColorSlot::LinkVisited, c(md.link_visited)));
+    style.link_underline = match s.link_underline {
+        UnderlineMode::Always => LinkUnderline::Always,
+        UnderlineMode::Never => LinkUnderline::Never,
+        UnderlineMode::OnHover => LinkUnderline::OnHover,
+    };
+    style.link_hover = Some(color(ColorSlot::LinkHover, c(md.link_hover)));
+    style.link_pressed = s.color(ColorSlot::LinkPressed).map(unpack);
+    style.link_underline_style = match s.link_underline_style {
+        UnderlineStyle::Solid => LineStyle::Solid,
+        UnderlineStyle::Dashed => LineStyle::Dashed,
+        UnderlineStyle::Dotted => LineStyle::Dotted,
+        UnderlineStyle::Double => LineStyle::Double,
+    };
+    style.link_underline_thickness = 0.0;
+    style.link_underline_color = None;
+    style.link_tooltips = s.link_tooltips;
+}
+
+/// The blocks around the text: headings, rules, quotes, lists, alerts, tasks and pictures.
+fn blocks_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let (s, md, defaults) = (looks.settings, looks.colors, looks.defaults);
+    let color = |slot: ColorSlot, theme: Vec4| looks.color(slot, theme);
+    let bullets: Vec<String> = s.bullets.chars().map(String::from).collect();
+    style.quote_bar = color(ColorSlot::QuoteBar, c(md.quote_bar));
+    style.rule = color(ColorSlot::Rule, c(md.rule));
+    style.heading_scale = s.heading_scale;
+    style.block_gap = s.block_gap;
+    style.list_indent = s.list_indent;
+    style.heading_margin_top = s.heading_margin_top;
+    style.heading_margin_bottom = s.heading_margin_bottom;
+    style.rule_margin = s.rule_margin;
+    style.list_item_gap = s.list_item_gap;
+    style.rule_thickness = f32::from(s.rule_thickness);
+    style.quote_padding = s.quote_padding;
+    style.quote_bar_width = s.quote_bar_width;
+    style.list_marker_gap = s.list_marker_gap;
+    style.definition_indent = s.definition_indent;
+    style.bullets = if bullets.is_empty() { defaults.bullets.clone() } else { bullets };
+    style.number_format = match s.number_style {
+        NumberStyle::Decimal => NumberFormat::Decimal,
+        NumberStyle::LowerAlpha => NumberFormat::LowerAlpha,
+        NumberStyle::UpperAlpha => NumberFormat::UpperAlpha,
+        NumberStyle::LowerRoman => NumberFormat::LowerRoman,
+        NumberStyle::UpperRoman => NumberFormat::UpperRoman,
+    };
+    style.number_suffix = defaults.number_suffix.clone();
+    style.alert_colors = AlertColors {
+        note: color(ColorSlot::AlertNote, c(md.note)),
+        tip: color(ColorSlot::AlertTip, c(md.tip)),
+        important: color(ColorSlot::AlertImportant, c(md.important)),
+        warning: color(ColorSlot::AlertWarning, c(md.warning)),
+        caution: color(ColorSlot::AlertCaution, c(md.caution)),
+    };
+    // Always drawn as enabled boxes (so they show the pointer, not the "not allowed" cursor); a click that is not allowed is undone below.
+    style.task_read_only = false;
+    style.task_accent = color(ColorSlot::TaskBox, c(md.task_box));
+    style.task_box_size = defaults.task_box_size;
+    style.image_max_height = defaults.image_max_height;
+    style.image_upscale = false;
+    style.cull_offscreen = true;
+}
+
+/// How tables look.
+fn tables_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let (s, md) = (looks.settings, looks.colors);
+    let color = |slot: ColorSlot, theme: Vec4| looks.color(slot, theme);
+    style.table_header_background = Some(color(ColorSlot::TableHeader, c(md.table_header)));
+    style.table_header_color = Some(c(md.table_header_text));
+    style.table_corner_radius = 8.0;
+    style.table_column_dividers = true;
+    style.table_zebra = color(ColorSlot::TableZebra, c(md.table_zebra));
+    style.table_border = Some(color(ColorSlot::TableBorder, c(md.table_border)));
+    style.table_cell_padding_x = s.table_padding_x;
+    style.table_cell_padding_y = s.table_padding_y;
+}
+
+/// How code looks.
+fn code_looks(style: &mut MarkdownStyle, looks: &Looks<'_>) {
+    let (s, md) = (looks.settings, looks.colors);
+    let color = |slot: ColorSlot, theme: Vec4| looks.color(slot, theme);
+    style.code_background = color(ColorSlot::CodeBackground, c(md.code_background));
+    style.code_padding = s.code_padding;
+    style.code_corner_radius = f32::from(s.code_corner_radius);
+    style.code_colors = CodeColors {
+        keyword: color(ColorSlot::CodeKeyword, c(md.keyword)),
+        string: color(ColorSlot::CodeString, c(md.string)),
+        comment: color(ColorSlot::CodeComment, c(md.comment)),
+        number: color(ColorSlot::CodeNumber, c(md.number)),
+        ty: color(ColorSlot::CodeType, c(md.ty)),
+        function: color(ColorSlot::CodeFunction, c(md.function)),
+        punctuation: color(ColorSlot::CodePunctuation, c(md.punctuation)),
+    };
+    style.highlight_code = s.highlight_code;
+    style.code_language_label = s.code_language_label;
+    style.code_copy_button = s.code_copy_button;
+    style.code_scrollbar = sturdy::widgets::ScrollbarStyle { thumb_color: c(md.scroll_thumb), thumb_hovered_color: c(md.scroll_thumb_hover), thumb_dragging_color: c(md.scroll_thumb_drag), ..sturdy::widgets::ScrollbarStyle::default() };
+    style.code_border = Some(c(md.code_border));
+    style.code_button = sturdy::widgets::ButtonStyle { idle: c(md.button_idle), hovered: c(md.button_hover), pressed: c(md.button_pressed), ..sturdy::widgets::ButtonStyle::default() };
+    style.code_line_numbers = s.code_line_numbers;
+    style.code_wrap = s.code_wrap;
+    style.code_line_height = s.code_line_height;
+    style.code_max_height = (s.code_max_height > 0).then(|| f32::from(s.code_max_height));
+}
+
 impl ClientView {
     /// The Markdown look: the theme's colors, then the person's choices.
     pub(in crate::view) fn markdown_style(&self, t: &Theme) -> MarkdownStyle {
-        let s = &self.settings;
-        let color = |slot: ColorSlot, theme: Vec4| s.color(slot).map_or(theme, unpack);
-        let font = |slot: FontSlot| (!s.font(slot).family.is_empty()).then_some(slot.font_id());
-        let defaults = MarkdownStyle::chat();
-        let mut features = MarkdownFeatures::all();
-        for (name, ..) in FEATURES {
-            let on = s.feature_on(name);
-            match name {
-                "headings" => features.headings = on,
-                "heading_attributes" => features.heading_attributes = on,
-                "emphasis" => features.emphasis = on,
-                "strong" => features.strong = on,
-                "strikethrough" => features.strikethrough = on,
-                "inline_code" => features.inline_code = on,
-                "links" => features.links = on,
-                "wikilinks" => features.wikilinks = on,
-                "images" => features.images = on,
-                "footnotes" => features.footnotes = on,
-                "math" => features.math = on,
-                "superscript" => features.superscript = on,
-                "subscript" => features.subscript = on,
-                "tables" => features.tables = on,
-                "task_lists" => features.task_lists = on,
-                "lists" => features.lists = on,
-                "block_quotes" => features.block_quotes = on,
-                "alerts" => features.alerts = on,
-                "code_blocks" => features.code_blocks = on,
-                "rules" => features.rules = on,
-                "definition_lists" => features.definition_lists = on,
-                _ => {}
-            }
-        }
         let md = t.markdown_colors();
-        let link = color(ColorSlot::Link, c(md.link));
-        let bullets: Vec<String> = s.bullets.chars().map(String::from).collect();
-        MarkdownStyle {
-            code_colorizer: None,
-            text: color(ColorSlot::Text, c(md.text)),
-            muted: color(ColorSlot::Quiet, c(md.muted)),
-            link,
-            code_background: color(ColorSlot::CodeBackground, c(md.code_background)),
-            quote_bar: color(ColorSlot::QuoteBar, c(md.quote_bar)),
-            rule: color(ColorSlot::Rule, c(md.rule)),
-            font_size: s.size,
-            line_height: s.line_height,
-            letter_spacing: s.letter_spacing,
-            regular_font: FontSlot::Body.font_id(),
-            bold_font: FontSlot::Bold.font_id(),
-            italic_font: FontSlot::Italic.font_id(),
-            bold_italic_font: FontSlot::BoldItalic.font_id(),
-            mono_font: FontSlot::Code.font_id(),
-            heading_scale: s.heading_scale,
-            block_gap: s.block_gap,
-            list_indent: s.list_indent,
-            smart_punctuation: s.smart_punctuation,
-            underline_syntax: s.underline_syntax,
-            soft_break: if s.keep_line_breaks { SoftBreak::Newline } else { SoftBreak::Space },
-            autolink: s.autolink,
-            unicode_scripts: s.unicode_scripts,
-            task_glyphs: false,
-            math_hook: None,
-            math_mode: match s.math {
-                MathChoice::Layout => MathMode::Layout,
-                MathChoice::Unicode => MathMode::Unicode,
-                MathChoice::Source => MathMode::Source,
-            },
-            features,
-            heading_font: font(FontSlot::Heading),
-            quote_font: font(FontSlot::Quote),
-            table_font: font(FontSlot::Table),
-            table_header_font: font(FontSlot::TableHeader),
-            link_font: font(FontSlot::Link),
-            list_marker_font: font(FontSlot::ListMarker),
-            link_visited: Some(color(ColorSlot::LinkVisited, c(md.link_visited))),
-            link_underline: match s.link_underline {
-                UnderlineMode::Always => LinkUnderline::Always,
-                UnderlineMode::Never => LinkUnderline::Never,
-                UnderlineMode::OnHover => LinkUnderline::OnHover,
-            },
-            link_hover: Some(color(ColorSlot::LinkHover, c(md.link_hover))),
-            link_pressed: s.color(ColorSlot::LinkPressed).map(unpack),
-            link_underline_style: match s.link_underline_style {
-                UnderlineStyle::Solid => LineStyle::Solid,
-                UnderlineStyle::Dashed => LineStyle::Dashed,
-                UnderlineStyle::Dotted => LineStyle::Dotted,
-                UnderlineStyle::Double => LineStyle::Double,
-            },
-            link_underline_thickness: 0.0,
-            link_underline_color: None,
-            link_tooltips: s.link_tooltips,
-            heading_margin_top: s.heading_margin_top,
-            heading_margin_bottom: s.heading_margin_bottom,
-            rule_margin: s.rule_margin,
-            list_item_gap: s.list_item_gap,
-            rule_thickness: f32::from(s.rule_thickness),
-            quote_padding: s.quote_padding,
-            quote_bar_width: s.quote_bar_width,
-            list_marker_gap: s.list_marker_gap,
-            definition_indent: s.definition_indent,
-            bullets: if bullets.is_empty() { defaults.bullets.clone() } else { bullets },
-            number_format: match s.number_style {
-                NumberStyle::Decimal => NumberFormat::Decimal,
-                NumberStyle::LowerAlpha => NumberFormat::LowerAlpha,
-                NumberStyle::UpperAlpha => NumberFormat::UpperAlpha,
-                NumberStyle::LowerRoman => NumberFormat::LowerRoman,
-                NumberStyle::UpperRoman => NumberFormat::UpperRoman,
-            },
-            number_suffix: defaults.number_suffix.clone(),
-            table_header_background: Some(color(ColorSlot::TableHeader, c(md.table_header))),
-            table_header_color: Some(c(md.table_header_text)),
-            table_corner_radius: 8.0,
-            table_column_dividers: true,
-            table_zebra: color(ColorSlot::TableZebra, c(md.table_zebra)),
-            table_border: Some(color(ColorSlot::TableBorder, c(md.table_border))),
-            table_cell_padding_x: s.table_padding_x,
-            table_cell_padding_y: s.table_padding_y,
-            code_padding: s.code_padding,
-            code_corner_radius: f32::from(s.code_corner_radius),
-            code_colors: CodeColors {
-                keyword: color(ColorSlot::CodeKeyword, c(md.keyword)),
-                string: color(ColorSlot::CodeString, c(md.string)),
-                comment: color(ColorSlot::CodeComment, c(md.comment)),
-                number: color(ColorSlot::CodeNumber, c(md.number)),
-                ty: color(ColorSlot::CodeType, c(md.ty)),
-                function: color(ColorSlot::CodeFunction, c(md.function)),
-                punctuation: color(ColorSlot::CodePunctuation, c(md.punctuation)),
-            },
-            highlight_code: s.highlight_code,
-            code_language_label: s.code_language_label,
-            code_copy_button: s.code_copy_button,
-            selection_color: c(md.selection),
-            code_scrollbar: sturdy::widgets::ScrollbarStyle { thumb_color: c(md.scroll_thumb), thumb_hovered_color: c(md.scroll_thumb_hover), thumb_dragging_color: c(md.scroll_thumb_drag), ..sturdy::widgets::ScrollbarStyle::default() },
-            code_border: Some(c(md.code_border)),
-            code_button: sturdy::widgets::ButtonStyle { idle: c(md.button_idle), hovered: c(md.button_hover), pressed: c(md.button_pressed), ..sturdy::widgets::ButtonStyle::default() },
-            code_line_numbers: s.code_line_numbers,
-            code_wrap: s.code_wrap,
-            code_line_height: s.code_line_height,
-            code_max_height: (s.code_max_height > 0).then(|| f32::from(s.code_max_height)),
-            alert_colors: AlertColors {
-                note: color(ColorSlot::AlertNote, c(md.note)),
-                tip: color(ColorSlot::AlertTip, c(md.tip)),
-                important: color(ColorSlot::AlertImportant, c(md.important)),
-                warning: color(ColorSlot::AlertWarning, c(md.warning)),
-                caution: color(ColorSlot::AlertCaution, c(md.caution)),
-            },
-            script_scale: f32::from(s.script_percent) / 100.0,
-            superscript_shift: defaults.superscript_shift,
-            subscript_shift: defaults.subscript_shift,
-            math_color: Some(color(ColorSlot::Math, c(md.text))),
-            // Always drawn as enabled boxes (so they show the pointer, not the "not allowed" cursor); a click that is not allowed is undone below.
-            task_read_only: false,
-            task_accent: color(ColorSlot::TaskBox, c(md.task_box)),
-            task_box_size: defaults.task_box_size,
-            image_max_height: defaults.image_max_height,
-            image_upscale: false,
-            cull_offscreen: true,
-        }
+        let defaults = MarkdownStyle::chat();
+        let looks = Looks { settings: &self.settings, colors: &md, defaults: &defaults };
+        let mut style = MarkdownStyle::chat();
+        text_looks(&mut style, &looks);
+        fonts_looks(&mut style, &looks);
+        links_looks(&mut style, &looks);
+        blocks_looks(&mut style, &looks);
+        tables_looks(&mut style, &looks);
+        code_looks(&mut style, &looks);
+        style
     }
 
     /// What the views need besides the style: the list they scroll in (footnotes and `#heading` links scroll it).
@@ -210,15 +274,15 @@ impl ClientView {
         // The pictures messages name, as far as they are had. One still being fetched or looked at is left out, so the Markdown shows its description in its
         // place; one that is hidden by the settings, or could not be had, is marked as failed, which does the same.
         let mut images = HashMap::new();
-        for (url, state) in &self.web_images {
+        for (url, state) in &self.media.web_images {
             match state {
                 WebImage::Asked => {}
                 WebImage::Failed => {
                     images.insert(url.clone(), MarkdownImage::Failed);
                 }
                 WebImage::Had(id) => {
-                    let Some(image) = self.images.get(id) else { continue };
-                    let file = cryptiom_client_model::app::FileSnap { id: id.clone(), ..Default::default() };
+                    let Some(image) = self.media.images.get(id) else { continue };
+                    let file = client_model::app::FileSnap { id: id.clone(), ..Default::default() };
                     match self.image_reason(&file) {
                         Ok(None) => {
                             let (w, h) = image.size();
@@ -238,17 +302,17 @@ impl ClientView {
     /// A message's Markdown asked for the picture at `url`. It is fetched only when the settings say so, and only once.
     pub(in crate::view) fn web_image_wanted(&mut self, url: &str) {
         let public = url.starts_with("http://") || url.starts_with("https://");
-        if !self.settings.web_images || !public || self.web_images.contains_key(url) {
+        if !self.settings.web_images || !public || self.media.web_images.contains_key(url) {
             return;
         }
-        self.web_images.insert(url.to_owned(), WebImage::Asked);
+        self.media.web_images.insert(url.to_owned(), WebImage::Asked);
         self.cmd(Command::WebImage { url: url.to_owned() });
     }
 
     /// One message's text. A message that has been decoded and is being shown is formatted as Markdown, in the fonts, sizes and colors
     /// chosen; the message being edited is shown as typed. `ctx` is the server and channel it is in (a direct message has none).
     pub(in crate::view) fn message_body(&mut self, ui: &mut Ui<'_>, t: &Theme, index: usize, m: &MessageSnap, ctx: Option<(&str, &str)>) {
-        let editing_this = !m.id.is_empty() && self.editing.as_deref() == Some(m.id.as_str());
+        let editing_this = !m.id.is_empty() && self.composer.editing.as_deref() == Some(m.id.as_str());
         if !self.settings.markdown || editing_this {
             ui.text(&m.text, &TextStyle { font_id: FontSlot::Body.font_id(), font_size: self.settings.size, color: c(t.text), ..TextStyle::default() });
             return;
@@ -279,30 +343,30 @@ impl ClientView {
         let resources = self.markdown_resources();
         // The pictures this text names that are showing are the ones to keep moving.
         for url in image_addresses(text) {
-            if let Some(WebImage::Had(id)) = self.web_images.get(url) {
-                self.anim_seen.insert(id.clone());
+            if let Some(WebImage::Had(id)) = self.media.web_images.get(url) {
+                self.anim.seen.insert(id.clone());
             }
         }
         // Mentions of this server's members are drawn as highlighted text, each in its own color where the message can be drawn that way.
-        if let Some(g) = ctx.and_then(|(guild, _)| self.snapshot.guild(guild)).cloned()
+        if let Some(g) = ctx.and_then(|(guild, _)| self.snapshot.guild_arc(guild))
             && self.mention_message(ui, t, &g, key, text)
         {
             return;
         }
         let source = match ctx.and_then(|(guild, _)| self.snapshot.guild(guild)) {
-            Some(g) => cryptiom_client_model::members::highlight_mentions(&cryptiom_client_model::members::linked_mentions(text, &super::mentions::label_of(g)), &super::mentions::roster(g), &super::mentions::roles(g)),
+            Some(g) => client_model::members::highlight_mentions(&client_model::members::linked_mentions(text, &super::mentions::label_of(g)), &super::mentions::roster(g), &super::mentions::roles(g)),
             None => text.to_owned(),
         };
         // A message that names one person (and has no other link) shows that mention in the person's own color; any other mix keeps the
         // ordinary link color, because the Markdown view has one color for all of a message's links.
-        let style = match cryptiom_client_model::members::lone_mentioned_account(&source) {
+        let style = match client_model::members::lone_mentioned_account(&source) {
             Some(account) => {
                 let mention = super::profile::rgb_vec(self.person_color(&account));
                 MarkdownStyle { link: mention, link_hover: Some(mention), link_pressed: Some(mention), link_visited: Some(mention), ..style }
             }
             None => style,
         };
-        let events = self.md_views.show(ui, key, &source, &style, &resources);
+        let events = self.text.md_views.show(ui, key, &source, &style, &resources);
         for event in events {
             match event {
                 // A mention opens that person's profile, beside the click. `@everyone` and `@online` name no one person.
@@ -313,30 +377,30 @@ impl ClientView {
                         self.open_person(who, at);
                     }
                 }
-                MarkdownEvent::LinkClicked(url) if !url.starts_with('#') => self.link_pending = Some(url),
+                MarkdownEvent::LinkClicked(url) if !url.starts_with('#') => self.text.link_pending = Some(url),
                 // A picture that is showing opens over the whole window, to zoom and move; one that is not (still coming, or hidden) is a link to it.
                 MarkdownEvent::ImageClicked(url) => {
-                    let showing = match self.web_images.get(&url) {
-                        Some(WebImage::Had(id)) if self.images.contains_key(id) => Some(id.clone()),
+                    let showing = match self.media.web_images.get(&url) {
+                        Some(WebImage::Had(id)) if self.media.images.contains_key(id) => Some(id.clone()),
                         _ => None,
                     };
                     match showing {
                         Some(id) => {
                             let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("Picture").to_owned();
-                            self.viewer = Some(super::viewer::ImageViewer::new("", &id, &name));
+                            self.media.viewer = Some(super::viewer::ImageViewer::new("", &id, &name));
                         }
-                        None => self.link_pending = Some(url),
+                        None => self.text.link_pending = Some(url),
                     }
                 }
                 MarkdownEvent::WikiLinkClicked(page) => {
                     // A wiki link names something to look for: the search opens on it.
                     self.act(Action::OpenSearch);
                     self.act(Action::SearchSetText(page.clone()));
-                    if let Some(input) = self.input.as_mut() {
+                    if let Some(input) = self.inputs.input.as_mut() {
                         input.set_text(&page);
                     }
                 }
-                MarkdownEvent::LinkHovered(link) => self.hovered_link = link.filter(|url| spoiler::spoiler_number(url).is_none() && !url.starts_with("#mention:")),
+                MarkdownEvent::LinkHovered(link) => self.text.hovered_link = link.filter(|url| spoiler::spoiler_number(url).is_none() && !url.starts_with("#mention:")),
                 MarkdownEvent::LinkContext { url, .. } if spoiler::spoiler_number(&url).is_some() || url.starts_with("#mention:") => {}
                 MarkdownEvent::LinkContext { url, x, y } => {
                     let entries = vec![menu::Entry::new("Open link", Some(Icon::Link), menu::Act::OpenLink(url.clone())), menu::Entry::new("Copy link address", Some(Icon::Copy), menu::Act::Copy(url))];
@@ -345,12 +409,12 @@ impl ClientView {
                 MarkdownEvent::CopyCode(text) | MarkdownEvent::CopySelection(text) => copy_text(ui, &text),
                 MarkdownEvent::TaskToggled { item, checked, .. } => {
                     if let (true, Some((guild, channel))) = (tickable, ctx) {
-                        let range = self.md_views.view_for(key, text, &style).task_source_range(item);
+                        let range = self.text.md_views.view_for(key, text, &style).task_source_range(item);
                         let rewritten = range.and_then(|r| Some(format!("{}{}{}", text.get(..r.start)?, if checked { "[x]" } else { "[ ]" }, text.get(r.end..)?)));
                         if let Some(text) = rewritten {
                             self.cmd(Command::EditMessage { guild: guild.to_owned(), channel: channel.to_owned(), message: m.id.clone(), text });
                         }
-                    } else if let Some(view) = self.md_views.get_mut(key) {
+                    } else if let Some(view) = self.text.md_views.get_mut(key) {
                         // Not yours to tick: the box only shows the state, so it goes back to it.
                         let source = view.source().to_owned();
                         view.set_source(&source);
@@ -365,7 +429,7 @@ impl ClientView {
 
     /// Where a link points, shown in the corner while the pointer is on it, as a browser does.
     pub(in crate::view) fn link_status(&self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(url) = &self.hovered_link else { return };
+        let Some(url) = &self.text.hovered_link else { return };
         let mut f = Floating::new(FloatTarget::Root);
         f.element_attach_point = AttachPoint::LeftBottom;
         f.parent_attach_point = AttachPoint::LeftBottom;

@@ -2,19 +2,19 @@
 //!
 //! The server looks at a channel's messages occasionally, never more than once a minute, and less and less as nothing in it is due: after a look the next one is when the
 //! oldest message that can expire will be due (at the soonest a minute from now, at the latest an hour), and a new message in a quiet channel brings the next look forward to
-//! when it will be due. A message that is pinned does not expire. The first report of a message starts its timer over and makes it live twice as long as the channel's messages do; later reports change nothing (see [`MessageStore::restart_life`](cryptiom_storage::MessageStore::restart_life)).
+//! when it will be due. A message that is pinned does not expire. The first report of a message starts its timer over and makes it live twice as long as the channel's messages do; later reports change nothing (see [`MessageStore::restart_life`](storage::MessageStore::restart_life)).
 //!
 //! An expired message is deleted the way a deleted one is: its ciphertext goes, its receipt stays so the history still verifies. Devices that still show it learn from the
 //! channel's list of expired messages (`expired_messages`), which they read as they look for news.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use cryptiom_constants::backend::guild_service::expiry::{MAX_CHECK_SECS, MAX_PER_CHECK, MIN_CHECK_SECS, PAGE};
-use cryptiom_core::{ChannelId, ErrorCode, GuildId, GuildScope, MessageId, ProtocolError};
-use cryptiom_guild_state::Permissions;
-use cryptiom_storage::GuildBackend;
+use constants::backend::guild_service::expiry::{MAX_CHECK_SECS, MAX_PER_CHECK, MIN_CHECK_SECS, PAGE};
+use shared_core::{ChannelId, ErrorCode, GuildId, GuildScope, MessageId, ProtocolError};
+use guild_state::Permissions;
+use storage::GuildBackend;
 
 use crate::service::{GuildService, Session};
 

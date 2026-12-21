@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-auth-totp"
+name = "auth-totp"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,8 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-core = { workspace = true }
+constants = { workspace = true }
+shared-core = { workspace = true }
 data-encoding = { workspace = true }
 hmac = { workspace = true }
 sha1 = { workspace = true }

@@ -180,7 +180,7 @@ impl Authenticator for PhoneAuthenticator {
 mod tests {
     use super::*;
     use crate::{Ceremony, RelyingParty};
-    use cryptiom_auth_passkey::{RelyingParty as ServerRp, StoredPasskey, verify_assertion, verify_registration};
+    use auth_passkey::{RelyingParty as ServerRp, StoredPasskey, verify_assertion, verify_registration};
     use webauthn_authenticator_rs::softpasskey::SoftPasskey;
 
     const RP: &str = "chat.example";

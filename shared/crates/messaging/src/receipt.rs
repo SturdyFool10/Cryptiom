@@ -7,14 +7,14 @@
 
 use std::collections::HashMap;
 
-use cryptiom_core::{ChannelId, DeviceId, MessageId, UtcMicros};
-use cryptiom_crypto_suite::hash::{sha256, sha256_parts};
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
+use shared_core::{ChannelId, DeviceId, MessageId, UtcMicros};
+use crypto_suite::hash::{sha256, sha256_parts};
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
 
 use crate::error::MessagingError;
 
-use cryptiom_constants::shared::messaging::receipt::MAX_RECEIPT_LEN;
+use constants::shared::messaging::receipt::MAX_RECEIPT_LEN;
 
 /// `SHA-256(prev_chain_hash || channel_seq || envelope_hash)`. `prev` is all zeros before the first message.
 pub fn chain_hash(prev: &[u8; 32], channel_seq: u64, envelope_hash: &[u8; 32]) -> [u8; 32] {
@@ -91,7 +91,7 @@ impl Receipt {
         cbor::to_bytes(&self.unsigned().build())
     }
 
-    pub fn to_value(&self) -> cryptiom_wire::Value {
+    pub fn to_value(&self) -> wire::Value {
         self.unsigned().put(8, self.sig).build()
     }
 
@@ -104,7 +104,7 @@ impl Receipt {
         Self::from_value(&v)
     }
 
-    pub fn from_value(v: &cryptiom_wire::Value) -> Result<Self, MessagingError> {
+    pub fn from_value(v: &wire::Value) -> Result<Self, MessagingError> {
         let r = Reader::new(v, &[0, 1, 2, 3, 4, 5, 6, 7, 8])?;
         Ok(Self {
             message_id: MessageId::from_bytes(r.bytes_n(0)?),
@@ -128,7 +128,7 @@ impl Receipt {
 
     /// Does this receipt cover exactly these envelope bytes?
     pub fn matches_envelope(&self, envelope_bytes: &[u8]) -> bool {
-        cryptiom_crypto_suite::kdf::ct_eq(&sha256(envelope_bytes), &self.envelope_hash)
+        crypto_suite::kdf::ct_eq(&sha256(envelope_bytes), &self.envelope_hash)
     }
 }
 

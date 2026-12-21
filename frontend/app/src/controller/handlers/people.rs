@@ -3,7 +3,7 @@
 use super::*;
 
 /// Does the command if it is one of these; hands it back if it is not.
-pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, cryptiom_client::ClientError> {
+pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Command) -> Result<Flow, frontend_client::ClientError> {
     let send = env.send;
     match cmd {
         Command::SaveCard { display_name, status_text, about, accent, clan_tag, avatar_path, clear_avatar } => {
@@ -13,9 +13,9 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
                 None
             } else {
                 let path = avatar_path.trim();
-                Some(std::fs::read(path).map_err(|e| cryptiom_client::ClientError::Local(format!("could not read the picture {path}: {e}")))?)
+                Some(std::fs::read(path).map_err(|e| frontend_client::ClientError::Local(format!("could not read the picture {path}: {e}")))?)
             };
-            let card = cryptiom_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent, clan_tag: clan_tag.trim().to_owned() };
+            let card = frontend_client::card::Card { display_name: display_name.trim().to_owned(), status_text: status_text.trim().to_owned(), about: about.trim().to_owned(), accent, clan_tag: clan_tag.trim().to_owned() };
             c.set_my_card(card, avatar)?;
             send(Event::Notice("Profile saved.".into()));
             send(Event::Snapshot(snapshot(c)));
@@ -32,17 +32,17 @@ pub(in crate::controller) fn handle(c: &mut Client, env: &mut Env<'_>, cmd: Comm
             c.set_ping_level(
                 &gid16(&guild)?,
                 match level {
-                    NotifyLevel::Nothing => cryptiom_pings::Level::Nothing,
-                    NotifyLevel::Mentions => cryptiom_pings::Level::Mentions,
-                    NotifyLevel::All => cryptiom_pings::Level::All,
+                    NotifyLevel::Nothing => shared_pings::Level::Nothing,
+                    NotifyLevel::Mentions => shared_pings::Level::Mentions,
+                    NotifyLevel::All => shared_pings::Level::All,
                 },
             )?;
         }
         Command::SetStatus { status } => c.set_status(match status {
-            Status::Online => cryptiom_client::Presence::Online,
-            Status::Idle => cryptiom_client::Presence::Idle,
-            Status::DoNotDisturb => cryptiom_client::Presence::DoNotDisturb,
-            Status::Invisible => cryptiom_client::Presence::Invisible,
+            Status::Online => frontend_client::Presence::Online,
+            Status::Idle => frontend_client::Presence::Idle,
+            Status::DoNotDisturb => frontend_client::Presence::DoNotDisturb,
+            Status::Invisible => frontend_client::Presence::Invisible,
         }),
         Command::StartDm { handle } => {
             let peer = c.start_dm(&handle)?;

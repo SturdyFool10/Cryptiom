@@ -1,5 +1,5 @@
 [package]
-name = "cryptiom-guild-service"
+name = "guild-service"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -13,25 +13,25 @@ workspace = true
 test-support = []
 
 [dependencies]
-cryptiom-constants = { workspace = true }
-cryptiom-account-keys = { workspace = true }
-cryptiom-attachments = { workspace = true }
-cryptiom-core = { workspace = true }
-cryptiom-crypto-suite = { workspace = true }
-cryptiom-delivery = { workspace = true }
-cryptiom-eventing = { workspace = true }
-cryptiom-group-keys = { workspace = true }
-cryptiom-guild-state = { workspace = true }
-cryptiom-messaging = { workspace = true }
-cryptiom-pings = { workspace = true }
-cryptiom-rate-limit = { workspace = true }
-cryptiom-server-trust = { workspace = true }
-cryptiom-storage = { workspace = true }
-cryptiom-voice = { workspace = true }
-cryptiom-wire = { workspace = true }
+constants = { workspace = true }
+account-keys = { workspace = true }
+shared-attachments = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+delivery = { workspace = true }
+eventing = { workspace = true }
+group-keys = { workspace = true }
+guild-state = { workspace = true }
+messaging = { workspace = true }
+shared-pings = { workspace = true }
+rate-limit = { workspace = true }
+server-trust = { workspace = true }
+storage = { workspace = true }
+shared-voice = { workspace = true }
+wire = { workspace = true }
 thiserror = { workspace = true }
-cryptiom-invites = { workspace = true }
+shared-invites = { workspace = true }
 
 [dev-dependencies]
-cryptiom-adapter-sqlite = { workspace = true }
-cryptiom-adapter-local-eventing = { workspace = true }
+adapter-sqlite = { workspace = true }
+adapter-local-eventing = { workspace = true }

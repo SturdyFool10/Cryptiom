@@ -1,6 +1,6 @@
 //! Motion JPEG on the processor: every picture is a JPEG of its own. Large, but nothing else is needed to show one, and any computer can make it at once.
 
-use cryptiom_client_model::video::{Engine, VideoFormat};
+use client_model::video::{Engine, VideoFormat};
 use zeroize::Zeroizing;
 
 use super::{EncodeError, Encoded, Encoder, Settings, expect_size};

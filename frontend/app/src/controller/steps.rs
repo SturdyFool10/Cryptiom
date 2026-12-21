@@ -259,7 +259,7 @@ fn send_faces(ctx: &Ctx, c: &Client, seen: &mut std::collections::HashMap<String
     let (fresh, present) = c.call_faces(seen);
     if !fresh.is_empty() || present != *shown {
         *shown = present.clone();
-        let fresh = fresh.into_iter().map(|f| cryptiom_client_model::app::CallPicture { account: f.account, width: f.width, height: f.height, full: f.full, rgba: cryptiom_client_model::app::Pixels::new(f.rgba), number: f.number }).collect();
+        let fresh = fresh.into_iter().map(|f| client_model::app::CallPicture { account: f.account, width: f.width, height: f.height, full: f.full, rgba: client_model::app::Pixels::new(f.rgba), number: f.number }).collect();
         ctx.send(Event::CallPictures { fresh, present });
     }
 }

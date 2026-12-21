@@ -1,10 +1,10 @@
 //! Partitioning a large channel's devices into MLS shards (RFC 0001 section 10.3).
 
-use cryptiom_core::AccountRef;
+use shared_core::AccountRef;
 
 use crate::GroupKeyError;
 
-pub use cryptiom_constants::shared::group_keys::shards::MAX_SHARD_DEVICES;
+pub use constants::shared::group_keys::shards::MAX_SHARD_DEVICES;
 
 /// Assigns accounts to shards of at most `cap` devices, keeping every device of one account in the
 /// same shard. Returns, per shard, the accounts in it.
@@ -32,7 +32,7 @@ pub fn plan_shards(accounts: &[(AccountRef, usize)], cap: usize) -> Result<Vec<V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     fn acct(i: u32) -> AccountRef {
         let mut s = [0u8; 16];

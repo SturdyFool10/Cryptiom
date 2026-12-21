@@ -8,11 +8,11 @@ use sturdy::MouseButton;
 
 use super::*;
 
-use cryptiom_constants::frontend::ui::view::viewer::MAX_SCALE;
-use cryptiom_constants::frontend::ui::view::viewer::MIN_ZOOM;
-use cryptiom_constants::frontend::ui::view::viewer::DOUBLE_CLICK;
-use cryptiom_constants::frontend::ui::view::viewer::CLICK_SLOP;
-use cryptiom_constants::frontend::ui::view::viewer::KEEP_IN_VIEW;
+use constants::frontend::ui::view::viewer::MAX_SCALE;
+use constants::frontend::ui::view::viewer::MIN_ZOOM;
+use constants::frontend::ui::view::viewer::DOUBLE_CLICK;
+use constants::frontend::ui::view::viewer::CLICK_SLOP;
+use constants::frontend::ui::view::viewer::KEEP_IN_VIEW;
 
 /// The picture being looked at, and how it is shown.
 pub(super) struct ImageViewer {
@@ -64,157 +64,184 @@ impl ImageViewer {
     }
 }
 
+/// What the person did this frame that the viewer cares about.
+struct ViewerInput {
+    wheel: f32,
+    pressed: bool,
+    down: bool,
+    released: bool,
+    zoom_in: bool,
+    zoom_out: bool,
+    zoom_reset: bool,
+}
+
+impl ViewerInput {
+    fn read(ui: &mut Ui<'_>) -> Self {
+        let engine = ui.engine();
+        let input = engine.input();
+        Self {
+            wheel: input.wheel_delta().y,
+            pressed: input.mouse_just_pressed(MouseButton::Left),
+            down: input.mouse_down(MouseButton::Left),
+            released: input.mouse_just_released(MouseButton::Left),
+            zoom_in: input.key_just_pressed(Key::Equal) || input.key_just_pressed(Key::NumpadAdd),
+            zoom_out: input.key_just_pressed(Key::Minus) || input.key_just_pressed(Key::NumpadSubtract),
+            zoom_reset: input.key_just_pressed(Key::Digit0) || input.key_just_pressed(Key::Numpad0),
+        }
+    }
+}
+
+/// Where the picture is looked at: the window it fills, how big it is when it fits, and how big it is.
+#[derive(Clone, Copy)]
+struct Frame {
+    window: Vec2,
+    base: f32,
+    picture: (u32, u32),
+}
+
+impl Frame {
+    /// How big the picture is shown at this zoom.
+    fn shown(&self, zoom: f32) -> Vec2 {
+        Vec2::new(self.picture.0 as f32, self.picture.1 as f32) * self.base * zoom
+    }
+}
+
+impl ImageViewer {
+    /// Zoom: the wheel toward the pointer, the keys toward the middle.
+    fn zoom_by_input(&mut self, input: &ViewerInput, frame: Frame, pointer: Vec2, over_bar: bool) {
+        if input.wheel != 0.0 && !over_bar {
+            let zoom = self.zoom * 1.15f32.powf(input.wheel);
+            self.zoom_to(zoom, pointer, frame.window, frame.base);
+        }
+        if input.zoom_in {
+            self.zoom_to(self.zoom * 1.25, frame.window / 2.0, frame.window, frame.base);
+        }
+        if input.zoom_out {
+            self.zoom_to(self.zoom / 1.25, frame.window / 2.0, frame.window, frame.base);
+        }
+        if input.zoom_reset {
+            self.reset();
+        }
+    }
+
+    /// Pan by dragging; a press and release that hardly moved is a click. True when the click was on the dark area, which closes the viewer.
+    fn pan_by_input(&mut self, input: &ViewerInput, frame: Frame, pointer: Vec2, over_bar: bool) -> bool {
+        if input.pressed && !over_bar {
+            self.drag = Some((pointer, self.offset));
+            self.press = Some(pointer);
+        }
+        if input.down && let Some((from, start)) = self.drag {
+            self.offset = start + (pointer - from);
+        }
+        if !input.released {
+            return false;
+        }
+        self.drag = None;
+        let Some(at) = self.press.take() else { return false };
+        if (pointer - at).length() >= CLICK_SLOP || over_bar {
+            return false;
+        }
+        let half = frame.shown(self.zoom) / 2.0;
+        let on_picture = (pointer - (frame.window / 2.0 + self.offset)).abs().cmple(half).all();
+        if !on_picture {
+            return true;
+        }
+        if self.last_click.is_some_and(|at| at.elapsed() < DOUBLE_CLICK) {
+            // Fitting the window, or one pixel to a pixel where the pointer is.
+            self.last_click = None;
+            if self.zoom > 1.01 {
+                self.reset();
+            } else {
+                self.zoom_to(1.0 / frame.base, pointer, frame.window, frame.base);
+            }
+        } else {
+            self.last_click = Some(Instant::now());
+        }
+        false
+    }
+}
+
+/// A floating element placed by one of its corners (or edge middles) against the same one of its parent, moved by `offset`.
+fn anchored(target: FloatTarget, point: AttachPoint, offset: Vec2, z: i16, capture_pointer: bool) -> Floating {
+    let mut at = Floating::new(target);
+    at.element_attach_point = point;
+    at.parent_attach_point = point;
+    at.offset = offset;
+    at.z_index = z;
+    at.capture_pointer = capture_pointer;
+    at
+}
+
+/// What it is and how to use it: the picture's name and size at the top, the keys at the bottom.
+fn viewer_labels(ui: &mut Ui<'_>, name: &str, frame: Frame, scale: f32) {
+    let title = anchored(FloatTarget::Parent, AttachPoint::LeftTop, Vec2::new(18.0, 20.0), 2, false);
+    {
+        let _title = ui.element(&ElementDesc::new().id("viewer.title".into()).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2).floating(Some(title)));
+        ui.text(name, &TextStyle { color: Vec4::ONE, font_size: 15, ..TextStyle::default() });
+        ui.text(&format!("{}x{}  ·  {}%", frame.picture.0, frame.picture.1, (scale * 100.0).round() as i64), &TextStyle { color: Vec4::new(1.0, 1.0, 1.0, 0.65), font_size: 12, ..TextStyle::default() });
+    }
+    let hint = anchored(FloatTarget::Parent, AttachPoint::CenterBottom, Vec2::new(0.0, -14.0), 2, false);
+    let _hint = ui.element(&ElementDesc::new().id("viewer.hint".into()).width(Sizing::Fit).height(Sizing::Fit).floating(Some(hint)));
+    ui.text("Scroll to zoom  ·  drag to move  ·  double-click to zoom in or out  ·  Escape to close", &TextStyle { color: Vec4::new(1.0, 1.0, 1.0, 0.55), font_size: 12, ..TextStyle::default() });
+}
+
+/// The buttons at the top right. Says whether Save and Close were pressed.
+fn viewer_bar(ui: &mut Ui<'_>, t: &Theme, v: &mut ImageViewer, frame: Frame) -> (bool, bool) {
+    let bar = anchored(FloatTarget::Parent, AttachPoint::RightTop, Vec2::new(-16.0, 14.0), 3, true);
+    let _bar = ui.element(&ElementDesc::new().id("viewer.bar".into()).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::all(6)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).floating(Some(bar)));
+    if button(ui, t, "viewer.out", "-", false) {
+        v.zoom_to(v.zoom / 1.25, frame.window / 2.0, frame.window, frame.base);
+    }
+    if button(ui, t, "viewer.in", "+", false) {
+        v.zoom_to(v.zoom * 1.25, frame.window / 2.0, frame.window, frame.base);
+    }
+    if button(ui, t, "viewer.fit", "Fit", false) {
+        v.reset();
+    }
+    if button(ui, t, "viewer.actual", "100%", false) {
+        v.offset = Vec2::ZERO;
+        v.zoom_to(1.0 / frame.base, frame.window / 2.0, frame.window, frame.base);
+    }
+    // A picture from the web or a link preview has no place on a server to save it from.
+    let save = !v.guild.is_empty() && button(ui, t, "viewer.save", "Save", false);
+    let close = button(ui, t, "viewer.close", "Close", true);
+    (save, close)
+}
+
 impl ClientView {
     /// The viewer, drawn over everything (`z` is where it sits among the modals). Closes itself when its picture is gone.
     pub(super) fn image_viewer(&mut self, ui: &mut Ui<'_>, t: &Theme, z: i16) {
-        let Some(mut v) = self.viewer.take() else { return };
-        let Some((texture, picture)) = self.images.get(&v.file_id).map(|img| (img.texture(), img.size())) else { return };
-        self.anim_seen.insert(v.file_id.clone());
+        let Some(mut v) = self.media.viewer.take() else { return };
+        let Some((texture, picture)) = self.media.images.get(&v.file_id).map(|img| (img.texture(), img.size())) else { return };
+        self.anim.seen.insert(v.file_id.clone());
         let window = ui.viewport_size();
-        let base = fit_scale(window, picture);
+        let frame = Frame { window, base: fit_scale(window, picture), picture };
         let pointer = ui.pointer_position();
         let over_bar = ui.hovered("viewer.bar");
-        let (wheel, pressed, down, released, zoom_in, zoom_out, zoom_reset) = {
-            let engine = ui.engine();
-            let input = engine.input();
-            (
-                input.wheel_delta().y,
-                input.mouse_just_pressed(MouseButton::Left),
-                input.mouse_down(MouseButton::Left),
-                input.mouse_just_released(MouseButton::Left),
-                input.key_just_pressed(Key::Equal) || input.key_just_pressed(Key::NumpadAdd),
-                input.key_just_pressed(Key::Minus) || input.key_just_pressed(Key::NumpadSubtract),
-                input.key_just_pressed(Key::Digit0) || input.key_just_pressed(Key::Numpad0),
-            )
-        };
-        let save;
-        let mut close = false;
-        let size_now = |v: &ImageViewer| Vec2::new(picture.0 as f32, picture.1 as f32) * base * v.zoom;
-
-        // Zoom: the wheel toward the pointer, the keys toward the middle.
-        if wheel != 0.0 && !over_bar {
-            let zoom = v.zoom * 1.15f32.powf(wheel);
-            v.zoom_to(zoom, pointer, window, base);
-        }
-        if zoom_in {
-            let zoom = v.zoom * 1.25;
-            v.zoom_to(zoom, window / 2.0, window, base);
-        }
-        if zoom_out {
-            let zoom = v.zoom / 1.25;
-            v.zoom_to(zoom, window / 2.0, window, base);
-        }
-        if zoom_reset {
-            v.reset();
-        }
-
-        // Pan by dragging; a press and release that hardly moved is a click.
-        if pressed && !over_bar {
-            v.drag = Some((pointer, v.offset));
-            v.press = Some(pointer);
-        }
-        if down && let Some((from, start)) = v.drag {
-            v.offset = start + (pointer - from);
-        }
-        if released {
-            v.drag = None;
-            if let Some(at) = v.press.take()
-                && (pointer - at).length() < CLICK_SLOP
-                && !over_bar
-            {
-                let half = size_now(&v) / 2.0;
-                let center = window / 2.0 + v.offset;
-                let on_picture = (pointer - center).abs().cmple(half).all();
-                if !on_picture {
-                    close = true;
-                } else if v.last_click.is_some_and(|at| at.elapsed() < DOUBLE_CLICK) {
-                    // Fitting the window, or one pixel to a pixel where the pointer is.
-                    v.last_click = None;
-                    if v.zoom > 1.01 {
-                        v.reset();
-                    } else {
-                        v.zoom_to(1.0 / base, pointer, window, base);
-                    }
-                } else {
-                    v.last_click = Some(Instant::now());
-                }
-            }
-        }
-        let shown = size_now(&v);
+        let input = ViewerInput::read(ui);
+        v.zoom_by_input(&input, frame, pointer, over_bar);
+        let mut close = v.pan_by_input(&input, frame, pointer, over_bar);
+        let shown = frame.shown(v.zoom);
         v.keep_in_view(window, shown);
-        let scale = base * v.zoom;
         let top_left = window / 2.0 + v.offset - shown / 2.0;
 
         // The dark area, which takes the pointer so nothing behind it is touched.
-        let mut at = Floating::new(FloatTarget::Root);
-        at.element_attach_point = AttachPoint::LeftTop;
-        at.parent_attach_point = AttachPoint::LeftTop;
-        at.z_index = z;
+        let at = anchored(FloatTarget::Root, AttachPoint::LeftTop, Vec2::ZERO, z, true);
+        let save;
         {
             let _scrim = ui.element(&ElementDesc::new().id("viewer".into()).width(Sizing::Fixed(window.x)).height(Sizing::Fixed(window.y)).background(Vec4::new(0.0, 0.0, 0.0, 0.88)).cursor(if v.drag.is_some() { sturdy::ui::Cursor::Grabbing } else { sturdy::ui::Cursor::Grab }).floating(Some(at)));
-            // What it is, and how to use it.
-            let mut title = Floating::new(FloatTarget::Parent);
-            title.element_attach_point = AttachPoint::LeftTop;
-            title.parent_attach_point = AttachPoint::LeftTop;
-            title.offset = Vec2::new(18.0, 20.0);
-            title.z_index = 2;
-            title.capture_pointer = false;
-            {
-                let _title = ui.element(&ElementDesc::new().id("viewer.title".into()).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::TopToBottom).child_gap(2).floating(Some(title)));
-                ui.text(&v.name, &TextStyle { color: Vec4::ONE, font_size: 15, ..TextStyle::default() });
-                ui.text(&format!("{}x{}  ·  {}%", picture.0, picture.1, (scale * 100.0).round() as i64), &TextStyle { color: Vec4::new(1.0, 1.0, 1.0, 0.65), font_size: 12, ..TextStyle::default() });
-            }
-            let mut hint = Floating::new(FloatTarget::Parent);
-            hint.element_attach_point = AttachPoint::CenterBottom;
-            hint.parent_attach_point = AttachPoint::CenterBottom;
-            hint.offset = Vec2::new(0.0, -14.0);
-            hint.z_index = 2;
-            hint.capture_pointer = false;
-            {
-                let _hint = ui.element(&ElementDesc::new().id("viewer.hint".into()).width(Sizing::Fit).height(Sizing::Fit).floating(Some(hint)));
-                ui.text("Scroll to zoom  ·  drag to move  ·  double-click to zoom in or out  ·  Escape to close", &TextStyle { color: Vec4::new(1.0, 1.0, 1.0, 0.55), font_size: 12, ..TextStyle::default() });
-            }
-            // The buttons.
-            let mut bar = Floating::new(FloatTarget::Parent);
-            bar.element_attach_point = AttachPoint::RightTop;
-            bar.parent_attach_point = AttachPoint::RightTop;
-            bar.offset = Vec2::new(-16.0, 14.0);
-            bar.z_index = 3;
-            {
-                let _bar = ui.element(&ElementDesc::new().id("viewer.bar".into()).width(Sizing::Fit).height(Sizing::Fit).direction(Direction::LeftToRight).padding(Padding::all(6)).child_gap(6).background(c(t.raised)).corner_radius(CornerRadius::all(8.0)).align(ChildAlignment::new(AlignX::Left, AlignY::Center)).floating(Some(bar)));
-                if button(ui, t, "viewer.out", "-", false) {
-                    let zoom = v.zoom / 1.25;
-                    v.zoom_to(zoom, window / 2.0, window, base);
-                }
-                if button(ui, t, "viewer.in", "+", false) {
-                    let zoom = v.zoom * 1.25;
-                    v.zoom_to(zoom, window / 2.0, window, base);
-                }
-                if button(ui, t, "viewer.fit", "Fit", false) {
-                    v.reset();
-                }
-                if button(ui, t, "viewer.actual", "100%", false) {
-                    v.offset = Vec2::ZERO;
-                    v.zoom_to(1.0 / base, window / 2.0, window, base);
-                }
-                // A picture from the web or a link preview has no place on a server to save it from.
-                save = !v.guild.is_empty() && button(ui, t, "viewer.save", "Save", false);
-                close |= button(ui, t, "viewer.close", "Close", true);
-            }
+            viewer_labels(ui, &v.name, frame, frame.base * v.zoom);
+            let (saved, closed) = viewer_bar(ui, t, &mut v, frame);
+            (save, close) = (saved, close | closed);
         }
         // The picture, above the dark area.
-        let mut place = Floating::new(FloatTarget::Root);
-        place.element_attach_point = AttachPoint::LeftTop;
-        place.parent_attach_point = AttachPoint::LeftTop;
-        place.offset = top_left;
-        place.z_index = z + 1;
-        place.capture_pointer = false;
+        let place = anchored(FloatTarget::Root, AttachPoint::LeftTop, top_left, z + 1, false);
         ui.image(&ElementDesc::new().id("viewer.image".into()).width(Sizing::Fixed(shown.x.max(1.0))).height(Sizing::Fixed(shown.y.max(1.0))).floating(Some(place)), texture);
         if save {
             self.cmd(Command::SaveFile { guild: v.guild.clone(), file_id: v.file_id.clone(), name: v.name.clone() });
         }
         if !close {
-            self.viewer = Some(v);
+            self.media.viewer = Some(v);
         }
     }
 }

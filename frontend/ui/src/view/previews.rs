@@ -1,8 +1,8 @@
 //! The embed under a message that links to a web page, as Discord draws one: a bar in the page's own color, its site, title and description, and its
 //! picture (large under the text when the page asks for that, else small beside it).
 
-use cryptiom_client_model::app::MessageSnap;
-use cryptiom_client_model::links::first_url;
+use client_model::app::MessageSnap;
+use client_model::links::first_url;
 
 use super::*;
 
@@ -14,26 +14,26 @@ impl ClientView {
             return;
         }
         let Some(url) = first_url(&m.text) else { return };
-        if self.previews_asked.insert(url.clone()) {
+        if self.history.previews_asked.insert(url.clone()) {
             self.cmd(Command::Preview { url: url.clone() });
         }
-        let Some(Some(page)) = self.previews.get(&url).cloned() else { return };
+        let Some(Some(page)) = self.history.previews.get(&url).cloned() else { return };
         // A picture shown before checking was switched on has no verdict: fetch the page once more so that it gets one.
         if let Some(image) = &page.image {
-            let file = cryptiom_client_model::app::FileSnap { id: image.clone(), media_type: "image/png".into(), ..Default::default() };
-            if self.images.contains_key(image) && self.image_reason(&file).is_err() && self.scan_asked.insert(image.clone()) {
-                self.previews.remove(&url);
-                self.previews_asked.remove(&url);
+            let file = client_model::app::FileSnap { id: image.clone(), media_type: "image/png".into(), ..Default::default() };
+            if self.media.images.contains_key(image) && self.image_reason(&file).is_err() && self.censor.scan_asked.insert(image.clone()) {
+                self.history.previews.remove(&url);
+                self.history.previews_asked.remove(&url);
                 return;
             }
         }
         let id = format!("preview.{i}");
         // Its picture, if it has one: hidden or shown by the same settings as any picture in a message.
-        let file = page.image.as_ref().map(|id| cryptiom_client_model::app::FileSnap { id: id.clone(), media_type: "image/png".into(), ..Default::default() });
+        let file = page.image.as_ref().map(|id| client_model::app::FileSnap { id: id.clone(), media_type: "image/png".into(), ..Default::default() });
         // A video is a large picture with a play button; a page may also ask for a large picture.
-        let site_audio = cryptiom_client_model::links::audio_site(&url);
-        let loading = self.video_loading.as_ref().is_some_and(|(loading_url, _)| *loading_url == url);
-        let site_video = cryptiom_client_model::links::video_site(&url);
+        let site_audio = client_model::links::audio_site(&url);
+        let loading = self.media.video_loading.as_ref().is_some_and(|(loading_url, _)| *loading_url == url);
+        let site_video = client_model::links::video_site(&url);
         let video = page.kind == "video" || page.video_url.is_some() || site_video;
         let large = page.large_image || video;
         let hot = ui.hovered(&id);
@@ -82,7 +82,7 @@ impl ClientView {
         let on_picture = !video && file.is_some() && ui.hovered(&format!("{id}.pic"));
         if ui.clicked(&id) && loading {
             // A click while it loads gives it up.
-            self.video_wait = None;
+            self.media.video_wait = None;
             self.drop_video(ui);
         } else if ui.clicked(&id) && site_audio {
             // A song of a music site plays in the music player, from the card or its cover.
@@ -101,15 +101,15 @@ impl ClientView {
                     self.play_web_video(&url, &name);
                 }
                 // Anything else goes through the same confirmation a link in the text goes through.
-                None => self.link_pending = Some(url),
+                None => self.text.link_pending = Some(url),
             }
         }
     }
 
     /// The picture in a preview: under the same rules as a picture sent in a message. It is blurred, with the reason over it, while this
     /// device is checking it and when the settings say to hide it.
-    fn preview_picture(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, file: &cryptiom_client_model::app::FileSnap, room: (f32, f32), viewable: bool) {
-        let picture = self.images.get(&file.id).map(|img| {
+    fn preview_picture(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, file: &client_model::app::FileSnap, room: (f32, f32), viewable: bool) {
+        let picture = self.media.images.get(&file.id).map(|img| {
             let (w, h) = img.size();
             // Fitted into `room`; a small picture is not blown up.
             let k = (room.0 / w.max(1) as f32).min(room.1 / h.max(1) as f32).min(1.0);
@@ -119,16 +119,16 @@ impl ClientView {
         match self.image_reason(file) {
             Ok(None) => {
                 ui.image(&ElementDesc::new().id(id.to_owned()).width(Sizing::Fixed(shown.1)).height(Sizing::Fixed(shown.2)).corner_radius(CornerRadius::all(6.0)).cursor(HAND), shown.0);
-                self.anim_seen.insert(file.id.clone());
+                self.anim.seen.insert(file.id.clone());
                 // A click opens it over the whole window, to zoom and move (a video's picture is clicked to play it instead).
                 if viewable && ui.clicked(id) {
-                    self.viewer = Some(super::viewer::ImageViewer::new("", &file.id, "Picture from a link preview"));
+                    self.media.viewer = Some(super::viewer::ImageViewer::new("", &file.id, "Picture from a link preview"));
                 }
             }
             other => {
                 let reason = other.ok().flatten();
                 if self.hidden_image(ui, t, id, Some(shown), reason.as_ref()) {
-                    self.revealed.insert(file.id.clone());
+                    self.censor.revealed.insert(file.id.clone());
                 }
             }
         }
@@ -162,12 +162,7 @@ impl ClientView {
             self.icons.draw(ui, &format!("{anchor}.play.icon"), Icon::PlayerPlay, [1.0, 1.0, 1.0, 1.0], 28.0);
         }
         if seconds > 0 {
-            let mut corner = Floating::new(FloatTarget::Parent);
-            corner.element_attach_point = AttachPoint::RightBottom;
-            corner.parent_attach_point = AttachPoint::RightBottom;
-            corner.offset = Vec2::new(-8.0, -8.0);
-            corner.z_index = 1;
-            corner.capture_pointer = false;
+            let corner = overlay(FloatTarget::Parent, AttachPoint::RightBottom, Vec2::new(-8.0, -8.0), 1);
             let _badge = ui.element(&ElementDesc::new().id(format!("{anchor}.length")).width(Sizing::Fit).height(Sizing::Fit).padding(Padding::symmetric(6, 2)).background(Vec4::new(0.0, 0.0, 0.0, 0.8)).corner_radius(CornerRadius::all(4.0)).floating(Some(corner)));
             ui.text(&clock_text(seconds), &TextStyle { color: Vec4::ONE, font_size: 12, ..TextStyle::default() });
         }

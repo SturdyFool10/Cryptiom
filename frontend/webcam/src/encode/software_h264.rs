@@ -1,6 +1,6 @@
 //! H.264 on the processor, with OpenH264 (built from its source with the app, so no library of the system's is needed).
 
-use cryptiom_client_model::video::{Engine, VideoFormat};
+use client_model::video::{Engine, VideoFormat};
 use openh264::OpenH264API;
 use openh264::encoder::{BitRate, Encoder as Raw, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, RateControlMode, UsageType};
 use openh264::formats::YUVSource;

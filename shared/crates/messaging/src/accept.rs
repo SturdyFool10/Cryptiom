@@ -5,12 +5,12 @@
 //! return. Step 9 (assign `channel_seq`, persist, sign the receipt, all in one transaction) belongs
 //! to the storage layer.
 
-use cryptiom_core::{AccountRef, DeviceId, ErrorCode, MessageId, ProtocolError, UtcMicros, time};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::sign::VerifyingKey;
-use cryptiom_crypto_suite::suite::ensure_at_least;
-use cryptiom_guild_state::{GuildState, Permissions};
-use cryptiom_wire::{Reader, cbor};
+use shared_core::{AccountRef, DeviceId, ErrorCode, MessageId, ProtocolError, UtcMicros, time};
+use crypto_suite::hash::sha256;
+use crypto_suite::sign::VerifyingKey;
+use crypto_suite::suite::ensure_at_least;
+use guild_state::{GuildState, Permissions};
+use wire::{Reader, cbor};
 
 use crate::encrypted::EncryptedEnvelope;
 use crate::error::MessagingError;
@@ -69,7 +69,7 @@ pub fn peek_header(bytes: &[u8]) -> Result<Header, ProtocolError> {
     if bytes.len() > MAX_SIGN_ONLY_CONTENT + 8 * 1024 {
         return Err(err(ErrorCode::PayloadTooLarge, "envelope too large"));
     }
-    let v = cbor::decode(bytes, cbor::Limits::new(bytes.len())).map_err(|e| from_messaging(cryptiom_wire::WireError::from(e).into()))?;
+    let v = cbor::decode(bytes, cbor::Limits::new(bytes.len())).map_err(|e| from_messaging(wire::WireError::from(e).into()))?;
     let r = Reader::new(&v, &[0, 1, 2, 3, 4, 5]).map_err(|e| from_messaging(e.into()))?;
     Header::from_value(r.req(0).map_err(|e| from_messaging(e.into()))?).map_err(from_messaging)
 }
@@ -86,7 +86,7 @@ pub fn validate_submission(bytes: &[u8], ctx: &SubmissionCtx<'_>) -> Result<Acce
     if header.sender != ctx.session_account || header.sender_device != ctx.session_device {
         return Err(err(ErrorCode::Forbidden, "header sender does not match the session"));
     }
-    if header.protocol_version != cryptiom_wire::PROTOCOL_VERSION {
+    if header.protocol_version != wire::PROTOCOL_VERSION {
         return Err(err(ErrorCode::UnsupportedSuite, "unsupported protocol version"));
     }
     ensure_at_least(ctx.guild.min_suite(), header.suite).map_err(|e| err(e.code(), &e.to_string()))?;

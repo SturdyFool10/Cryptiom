@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use audio::Ring;
 
-pub use cryptiom_constants::frontend::video::SPEEDS;
+pub use constants::frontend::video::SPEEDS;
 
 /// How big the picture is made, at most: lower is lighter on a slow computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

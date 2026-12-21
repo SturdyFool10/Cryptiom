@@ -1,7 +1,7 @@
 //! Settings: a list of pages on the left and the chosen page on the right. Pages with a lot in them are made of groups that open and
 //! close, and groups can hold groups.
 
-use cryptiom_client_model::SettingsPage;
+use client_model::SettingsPage;
 use sturdy::widgets::{SliderConfig, SliderInput, SliderStyle};
 
 use super::typography::OptionKind;
@@ -15,7 +15,7 @@ const NAV: [(&str, &[(SettingsPage, &str)]); 4] = [
     ("ADVANCED", &[(SettingsPage::Advanced, "Advanced"), (SettingsPage::Console, "Console")]),
 ];
 
-use cryptiom_constants::frontend::ui::view::settings::NAV_WIDTH;
+use constants::frontend::ui::view::settings::NAV_WIDTH;
 
 impl ClientView {
     /// A group of settings under a heading you click to open or close. `head` is its id and its title. Call it again inside `body` to nest groups; `depth` (1 and up
@@ -24,7 +24,7 @@ impl ClientView {
     pub(super) fn group(&mut self, ui: &mut Ui<'_>, t: &Theme, head: (&str, &str), depth: u16, open_by_default: bool, body: impl FnOnce(&mut Self, &mut Ui<'_>)) {
         let (id, title) = head;
         let key = format!("group.{id}");
-        let open = self.settings_open.get(id).copied().unwrap_or(open_by_default);
+        let open = self.pages.open.get(id).copied().unwrap_or(open_by_default);
         let hot = ui.hovered(&key);
         {
             let indent = depth.saturating_sub(1) * 14 + 6;
@@ -33,7 +33,7 @@ impl ClientView {
             ui.text(title, &text(t, if depth <= 1 { 16 } else { 14 }, false));
         }
         if ui.clicked(&key) {
-            self.settings_open.insert(id.to_owned(), !open);
+            self.pages.open.insert(id.to_owned(), !open);
         }
         if open {
             let _body = ui.element(&ElementDesc::new().id(format!("{key}.body")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::TopToBottom).padding(Padding { left: 14 + depth.saturating_sub(1) * 14, right: 0, top: 2, bottom: 6 }).child_gap(8).border(Border { color: c(t.divider), left: 2, ..Border::default() }));
@@ -139,13 +139,13 @@ impl ClientView {
     /// [`ClientView::choice`] for values whose names are only known while running (the graphics cards found): the row, the dropdown sized to the longest
     /// name, and the index of the one clicked, if any.
     pub(super) fn choice_by(&mut self, ui: &mut Ui<'_>, t: &Theme, id: &str, label: &str, labels: &[String], selected: usize) -> Option<usize> {
-        let hint = self.info_next.take();
+        let hint = self.pages.info_next.take();
         let button_id = format!("choice.{id}");
         // As wide as the longest value (and its padding, the gap and the arrow), for the button and the list alike.
         let label_style = TextStyle { wrap: sturdy::ui::TextWrap::None, ..text(t, 14, false) };
         let widest = labels.iter().map(|v| ui.measure_text(&label_style, v).x).fold(0.0, f32::max);
         let width = (widest + 58.0).ceil().clamp(160.0, 560.0);
-        let open = self.choice_menu.as_deref() == Some(id);
+        let open = self.pages.choice_menu.as_deref() == Some(id);
         let mut picked = None;
         let _row = ui.element(&ElementDesc::new().id(format!("choice.{id}.row")).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
         {
@@ -166,12 +166,12 @@ impl ClientView {
             self.icons.draw(ui, &format!("{button_id}.chevron"), if open { Icon::ChevronDown } else { Icon::ChevronRight }, t.text_muted, 16.0);
         }
         if ui.clicked(&button_id) {
-            self.choice_menu = if open { None } else { Some(id.to_owned()) };
+            self.pages.choice_menu = if open { None } else { Some(id.to_owned()) };
         }
         if open {
             let pop = format!("{button_id}.pop");
             if ui.clicked_outside(&pop) && !ui.hovered(&button_id) {
-                self.choice_menu = None;
+                self.pages.choice_menu = None;
                 return None;
             }
             // The card: its rows, the gaps between them, its padding and border. Under the button, over it, or as tall as the room on the better side, then scrolling.
@@ -188,7 +188,7 @@ impl ClientView {
                     }
                     if ui.clicked(&item) {
                         picked = Some(i);
-                        self.choice_menu = None;
+                        self.pages.choice_menu = None;
                     }
                 }
             }
@@ -221,45 +221,45 @@ impl ClientView {
 
     /// Which time zone times are shown in, and typed in (an event's start, for one).
     fn zone_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        use cryptiom_client_model::app::Zone;
+        use client_model::app::Zone;
         ui.text("Times in messages and events are shown in this zone, and what you type for an event's start is read in it.", &text(t, 13, true));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX));
-        let fixed = matches!(self.zone, Zone::Fixed(_));
+        let fixed = matches!(self.time.zone, Zone::Fixed(_));
         let mut chosen = None;
-        if self.option_row(ui, t, "zone.system", ("This computer's time zone", Some("Follows the computer, daylight saving included")), self.zone == Zone::System, super::typography::OptionKind::Radio) {
+        if self.option_row(ui, t, "zone.system", ("This computer's time zone", Some("Follows the computer, daylight saving included")), self.time.zone == Zone::System, super::typography::OptionKind::Radio) {
             chosen = Some(Zone::System);
         }
-        if self.option_row(ui, t, "zone.utc", ("UTC", None), self.zone == Zone::Utc, super::typography::OptionKind::Radio) {
+        if self.option_row(ui, t, "zone.utc", ("UTC", None), self.time.zone == Zone::Utc, super::typography::OptionKind::Radio) {
             chosen = Some(Zone::Utc);
         }
         if self.option_row(ui, t, "zone.fixed", ("A fixed offset from UTC", None), fixed, super::typography::OptionKind::Radio) && !fixed {
             chosen = Some(Zone::Fixed(0));
         }
-        if let Zone::Fixed(minutes) = self.zone {
+        if let Zone::Fixed(minutes) = self.time.zone {
             let _row = ui.element(&ElementDesc::new().id("zone.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             if button(ui, t, "zone.minus", "-", false) {
                 chosen = Some(Zone::Fixed((minutes - 30).max(-14 * 60)));
             }
-            ui.text(&cryptiom_client_model::app::zone_label(now), &text(t, 14, false));
+            ui.text(&client_model::app::zone_label(now), &text(t, 14, false));
             if button(ui, t, "zone.plus", "+", false) {
                 chosen = Some(Zone::Fixed((minutes + 30).min(14 * 60)));
             }
         }
         if let Some(z) = chosen {
-            self.zone = z;
+            self.time.zone = z;
             self.save_settings();
         }
-        ui.text(&format!("It is now {}", cryptiom_client_model::app::date_time(now)), &text(t, 12, true));
+        ui.text(&format!("It is now {}", client_model::app::date_time(now)), &text(t, 12, true));
     }
 
     /// Which way the crowns beside the owner and the people with admin or elevated rights face in the member list: one drawing, turned.
     fn crown_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        use cryptiom_client_model::app::CrownFacing;
+        use client_model::app::CrownFacing;
         ui.text("The crown beside the owner, and those with admin or elevated rights, in a server's member list.", &text(t, 13, true));
         let mut chosen = None;
         for facing in CrownFacing::ALL {
             let hint = (facing == CrownFacing::default()).then_some("The default");
-            if self.option_row(ui, t, &format!("crown.{}", facing.key()), (facing.label(), hint), self.crown_facing == facing, super::typography::OptionKind::Radio) && self.crown_facing != facing {
+            if self.option_row(ui, t, &format!("crown.{}", facing.key()), (facing.label(), hint), self.appearance.crown_facing == facing, super::typography::OptionKind::Radio) && self.appearance.crown_facing != facing {
                 chosen = Some(facing);
             }
         }
@@ -267,22 +267,22 @@ impl ClientView {
         {
             let _row = ui.element(&ElementDesc::new().id("crown.preview".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(10).align(ChildAlignment::new(AlignX::Left, AlignY::Center)));
             for (k, (color, words)) in [(t.gold, "Owner"), (t.silver, "Admin rights"), (t.copper, "Elevated rights")].into_iter().enumerate() {
-                self.icons.draw_turned(ui, &format!("crown.preview.{k}"), Icon::Crown, color, 20.0, chosen.unwrap_or(self.crown_facing).degrees());
+                self.icons.draw_turned(ui, &format!("crown.preview.{k}"), Icon::Crown, color, 20.0, chosen.unwrap_or(self.appearance.crown_facing).degrees());
                 ui.text(words, &text(t, 12, true));
             }
         }
         if let Some(f) = chosen {
-            self.crown_facing = f;
+            self.appearance.crown_facing = f;
             self.save_settings();
         }
     }
 
     /// How dates and times are written: the time alone on a message from the last day, the date and time on an older one.
     fn displayed_time_settings(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        use cryptiom_client_model::displayed_time::{ClockStyle, DateFormat, DateOrder, DateSeparator, MeridiemStyle, MonthStyle, TimeSeparator};
+        use client_model::displayed_time::{ClockStyle, DateFormat, DateOrder, DateSeparator, MeridiemStyle, MonthStyle, TimeSeparator};
         use super::typography::OptionKind::Checkbox;
         ui.text("Messages from the last day show the time. Older ones show the date and the time, written the way you choose here.", &text(t, 13, true));
-        let mut d = self.displayed_time.clone();
+        let mut d = self.time.displayed_time.clone();
         self.describe("A ready-made layout for a country or region, with an example of how it writes 10 November 2026; Custom builds one from the settings below it.");
         d.date_format = self.choice(ui, t, "format", "Date layout", DateFormat::ALL, d.date_format, DateFormat::label);
         if d.date_format == DateFormat::Custom {
@@ -329,14 +329,14 @@ impl ClientView {
         if self.option_row(ui, t, "datetime.seconds", ("Show seconds", None), on, Checkbox) {
             d.show_seconds = !on;
         }
-        if d != self.displayed_time {
-            self.displayed_time = d;
+        if d != self.time.displayed_time {
+            self.time.displayed_time = d;
             self.save_settings();
         }
         // The example is two days ago, so it shows the full form.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| i64::try_from(x.as_micros()).unwrap_or(i64::MAX));
         let example = now - 2 * 86_400 * 1_000_000;
-        ui.text(&format!("Example: {}", self.displayed_time.format_both(cryptiom_client_model::app::local_secs(example))), &text(t, 12, true));
+        ui.text(&format!("Example: {}", self.time.displayed_time.format_both(client_model::app::local_secs(example))), &text(t, 12, true));
     }
 
     /// My account: who you are signed in as, your status, and your password.
@@ -368,7 +368,7 @@ impl ClientView {
         self.group(ui, t, ("devices.computers", "Other computers"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
             ui.text("Other computers: use this account on another computer too. It gets its own keys and joins your servers; it cannot read what was said before it joined.", &text(t, 13, true));
             if button(ui, t, "pairing.add", "Add another computer", false) && this.busy.is_none() {
-                this.pairing = Some(PairingDialog::default());
+                this.security.pairing = Some(PairingDialog::default());
                 this.cmd(Command::AddComputer);
             }
             if this.snapshot.devices.iter().filter(|d| !d.revoked).count() > 1 || this.snapshot.devices.iter().any(|d| d.revoked) {
@@ -398,11 +398,11 @@ impl ClientView {
             {
                 let _row = ui.element(&ElementDesc::new().id("passkey.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(8));
                 if button(ui, t, "passkey.add.key", "Add a security key", false) && this.busy.is_none() {
-                    this.passkey = Some(PasskeyDialog { message: "Starting...".into(), ..PasskeyDialog::default() });
+                    this.security.passkey = Some(PasskeyDialog { message: "Starting...".into(), ..PasskeyDialog::default() });
                     this.cmd(Command::AddPasskey { phone: false });
                 }
                 if button(ui, t, "passkey.add.phone", "Add a passkey on my phone (QR code)", false) && this.busy.is_none() {
-                    this.passkey = Some(PasskeyDialog { message: "Starting...".into(), ..PasskeyDialog::default() });
+                    this.security.passkey = Some(PasskeyDialog { message: "Starting...".into(), ..PasskeyDialog::default() });
                     this.cmd(Command::AddPasskey { phone: true });
                 }
             }
@@ -420,7 +420,7 @@ impl ClientView {
 
     /// Tells the app what this device is to hide on its own.
     pub(super) fn send_censor(&self) {
-        self.cmd(Command::SetCensor { level: self.censor_level, gore: self.censor_gore });
+        self.cmd(Command::SetCensor { level: self.censor.level, gore: self.censor.gore });
     }
 
     /// Privacy: what is shared with the servers you are in.
@@ -431,15 +431,15 @@ impl ClientView {
             ui.text("Goes back to the sign-in screen, asking for your passphrase again, when you have not clicked, typed or scrolled for a while. A mouse resting over the window does not count as being there. It never locks during a voice call. Nothing is deleted: you sign in again and everything is as it was.", &text(t, 13, true));
             let mut chosen = None;
             for (minutes, label) in [(0u32, "Never"), (1, "After 1 minute"), (5, "After 5 minutes"), (15, "After 15 minutes"), (30, "After 30 minutes"), (60, "After an hour")] {
-                if this.option_row(ui, t, &format!("autolock.{minutes}"), (label, None), this.autolock_minutes == minutes, OptionKind::Radio) {
+                if this.option_row(ui, t, &format!("autolock.{minutes}"), (label, None), this.security.autolock_minutes == minutes, OptionKind::Radio) {
                     chosen = Some(minutes);
                 }
             }
             // Any way of writing a length of time: 45 minutes, 1h30, 2 hours, 90min, 1:30:00. A number alone is minutes. It is kept in whole minutes (a part of a minute
             // counts as the minute), up to a day.
-            use cryptiom_client_model::humantime::{DurationUnit, format_duration, parse_duration};
-            if this.autolock_minutes > 0 {
-                ui.text(&format!("Now: after {}.", format_duration(std::time::Duration::from_secs(u64::from(this.autolock_minutes) * 60))), &text(t, 13, false));
+            use client_model::humantime::{DurationUnit, format_duration, parse_duration};
+            if this.security.autolock_minutes > 0 {
+                ui.text(&format!("Now: after {}.", format_duration(std::time::Duration::from_secs(u64::from(this.security.autolock_minutes) * 60))), &text(t, 13, false));
             }
             this.field(ui, t, "autolock.custom", "Or your own time: 45 minutes, 1h30, 2 hours, 90min (1 minute to a day)", false);
             let typed = this.value("autolock.custom");
@@ -457,24 +457,24 @@ impl ClientView {
                 }
             }
             if let Some(m) = chosen {
-                this.autolock_minutes = m;
+                this.security.autolock_minutes = m;
                 this.error = None;
                 this.save_settings();
             }
         });
         self.group(ui, t, ("security.duress", "Duress password"), 1, true, |this: &mut Self, ui: &mut Ui<'_>| {
             ui.text("An optional second passphrase. Typed on the sign-in screen in place of your passphrase, it instantly deletes EVERY account from this computer, with no question and no message, and the app starts as if it had never been used. It needs no internet or server. Accounts are not deleted from their servers: you can get back in on another computer with your recovery codes, so keep those somewhere safe. Deleted files are overwritten first, but a drive may still hold traces, so full-disk encryption remains a good idea.", &text(t, 13, true));
-            ui.text(if this.duress_set { "A duress password is set on this computer." } else { "No duress password is set." }, &text(t, 14, false));
+            ui.text(if this.security.duress_set { "A duress password is set on this computer." } else { "No duress password is set." }, &text(t, 14, false));
             this.field(ui, t, "duress.passphrase", "Your passphrase for this account (to confirm it is you)", true);
             this.field(ui, t, "duress.word", "The duress password (at least 4 characters, and not your passphrase)", true);
-            if button(ui, t, "duress.set", if this.duress_set { "Change the duress password" } else { "Set the duress password" }, true) {
+            if button(ui, t, "duress.set", if this.security.duress_set { "Change the duress password" } else { "Set the duress password" }, true) {
                 this.error = None;
                 // A duress password wins over the real one at every sign-in, so ask whether it could be someone's passphrase.
-                this.confirm_duress = true;
-                this.confirm = Some(super::menu::ask("Duress Passwords are always prioritized when authenticating, are you sure this does not match an account password?".into(), Command::SetDuress { passphrase: this.value("duress.passphrase"), duress: Some(this.value("duress.word")) }));
+                this.security.confirm_duress = true;
+                this.overlays.confirm = Some(super::menu::ask("Duress Passwords are always prioritized when authenticating, are you sure this does not match an account password?".into(), Command::SetDuress { passphrase: this.value("duress.passphrase"), duress: Some(this.value("duress.word")) }));
                 this.clear("duress.word");
             }
-            if this.duress_set && button(ui, t, "duress.remove", "Remove it", false) {
+            if this.security.duress_set && button(ui, t, "duress.remove", "Remove it", false) {
                 this.error = None;
                 this.cmd(Command::SetDuress { passphrase: this.value("duress.passphrase"), duress: None });
             }
@@ -497,26 +497,26 @@ impl ClientView {
             ui.text("Your device can look at each picture before it is shown and hide it behind a spoiler. It looks on this computer; the picture is not sent anywhere. The first time, it downloads two small models and keeps them: NudeNet (12 MB, from GitHub), which finds body parts, and a general picture classifier (13 MB, from Hugging Face), which gives a second opinion on pictures the first does not recognise, drawings especially.", &text(t, 13, true));
             let mut changed = false;
             this.group(ui, t, ("privacy.images.level", "Automatic hiding"), 2, true, |this: &mut Self, ui: &mut Ui<'_>| {
-                this.caveat(ui, t, "censor.caveat.nudity", cryptiom_client_model::censor::NUDITY_CAVEAT);
-                this.caveat(ui, t, "censor.caveat.video", cryptiom_client_model::censor::VIDEO_CAVEAT);
-                for level in cryptiom_client_model::censor::Level::ALL {
-                    if this.option_row(ui, t, &format!("censor.level.{}", level.key()), (level.label(), Some(level.hint())), this.censor_level == level, OptionKind::Radio) && this.censor_level != level {
-                        this.censor_level = level;
+                this.caveat(ui, t, "censor.caveat.nudity", client_model::censor::NUDITY_CAVEAT);
+                this.caveat(ui, t, "censor.caveat.video", client_model::censor::VIDEO_CAVEAT);
+                for level in client_model::censor::Level::ALL {
+                    if this.option_row(ui, t, &format!("censor.level.{}", level.key()), (level.label(), Some(level.hint())), this.censor.level == level, OptionKind::Radio) && this.censor.level != level {
+                        this.censor.level = level;
                         changed = true;
                     }
                 }
             });
             this.group(ui, t, ("privacy.images.gore", "Gore"), 2, true, |this: &mut Self, ui: &mut Ui<'_>| {
-                this.caveat(ui, t, "censor.caveat.gore", cryptiom_client_model::censor::GORE_CAVEAT);
-                let on = this.censor_gore;
+                this.caveat(ui, t, "censor.caveat.gore", client_model::censor::GORE_CAVEAT);
+                let on = this.censor.gore;
                 if this.option_row(ui, t, "censor.gore", ("Hide pictures that show gore", Some("They are hidden behind a spoiler that says so, without describing it.")), on, OptionKind::Checkbox) {
-                    this.censor_gore = !on;
+                    this.censor.gore = !on;
                     changed = true;
                 }
             });
             if changed {
                 // Pictures already shown are looked at again for what is now asked.
-                this.scan_asked.clear();
+                this.censor.scan_asked.clear();
                 this.send_censor();
                 this.save_settings();
             }
@@ -528,12 +528,12 @@ impl ClientView {
                 ui.text("You are not in any servers yet.", &text(t, 13, true));
             }
             for (id, name) in guilds {
-                let shown = !this.typing_hidden.contains(&id);
+                let shown = !this.composer.typing_hidden.contains(&id);
                 if this.option_row(ui, t, &format!("privacy.typing.{id}"), (&name, None), shown, OptionKind::Checkbox) {
                     if shown {
-                        this.typing_hidden.push(id);
+                        this.composer.typing_hidden.push(id);
                     } else {
-                        this.typing_hidden.retain(|g| *g != id);
+                        this.composer.typing_hidden.retain(|g| *g != id);
                     }
                     this.save_settings();
                 }

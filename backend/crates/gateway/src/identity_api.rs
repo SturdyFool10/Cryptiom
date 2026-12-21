@@ -5,7 +5,7 @@
 //! There is deliberately no endpoint that replaces a credential, an ARK, or a recovery kit, and no
 //! administrative endpoint at all: suspension and deletion are local operator commands.
 
-use cryptiom_core::MutexExt;
+use shared_core::MutexExt;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -14,15 +14,15 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::Router;
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_auth_recovery::Verifier;
-use cryptiom_core::{AccountRef, DeviceId, ErrorCode, IssuerId, SubjectId};
-use cryptiom_crypto_suite::sign::Signature;
-use cryptiom_identity_service::{IdentityService, Registration, RegistrationPolicy};
-use cryptiom_server_trust::InstallationKey;
-use cryptiom_sessions::{Token, Tokens};
-use cryptiom_storage::{DmItem, DmPolicy, IdentityStore};
-use cryptiom_wire::{Limits, Obj, Reader, Value, WireError, cbor};
+use account_vault::VaultEntry;
+use auth_recovery::Verifier;
+use shared_core::{AccountRef, DeviceId, ErrorCode, IssuerId, SubjectId};
+use crypto_suite::sign::Signature;
+use identity_service::{IdentityService, Registration, RegistrationPolicy};
+use server_trust::InstallationKey;
+use sessions::{Token, Tokens};
+use storage::{DmItem, DmPolicy, IdentityStore};
+use wire::{Limits, Obj, Reader, Value, WireError, cbor};
 
 use crate::api::{ApiError, ConnInfo, MAX_BODY, blocking, cbor_response, hex, id16, id32, perr};
 
@@ -58,7 +58,7 @@ impl<S: IdentityStore + 'static> IdentityState<S> {
     }
 }
 
-use cryptiom_constants::backend::gateway::identity_api::MAX_WAIT_SECS;
+use constants::backend::gateway::identity_api::MAX_WAIT_SECS;
 
 type St<S> = State<Arc<IdentityState<S>>>;
 type Api<T> = Result<T, ApiError>;
@@ -105,7 +105,7 @@ fn tokens_value(t: &Tokens) -> Value {
 /// it is read fresh and put over what the document was made with.
 async fn policy<S: IdentityStore + 'static>(State(st): St<S>) -> Api<Response> {
     let svc = st.svc.clone();
-    let (rules, questions) = blocking(move || Ok::<_, cryptiom_core::ProtocolError>((svc.registration_policy()?, svc.application_questions()?))).await?;
+    let (rules, questions) = blocking(move || Ok::<_, shared_core::ProtocolError>((svc.registration_policy()?, svc.application_questions()?))).await?;
     let (mode, bits, params) = match &rules {
         RegistrationPolicy::InviteOnly => ("invite-only", 0, None),
         RegistrationPolicy::Open { pow_bits, pow_params, .. } => ("open", *pow_bits, Some(*pow_params)),
@@ -132,7 +132,7 @@ async fn hello<S: IdentityStore + 'static>(State(st): St<S>, Extension(conn): Ex
         Obj::new()
             .put(0, st.installation.installation_id().as_bytes())
             .put(1, conn.proof.as_slice())
-            .put_int(2, cryptiom_core::UtcMicros::now().as_unix_micros())
+            .put_int(2, shared_core::UtcMicros::now().as_unix_micros())
             .put(3, st.svc.issuer().as_bytes())
             .put(4, st.svc.realm_public_key().to_bytes())
             .put(5, st.svc.realm_address())
@@ -187,11 +187,11 @@ async fn login<S: IdentityStore + 'static>(State(st): St<S>, body: Bytes) -> Api
     let (v, _) = parse(&body, &[0, 1, 2, 3])?;
     let r = Reader::new(&v, &[0, 1, 2, 3]).map_err(bad)?;
     let (handle, verifier, device) = (r.text(0).map_err(bad)?.to_owned(), r.bytes_n::<32>(1).map_err(bad)?, DeviceId::from_bytes(r.bytes_n(2).map_err(bad)?));
-    let enroll = r.opt_bytes_n::<32>(3).map_err(bad)?.map(|k| cryptiom_crypto_suite::sign::VerifyingKey::from_bytes(&k)).transpose().map_err(|_| perr(ErrorCode::Forbidden, "malformed request: the new computer's key is not valid"))?;
+    let enroll = r.opt_bytes_n::<32>(3).map_err(bad)?.map(|k| crypto_suite::sign::VerifyingKey::from_bytes(&k)).transpose().map_err(|_| perr(ErrorCode::Forbidden, "malformed request: the new computer's key is not valid"))?;
     let svc = st.svc.clone();
     match blocking(move || svc.login_password_as(&handle, &verifier, &device, enroll.as_ref())).await? {
-        cryptiom_identity_service::PasswordLogin::Session(_, tokens) => Ok(ok(StatusCode::OK, tokens_value(&tokens))),
-        cryptiom_identity_service::PasswordLogin::Mfa(m) => Ok(ok(
+        identity_service::PasswordLogin::Session(_, tokens) => Ok(ok(StatusCode::OK, tokens_value(&tokens))),
+        identity_service::PasswordLogin::Mfa(m) => Ok(ok(
             StatusCode::OK,
             Obj::new().put(4, true).put(5, m.ticket).put(6, m.challenge).put(7, Value::Array(m.credential_ids.into_iter().map(Value::Bytes).collect())).build(),
         )),
@@ -205,7 +205,7 @@ async fn login_mfa<S: IdentityStore + 'static>(State(st): St<S>, body: Bytes) ->
     let (ticket, cred) = (r.bytes_n::<32>(0).map_err(bad)?, r.bytes(1).map_err(bad)?.to_vec());
     let (cd, ad, sig) = (r.bytes(2).map_err(bad)?.to_vec(), r.bytes(3).map_err(bad)?.to_vec(), r.bytes(4).map_err(bad)?.to_vec());
     let svc = st.svc.clone();
-    let (_, tokens) = blocking(move || svc.login_mfa(&ticket, &cred, &cryptiom_identity_service::PasskeyAssertion { client_data_json: &cd, authenticator_data: &ad, signature: &sig })).await?;
+    let (_, tokens) = blocking(move || svc.login_mfa(&ticket, &cred, &identity_service::PasskeyAssertion { client_data_json: &cd, authenticator_data: &ad, signature: &sig })).await?;
     Ok(ok(StatusCode::OK, tokens_value(&tokens)))
 }
 
@@ -217,9 +217,9 @@ async fn login_passkey<S: IdentityStore + 'static>(State(st): St<S>, body: Bytes
     let (challenge, cred) = (r.bytes_n::<32>(0).map_err(bad)?, r.bytes(1).map_err(bad)?.to_vec());
     let (cd, ad, sig) = (r.bytes(2).map_err(bad)?.to_vec(), r.bytes(3).map_err(bad)?.to_vec(), r.bytes(4).map_err(bad)?.to_vec());
     let device = DeviceId::from_bytes(r.bytes_n(5).map_err(bad)?);
-    let enroll = r.opt_bytes_n::<32>(6).map_err(bad)?.map(|k| cryptiom_crypto_suite::sign::VerifyingKey::from_bytes(&k)).transpose().map_err(|_| perr(ErrorCode::Forbidden, "malformed request: the new computer's key is not valid"))?;
+    let enroll = r.opt_bytes_n::<32>(6).map_err(bad)?.map(|k| crypto_suite::sign::VerifyingKey::from_bytes(&k)).transpose().map_err(|_| perr(ErrorCode::Forbidden, "malformed request: the new computer's key is not valid"))?;
     let svc = st.svc.clone();
-    let (handle, _, tokens) = blocking(move || svc.login_passkey(&challenge, &cred, &cryptiom_identity_service::PasskeyAssertion { client_data_json: &cd, authenticator_data: &ad, signature: &sig }, &device, enroll.as_ref())).await?;
+    let (handle, _, tokens) = blocking(move || svc.login_passkey(&challenge, &cred, &identity_service::PasskeyAssertion { client_data_json: &cd, authenticator_data: &ad, signature: &sig }, &device, enroll.as_ref())).await?;
     Ok(ok(StatusCode::OK, Obj::new().put(0, tokens.access.0).put_int(1, tokens.access_expires_at.as_unix_micros()).put(2, tokens.refresh.0).put_int(3, tokens.refresh_expires_at.as_unix_micros()).put(8, handle).build()))
 }
 
@@ -359,7 +359,7 @@ async fn vault_get<S: IdentityStore + 'static>(State(st): St<S>, headers: Header
 
 // ---- the team that runs this server ----
 
-fn standing_value(s: &cryptiom_identity_service::team::Standing) -> Value {
+fn standing_value(s: &identity_service::team::Standing) -> Value {
     Obj::new().put(0, s.owner).put(1, s.permissions).build()
 }
 
@@ -423,10 +423,10 @@ async fn team_users<S: IdentityStore + 'static>(State(st): St<S>, headers: Heade
     let token = bearer(&headers)?;
     let status = match p.status.as_deref() {
         None | Some("") => None,
-        Some("active") => Some(cryptiom_storage::AccountStatus::Active),
-        Some("suspended") => Some(cryptiom_storage::AccountStatus::Suspended),
-        Some("deleted") => Some(cryptiom_storage::AccountStatus::Deleted),
-        Some("pending") => Some(cryptiom_storage::AccountStatus::Pending),
+        Some("active") => Some(storage::AccountStatus::Active),
+        Some("suspended") => Some(storage::AccountStatus::Suspended),
+        Some("deleted") => Some(storage::AccountStatus::Deleted),
+        Some("pending") => Some(storage::AccountStatus::Pending),
         Some(_) => return Err(perr(ErrorCode::BadRequest, "unknown state")),
     };
     let (query, offset, limit) = (p.q.unwrap_or_default(), p.offset.unwrap_or(0), p.limit.unwrap_or(50));
@@ -436,10 +436,10 @@ async fn team_users<S: IdentityStore + 'static>(State(st): St<S>, headers: Heade
         .into_iter()
         .map(|r| {
             let state = match r.status {
-                cryptiom_storage::AccountStatus::Active => "active",
-                cryptiom_storage::AccountStatus::Suspended => "suspended",
-                cryptiom_storage::AccountStatus::Deleted => "deleted",
-                cryptiom_storage::AccountStatus::Pending => "pending",
+                storage::AccountStatus::Active => "active",
+                storage::AccountStatus::Suspended => "suspended",
+                storage::AccountStatus::Deleted => "deleted",
+                storage::AccountStatus::Pending => "pending",
             };
             Obj::new().put(0, r.account.issuer.as_bytes()).put(1, r.account.subject.as_bytes()).put(2, r.handle.as_str()).put(3, state).put_int(4, r.created_at.as_unix_micros()).put(5, r.owner).build()
         })
@@ -477,7 +477,7 @@ async fn team_account<S: IdentityStore + 'static>(State(st): St<S>, headers: Hea
         "delete" => svc.team_delete(&token, &target),
         "approve" => svc.team_approve(&token, &target),
         "reject" => svc.team_reject(&token, &target),
-        _ => Err(cryptiom_core::ProtocolError { message: Some("unknown action".into()), ..cryptiom_core::ProtocolError::new(ErrorCode::NotFound) }),
+        _ => Err(shared_core::ProtocolError { message: Some("unknown action".into()), ..shared_core::ProtocolError::new(ErrorCode::NotFound) }),
     })
     .await?;
     Ok(ok(StatusCode::OK, Value::Map(vec![])))
@@ -511,7 +511,7 @@ async fn team_set_registration<S: IdentityStore + 'static>(State(st): St<S>, hea
     let token = bearer(&headers)?;
     let (v, _) = parse(&body, &[0, 1])?;
     let r = Reader::new(&v, &[0, 1]).map_err(bad)?;
-    let mode = cryptiom_identity_service::registration::Mode::parse(r.text(0).map_err(bad)?).ok_or_else(|| perr(ErrorCode::Forbidden, "unknown registration mode"))?;
+    let mode = identity_service::registration::Mode::parse(r.text(0).map_err(bad)?).ok_or_else(|| perr(ErrorCode::Forbidden, "unknown registration mode"))?;
     let questions: Vec<String> = r.opt_array(1).map_err(bad)?.unwrap_or_default().iter().map(|q| q.as_text().map(str::to_owned).ok_or_else(|| perr(ErrorCode::Forbidden, "a question is not text"))).collect::<Result<_, _>>()?;
     let svc = st.svc.clone();
     blocking(move || svc.team_set_registration(&token, mode, &questions)).await?;
@@ -544,7 +544,7 @@ async fn team_set_passkeys<S: IdentityStore + 'static>(State(st): St<S>, headers
     let rp_id = r.text(1).map_err(bad)?.to_owned();
     let origins: Vec<String> = r.opt_array(2).map_err(bad)?.unwrap_or_default().iter().map(|o| o.as_text().map(str::to_owned).ok_or_else(|| perr(ErrorCode::Forbidden, "an origin is not text"))).collect::<Result<_, _>>()?;
     let svc = st.svc.clone();
-    blocking(move || svc.team_set_passkeys(&token, &cryptiom_identity_service::passkeys::PasskeyPolicy { enabled, rp_id, origins })).await?;
+    blocking(move || svc.team_set_passkeys(&token, &identity_service::passkeys::PasskeyPolicy { enabled, rp_id, origins })).await?;
     Ok(empty())
 }
 
@@ -561,7 +561,7 @@ async fn team_invite<S: IdentityStore + 'static>(State(st): St<S>, headers: Head
 
 // ---- direct messages (amendment 21) ----
 
-use cryptiom_constants::backend::gateway::identity_api::DM_BODY;
+use constants::backend::gateway::identity_api::DM_BODY;
 
 #[derive(serde::Deserialize)]
 struct DmPage {
@@ -589,7 +589,7 @@ async fn dm_send<S: IdentityStore + 'static>(State(st): St<S>, headers: HeaderMa
     let token = bearer(&headers)?;
     let svc = st.svc.clone();
     let status = blocking(move || svc.dm_send(&token, &body)).await?;
-    let queued = matches!(status, cryptiom_identity_service::dm::SendStatus::Queued);
+    let queued = matches!(status, identity_service::dm::SendStatus::Queued);
     Ok(ok(StatusCode::OK, Obj::new().put(0, u64::from(queued)).build()))
 }
 
@@ -643,7 +643,7 @@ async fn ping_token<S: IdentityStore + 'static>(State(st): St<S>, headers: Heade
     let (v, ()) = parse(&body, &[0])?;
     let guild = Reader::new(&v, &[0]).and_then(|r| r.bytes_n::<16>(0)).map_err(bad)?;
     let svc = st.svc.clone();
-    let t = blocking(move || svc.ping_token(&token, &cryptiom_core::GuildId::from_bytes(guild))).await?;
+    let t = blocking(move || svc.ping_token(&token, &shared_core::GuildId::from_bytes(guild))).await?;
     Ok(cbor_response(StatusCode::OK, cbor::to_bytes(&Obj::new().put(0, t.as_slice()).build())))
 }
 
@@ -651,14 +651,14 @@ async fn ping_token<S: IdentityStore + 'static>(State(st): St<S>, headers: Heade
 /// token this realm made for that person and guild, so there is nothing to authenticate and nothing worth forging.
 async fn ping_deliver<S: IdentityStore + 'static>(State(st): St<S>, body: Bytes) -> Api<Response> {
     let v = cbor::decode(&body, Limits::new(PING_BODY)).map_err(|e| perr(ErrorCode::Forbidden, &format!("malformed request: {e}")))?;
-    let parcels = cryptiom_pings::parcels_from_value(&v).map_err(bad)?;
+    let parcels = shared_pings::parcels_from_value(&v).map_err(bad)?;
     let svc = st.svc.clone();
     blocking(move || {
         let (woken, _refused) = svc.ping_deliver(parcels);
         for a in &woken {
             svc.wake(a);
         }
-        Ok::<(), cryptiom_core::ProtocolError>(())
+        Ok::<(), shared_core::ProtocolError>(())
     })
     .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -674,7 +674,7 @@ async fn ping_list<S: IdentityStore + 'static>(State(st): St<S>, Query(p): Query
         let svc = st.svc.clone();
         async move { blocking(move || svc.pings_after(&token, after, 200)).await }
     };
-    let reply = |items: Vec<cryptiom_pings::Queued>| cbor_response(StatusCode::OK, cbor::to_bytes(&cryptiom_pings::queued_to_value(&items)));
+    let reply = |items: Vec<shared_pings::Queued>| cbor_response(StatusCode::OK, cbor::to_bytes(&shared_pings::queued_to_value(&items)));
     // Calling in is what makes someone online to their realm (and so to `@online`).
     let visible = p.status != Some(3);
     let again = token.0;
@@ -704,7 +704,7 @@ async fn ping_list<S: IdentityStore + 'static>(State(st): St<S>, Query(p): Query
     Ok(reply(items?))
 }
 
-use cryptiom_constants::backend::gateway::identity_api::PING_BODY;
+use constants::backend::gateway::identity_api::PING_BODY;
 
 
 async fn dm_inbox<S: IdentityStore + 'static>(State(st): St<S>, Query(p): Query<DmPage>, headers: HeaderMap) -> Api<Response> {
@@ -801,7 +801,7 @@ async fn recover_start<S: IdentityStore + 'static>(State(st): St<S>, Extension(c
     let (handle, lookup, auth) = (r.text(0).map_err(bad)?.to_owned(), r.bytes_n::<16>(1).map_err(bad)?, r.bytes_n::<32>(2).map_err(bad)?);
     let (svc, prefix) = (st.svc.clone(), conn.ip_prefix_key);
     let m = blocking(move || svc.recover_start(&handle, &lookup, &auth, prefix)).await?;
-    Ok(ok(StatusCode::OK, Obj::new().put(0, m.ticket).put(1, m.wrapped_rk).put(2, m.sealed_asb).put(3, cryptiom_wire::account_to_value(&m.account)).build()))
+    Ok(ok(StatusCode::OK, Obj::new().put(0, m.ticket).put(1, m.wrapped_rk).put(2, m.sealed_asb).put(3, wire::account_to_value(&m.account)).build()))
 }
 
 async fn recover_finish<S: IdentityStore + 'static>(State(st): St<S>, body: Bytes) -> Api<Response> {
@@ -816,9 +816,9 @@ async fn recover_finish<S: IdentityStore + 'static>(State(st): St<S>, body: Byte
     Ok(ok(StatusCode::OK, Obj::new().put(0, account.issuer.as_bytes()).put(1, account.subject.as_bytes()).build()))
 }
 
-fn pair_ids(id: &str, role: &str, kind: &str) -> Api<([u8; 8], cryptiom_identity_service::pairing::Role, cryptiom_identity_service::pairing::Kind)> {
-    use cryptiom_identity_service::pairing::{Kind, Role};
-    let id: [u8; 8] = cryptiom_core::hex::decode_array(id).ok_or_else(|| perr(ErrorCode::NotFound, "no such pairing session"))?;
+fn pair_ids(id: &str, role: &str, kind: &str) -> Api<([u8; 8], identity_service::pairing::Role, identity_service::pairing::Kind)> {
+    use identity_service::pairing::{Kind, Role};
+    let id: [u8; 8] = shared_core::hex::decode_array(id).ok_or_else(|| perr(ErrorCode::NotFound, "no such pairing session"))?;
     let role = match role {
         "existing" => Role::Existing,
         "new" => Role::New,
@@ -896,7 +896,7 @@ pub fn identity_router<S: IdentityStore + 'static>(state: Arc<IdentityState<S>>)
         .route("/v1/team/assign", post(team_assign::<S>))
         .route("/v1/team/invite", post(team_invite::<S>))
         .route("/v1/team/accounts/{issuer}/{subject}/{action}", post(team_account::<S>))
-        .route("/v1/avatar", put(avatar_put::<S>).layer(DefaultBodyLimit::max(cryptiom_identity_service::IdentityService::<S>::MAX_AVATAR_BYTES + 1024)))
+        .route("/v1/avatar", put(avatar_put::<S>).layer(DefaultBodyLimit::max(identity_service::IdentityService::<S>::MAX_AVATAR_BYTES + 1024)))
         .route("/v1/avatar/{issuer}/{subject}", get(avatar_get::<S>))
         .route("/v1/pair/open", post(pair_open::<S>))
         .route("/v1/pair/{id}/burn", post(pair_burn::<S>))

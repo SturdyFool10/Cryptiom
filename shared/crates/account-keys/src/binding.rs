@@ -1,8 +1,8 @@
 //! Account binding: a realm's attestation that an account owns a genesis event (RFC 0001 section 7.4).
 
-use cryptiom_core::AccountRef;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_from_value, account_to_value, cbor};
+use shared_core::AccountRef;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, account_from_value, account_to_value, cbor};
 
 use crate::AccountKeyError;
 
@@ -39,7 +39,7 @@ impl AccountBinding {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, AccountKeyError> {
-        let v = cbor::decode(bytes, cbor::Limits::new(256)).map_err(cryptiom_wire::WireError::from)?;
+        let v = cbor::decode(bytes, cbor::Limits::new(256)).map_err(wire::WireError::from)?;
         let r = Reader::new(&v, &[0, 1, 2, 3])?;
         if r.u64(0)? != 1 {
             return Err(AccountKeyError::BadCert("unsupported account binding version"));
@@ -51,7 +51,7 @@ impl AccountBinding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_core::{IssuerId, SubjectId};
+    use shared_core::{IssuerId, SubjectId};
 
     #[test]
     fn binding_is_bound_to_account_and_genesis_and_realm() {

@@ -7,14 +7,14 @@
 // from tests, never from a running server or app.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, clippy::string_slice)]
 
-use cryptiom_account_vault::VaultEntry;
-use cryptiom_auth_recovery::RecoveryKit;
-use cryptiom_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, IssuerId, MessageId, SubjectId, UtcMicros};
-use cryptiom_crypto_suite::SuiteId;
-use cryptiom_crypto_suite::sign::SigningKey;
-use cryptiom_guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
-use cryptiom_messaging::{Header, Receipt, SecurityMode, VisibleKind, verify_chain};
-use cryptiom_wire::Value;
+use account_vault::VaultEntry;
+use auth_recovery::RecoveryKit;
+use shared_core::{AccountRef, ChannelId, GuildId, GuildScope, Head, IssuerId, MessageId, SubjectId, UtcMicros};
+use crypto_suite::SuiteId;
+use crypto_suite::sign::SigningKey;
+use guild_state::{Channel, ChannelKind, EventBody, GuildEvent, HistoryPolicy, Permissions};
+use messaging::{Header, Receipt, SecurityMode, VisibleKind, verify_chain};
+use wire::Value;
 
 use crate::*;
 
@@ -405,8 +405,8 @@ pub fn dm_conformance(store: &dyn IdentityStore) {
 
 /// MLS handshake storage: GroupInfo per epoch and a gapless, ordered commit log per channel.
 pub fn mls_conformance(store: &dyn crate::EpochStore) {
-    use cryptiom_core::{ChannelId, GuildId};
-    let scope = cryptiom_core::GuildScope::new(GuildId::new_v7());
+    use shared_core::{ChannelId, GuildId};
+    let scope = shared_core::GuildScope::new(GuildId::new_v7());
     let (a, b) = (ChannelId::new_v7(), ChannelId::new_v7());
     assert_eq!(store.latest_group_info(&scope, &a).unwrap(), None);
     assert!(store.put_group_info(&scope, &a, 1, b"gi-1").unwrap());

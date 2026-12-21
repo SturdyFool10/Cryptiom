@@ -6,16 +6,16 @@
 
 use std::collections::HashMap;
 
-use cryptiom_crypto_suite::aead::{self, AeadKey, NONCE_LEN};
-use cryptiom_crypto_suite::padding;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
-use cryptiom_crypto_suite::{CryptoError, random};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
+use crypto_suite::aead::{self, AeadKey, NONCE_LEN};
+use crypto_suite::padding;
+use crypto_suite::sign::{Signature, SigningKey, VerifyingKey};
+use crypto_suite::{CryptoError, random};
+use wire::{Label, Obj, PROTOCOL_VERSION as V, Reader, Value, WireError, cbor};
 use thiserror::Error;
 
-pub use cryptiom_constants::shared::account_vault::DEFAULT_QUOTA_BYTES;
-use cryptiom_constants::shared::account_vault::BUCKET;
-use cryptiom_constants::shared::account_vault::MAX_CONTENT;
+pub use constants::shared::account_vault::DEFAULT_QUOTA_BYTES;
+use constants::shared::account_vault::BUCKET;
+use constants::shared::account_vault::MAX_CONTENT;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum VaultError {

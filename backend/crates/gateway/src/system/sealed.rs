@@ -4,9 +4,9 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn names_are_sealed_from_the_server_and_members_get_the_key_by_invite_or_from_each_other() {
-    use cryptiom_client::Client;
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -23,7 +23,7 @@ async fn names_are_sealed_from_the_server_and_members_get_the_key_by_invite_or_f
         let roles = |c: &Client| -> Vec<String> { c.admin(&gid).unwrap().roles.iter().map(|r| r.name.clone()).collect() };
 
         // What the server holds has none of the names, in any event.
-        let secret = |svc: &cryptiom_guild_service::GuildService<_>| -> Vec<String> {
+        let secret = |svc: &guild_service::GuildService<_>| -> Vec<String> {
             let log = svc.log_bytes_for_test(&gid).unwrap().concat();
             ["Secretive Guild", "hidden-plans", "Insiders"].into_iter().filter(|n| log.windows(n.len()).any(|w| w == n.as_bytes())).map(str::to_owned).collect()
         };
@@ -79,9 +79,9 @@ async fn names_are_sealed_from_the_server_and_members_get_the_key_by_invite_or_f
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_guild_with_plain_names_is_sealed_by_its_owner_and_stays_readable() {
-    use cryptiom_client::Client;
-    use cryptiom_guild_state::Permissions;
-    use cryptiom_pinned_tls::enroll::Enrollment;
+    use frontend_client::Client;
+    use guild_state::Permissions;
+    use pinned_tls::enroll::Enrollment;
     let s = start().await;
     let link = |addr: SocketAddr, key: &VerifyingKey, root: &rustls::pki_types::CertificateDer<'static>| Enrollment { address: format!("127.0.0.1:{}", addr.port()), installation_key: key.to_bytes(), root_der: root.as_ref().to_vec() }.to_link();
     let (id_link, guild_link) = (link(s.identity_addr, &s.identity_pub, &s.identity_root), link(s.guild_addr, &s.guild_pub, &s.guild_root));
@@ -126,8 +126,8 @@ async fn a_guild_with_plain_names_is_sealed_by_its_owner_and_stays_readable() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn members_see_each_others_signed_profile_cards_and_avatars() {
-    use cryptiom_client::Client;
-    use cryptiom_client::card::Card;
+    use frontend_client::Client;
+    use frontend_client::card::Card;
     let s = start().await;
     let (id_link, guild_link) = links(&s);
     let svc = s.guild_svc.clone();

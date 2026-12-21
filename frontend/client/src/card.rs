@@ -7,20 +7,20 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cryptiom_core::{AccountRef, DeviceId};
-use cryptiom_crypto_suite::hash::sha256;
-use cryptiom_crypto_suite::sign::{Signature, SigningKey};
-use cryptiom_wire::{Label, Obj, PROTOCOL_VERSION, Reader, cbor};
+use shared_core::{AccountRef, DeviceId};
+use crypto_suite::hash::sha256;
+use crypto_suite::sign::{Signature, SigningKey};
+use wire::{Label, Obj, PROTOCOL_VERSION, Reader, cbor};
 use serde::{Deserialize, Serialize};
 
 use crate::peers::PeerKeys;
 use crate::{ClientError, Result};
 
-pub use cryptiom_constants::frontend::client::card::MAX_NAME;
-pub use cryptiom_constants::frontend::client::card::MAX_STATUS;
-pub use cryptiom_constants::frontend::client::card::MAX_ABOUT;
-pub use cryptiom_constants::frontend::client::card::MAX_CLAN_TAG;
-pub use cryptiom_constants::frontend::client::card::MAX_AVATAR;
+pub use constants::frontend::client::card::MAX_NAME;
+pub use constants::frontend::client::card::MAX_STATUS;
+pub use constants::frontend::client::card::MAX_ABOUT;
+pub use constants::frontend::client::card::MAX_CLAN_TAG;
+pub use constants::frontend::client::card::MAX_AVATAR;
 
 /// What you chose to show: kept in your encrypted profile and published to every server you are in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +72,7 @@ pub struct CardView {
 
 /// The id of an avatar: the first 16 bytes of its SHA-256.
 pub fn avatar_hash(bytes: &[u8]) -> [u8; 16] {
-    cryptiom_core::prefix(&sha256(bytes))
+    shared_core::prefix(&sha256(bytes))
 }
 
 fn check_len(what: &str, text: &str, max: usize) -> Result<()> {

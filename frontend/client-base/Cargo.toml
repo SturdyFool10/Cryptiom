@@ -1,0 +1,23 @@
+[package]
+name = "client-base"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+constants = { workspace = true }
+shared-core = { workspace = true }
+crypto-suite = { workspace = true }
+pinned-tls = { workspace = true }
+sturdy = { workspace = true }
+wire = { workspace = true }
+rustls = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+crypto-suite = { workspace = true, features = ["weak-costs-for-tests"] }

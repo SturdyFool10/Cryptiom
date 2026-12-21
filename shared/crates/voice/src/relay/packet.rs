@@ -53,7 +53,7 @@ pub enum RelayError {
     #[error("this session has sent as many packets as its counter can number; renew it with a fresh ticket")]
     CounterExhausted,
     #[error("sealing the ticket failed: {0}")]
-    Seal(#[from] cryptiom_crypto_suite::CryptoError),
+    Seal(#[from] crypto_suite::CryptoError),
     #[error(transparent)]
     Wire(#[from] WireError),
 }
@@ -98,7 +98,7 @@ impl<'a> Packet<'a> {
         if body.len() < aead::TAG_LEN || *header.first()? != WIRE_VERSION {
             return None;
         }
-        Some(Self { kind: Kind::from(*header.get(1)?)?, participant: u32::try_from(cryptiom_core::be_u64(header.get(2..6)?)).ok()?, counter: cryptiom_core::be_u64(header.get(6..14)?), header, body })
+        Some(Self { kind: Kind::from(*header.get(1)?)?, participant: u32::try_from(shared_core::be_u64(header.get(2..6)?)).ok()?, counter: shared_core::be_u64(header.get(6..14)?), header, body })
     }
 }
 

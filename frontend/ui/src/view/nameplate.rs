@@ -4,7 +4,7 @@
 //! and the places drift with time), and with a glow around it when the role asks for one. The icon is one of the server's custom emoji drawn as tall as the text, so it
 //! can be see-through and can move. The clan tag is in a small box with a border, in the size of the name. They are in that order, with a little room between.
 
-use cryptiom_client_model::app::{BLOOM_USUAL, NameGradient, clean_bloom};
+use client_model::app::{BLOOM_USUAL, NameGradient, clean_bloom};
 use sturdy::ui_effects::{ColorSpace, Glow, GradientStop, HueMethod, Interpolation, UiEffect};
 use sturdy::glam::Vec4;
 
@@ -112,16 +112,16 @@ impl ClientView {
     fn gradient_effect(&mut self, gradient: &NameGradient, letters: usize) -> Option<UiEffect> {
         // A short name is drawn as if it were at least eight letters wide (the gradient is laid over that, from the start), so it shows more than one color.
         let reach = letters.clamp(1, GRADIENT_MIN_LETTERS);
-        let phase = (gradient.drift(self.anim_clock).rem_euclid(1.0) * GRADIENT_PHASES as f32).round() as u32 % GRADIENT_PHASES;
+        let phase = (gradient.drift(self.anim.clock).rem_euclid(1.0) * GRADIENT_PHASES as f32).round() as u32 % GRADIENT_PHASES;
         let key = GradientKey { colors: gradient.colors.clone(), positions: gradient.positions.clone(), angle: gradient.angle, scale: gradient.scale, offset: gradient.offset, reach: reach as u8, phase: phase as u16 };
-        if !self.name_gradients.contains_key(&key) {
-            if self.name_gradients.len() >= GRADIENT_CACHE {
-                self.name_gradients.clear();
+        if !self.anim.name_gradients.contains_key(&key) {
+            if self.anim.name_gradients.len() >= GRADIENT_CACHE {
+                self.anim.name_gradients.clear();
             }
             let effect = UiEffect::linear_gradient(f32::from(gradient.angle).to_radians() - std::f32::consts::FRAC_PI_2, &gradient_stops(gradient, reach as f32 / GRADIENT_MIN_LETTERS as f32, phase as f32 / GRADIENT_PHASES as f32), Interpolation { space: ColorSpace::Srgb, hue: HueMethod::Shorter }).ok()?;
-            self.name_gradients.insert(key.clone(), effect);
+            self.anim.name_gradients.insert(key.clone(), effect);
         }
-        self.name_gradients.get(&key).cloned()
+        self.anim.name_gradients.get(&key).cloned()
     }
 
     /// The name itself as it is drawn everywhere (the element named `{id}.name`): in its color, or in its gradient pixel by pixel, with the role's glow around it. `font` is the
@@ -143,7 +143,7 @@ impl ClientView {
         if gradient.is_set() {
             // The element is white and the effect gives each of its pixels the gradient's color there.
             desc = desc.background(Vec4::ONE).effect(self.gradient_effect(gradient, GRADIENT_MIN_LETTERS));
-            if gradient.motion != cryptiom_client_model::app::Motion::Still {
+            if gradient.motion != client_model::app::Motion::Still {
                 ui.engine().request_redraw_after(move_interval(gradient));
             }
         } else {
@@ -173,7 +173,7 @@ impl ClientView {
             ui.text(name, &TextStyle { color: c(look.color), font_size: size, font_id: font.unwrap_or(TextStyle::default().font_id), ..TextStyle::default() });
         }
         // The colors move (unless they are still): the window is drawn again soon.
-        if moving && look.gradient.motion != cryptiom_client_model::app::Motion::Still {
+        if moving && look.gradient.motion != client_model::app::Motion::Still {
             ui.engine().request_redraw_after(move_interval(&look.gradient));
         }
     }
@@ -197,7 +197,7 @@ impl ClientView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cryptiom_client_model::app::MIN_SPEED;
+    use client_model::app::MIN_SPEED;
 
     fn rgb(stop: &GradientStop) -> [f32; 3] {
         [stop.color.x, stop.color.y, stop.color.z]

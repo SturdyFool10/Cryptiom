@@ -12,16 +12,16 @@
 
 use std::collections::BTreeMap;
 
-use cryptiom_core::{DeviceId, MessageId, UtcMicros};
-use cryptiom_crypto_suite::aead::{AeadKey, KEY_LEN, NONCE_LEN};
-use cryptiom_crypto_suite::kdf;
+use shared_core::{DeviceId, MessageId, UtcMicros};
+use crypto_suite::aead::{AeadKey, KEY_LEN, NONCE_LEN};
+use crypto_suite::kdf;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::GroupKeyError;
 use crate::ces::ChannelEpochSecret;
 
-pub use cryptiom_constants::shared::group_keys::ratchet::MAX_SKIPPED_KEYS;
-pub use cryptiom_constants::shared::group_keys::ratchet::SKIPPED_KEY_TTL_MICROS;
+pub use constants::shared::group_keys::ratchet::MAX_SKIPPED_KEYS;
+pub use constants::shared::group_keys::ratchet::SKIPPED_KEY_TTL_MICROS;
 
 fn initial_chain(ces: &ChannelEpochSecret, device: &DeviceId, generation: u64) -> Result<[u8; 32], GroupKeyError> {
     let mut info = Vec::with_capacity(6 + 16 + 8);
@@ -58,8 +58,8 @@ impl MessageKey {
         info.extend_from_slice(b"msg");
         info.extend_from_slice(message_id.as_bytes());
         let okm = Zeroizing::new(kdf::expand::<{ KEY_LEN + NONCE_LEN }>(&self.key, &info)?);
-        let nonce: [u8; NONCE_LEN] = cryptiom_core::suffix(&okm);
-        Ok((AeadKey::from_bytes(cryptiom_core::prefix::<KEY_LEN, { KEY_LEN + NONCE_LEN }>(&okm)), nonce))
+        let nonce: [u8; NONCE_LEN] = shared_core::suffix(&okm);
+        Ok((AeadKey::from_bytes(shared_core::prefix::<KEY_LEN, { KEY_LEN + NONCE_LEN }>(&okm)), nonce))
     }
 }
 
@@ -239,8 +239,8 @@ mod tests {
         let (k1, n1) = mk.aead(&MessageId::from_bytes([1; 16])).unwrap();
         let (k2, n2) = mk.aead(&MessageId::from_bytes([2; 16])).unwrap();
         assert_ne!(n1, n2);
-        let sealed = cryptiom_crypto_suite::aead::seal(&k1, &n1, b"", b"x").unwrap();
-        assert!(cryptiom_crypto_suite::aead::open(&k2, &n2, b"", &sealed).is_err());
+        let sealed = crypto_suite::aead::seal(&k1, &n1, b"", b"x").unwrap();
+        assert!(crypto_suite::aead::open(&k2, &n2, b"", &sealed).is_err());
     }
 
     #[test]

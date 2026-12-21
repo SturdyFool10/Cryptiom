@@ -9,12 +9,12 @@
 
 use super::*;
 
-pub use cryptiom_auth_passkey::RelyingParty;
+pub use auth_passkey::RelyingParty;
 
-pub use cryptiom_constants::backend::identity_service::passkeys::MAX_ORIGINS;
-pub use cryptiom_constants::backend::identity_service::passkeys::MAX_NAME_CHARS;
+pub use constants::backend::identity_service::passkeys::MAX_ORIGINS;
+pub use constants::backend::identity_service::passkeys::MAX_NAME_CHARS;
 
-use cryptiom_constants::backend::identity_service::passkeys::KEY;
+use constants::backend::identity_service::passkeys::KEY;
 
 /// What the team sees and sets.
 #[derive(Clone, Debug, PartialEq, Eq)]

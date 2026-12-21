@@ -4,7 +4,7 @@
 //! depends on what was clicked and on what you may do there; the server checks every change again, so the menus only decide
 //! what is worth offering.
 
-use cryptiom_client_model::app::{LayoutKind, LayoutSnap};
+use client_model::app::{LayoutKind, LayoutSnap};
 use sturdy::ui_kit::{PopupState, PopupStyle};
 
 use sturdy::interaction::{PopoverOptions, PopoverSide};
@@ -43,7 +43,7 @@ pub(super) enum Act {
     NewThread { guild: String, channel: String },
     /// Opens the system's file chooser; what is chosen waits in the message box like a dropped file.
     UploadFile,
-    SetNotify { guild: String, level: cryptiom_client_model::app::NotifyLevel },
+    SetNotify { guild: String, level: client_model::app::NotifyLevel },
     /// Whether replies on this server ping the person they answer unless that is turned off for the reply.
     ToggleReplyPing(String),
     Confirm { message: String, command: Command },
@@ -114,7 +114,7 @@ pub(super) struct Confirm {
 impl ClientView {
     /// Asks first: `command` is sent only if the person says yes to `message`.
     pub(super) fn ask(&mut self, message: String, command: Command) {
-        self.confirm = Some(Confirm { message, command });
+        self.overlays.confirm = Some(Confirm { message, command });
     }
 }
 
@@ -130,9 +130,9 @@ impl PersonCard {
     }
 }
 
-use cryptiom_constants::frontend::ui::view::menu::ROW_H;
-pub(super) use cryptiom_constants::frontend::ui::view::menu::MENU_W;
-use cryptiom_constants::frontend::ui::view::menu::UNFOLD;
+use constants::frontend::ui::view::menu::ROW_H;
+pub(super) use constants::frontend::ui::view::menu::MENU_W;
+use constants::frontend::ui::view::menu::UNFOLD;
 
 impl ClientView {
     /// The pointer position if element `id` was right-clicked this frame, or a finger rested on it long enough to count as a press and hold (a touch screen has no right button).
@@ -145,10 +145,10 @@ impl ClientView {
         if entries.is_empty() {
             return;
         }
-        self.menu_origin = at;
+        self.overlays.menu_origin = at;
         let mut popup = PopupState::default();
         popup.open_at(at);
-        self.menu = Some(Menu { popup, entries, opened: std::time::Instant::now() });
+        self.overlays.menu = Some(Menu { popup, entries, opened: std::time::Instant::now() });
     }
 
     /// What the menu of an account kept on this computer offers: open it, or delete it from here.
@@ -178,8 +178,8 @@ impl ClientView {
 
     /// What a moderator may do to someone in a call, from the permissions they hold in this guild (the server checks again, in the
     /// channel and against rank).
-    pub(super) fn voice_entries(&self, g: &cryptiom_client_model::app::GuildSnap, channel: &str, p: &cryptiom_client_model::app::ParticipantSnap) -> Vec<Entry> {
-        use cryptiom_client_model::app::perm;
+    pub(super) fn voice_entries(&self, g: &client_model::app::GuildSnap, channel: &str, p: &client_model::app::ParticipantSnap) -> Vec<Entry> {
+        use client_model::app::perm;
         let mut out = Vec::new();
         let act = |what: &'static str, to: Option<String>| Act::VoiceModerate { guild: g.id.clone(), channel: channel.to_owned(), member: p.account.clone(), what, to };
         if g.can(perm::MUTE_MEMBERS) {
@@ -189,7 +189,7 @@ impl ClientView {
             out.push(if p.server_deafened { Entry::new("Undeafen", Some(Icon::Volume), act("undeafen", None)) } else { Entry::new("Deafen", Some(Icon::Volume), act("deafen", None)) });
         }
         if g.can(perm::MOVE_MEMBERS) {
-            for l in g.layout.iter().filter(|l| l.kind == cryptiom_client_model::app::LayoutKind::Voice && l.id != channel) {
+            for l in g.layout.iter().filter(|l| l.kind == client_model::app::LayoutKind::Voice && l.id != channel) {
                 out.push(Entry::new(format!("Move to {}", l.name), Some(Icon::Volume), act("move", Some(l.id.clone()))));
             }
         }
@@ -201,7 +201,7 @@ impl ClientView {
 
     /// Draws the open menu and runs the row that was chosen.
     pub(super) fn context_menu(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(mut menu) = self.menu.take() else { return };
+        let Some(mut menu) = self.overlays.menu.take() else { return };
         let style = PopupStyle { background: c(t.raised), border: c(t.divider), corner_radius: 10.0, padding: Padding::all(6), gap: 4.0, z_index: UiLayer::Popover.z(300) };
         let age = menu.opened.elapsed().as_secs_f32();
         let progress = (age / UNFOLD).clamp(0.0, 1.0);
@@ -242,7 +242,7 @@ impl ClientView {
             }
         });
         if menu.popup.is_open() {
-            self.menu = Some(menu);
+            self.overlays.menu = Some(menu);
         }
         if let Some(i) = chosen
             && let Some(entry) = entries.into_iter().nth(i)
@@ -263,32 +263,32 @@ impl ClientView {
             }
             Act::Message(account) => self.cmd(Command::StartDmWith { account }),
             Act::OpenPerson(account) => {
-                let at = self.menu_origin;
-                self.person_card = Some(PersonCard { account, at });
+                let at = self.overlays.menu_origin;
+                self.overlays.person_card = Some(PersonCard { account, at });
             }
             Act::GoProfile => self.act(Action::Go(Destination::Profile)),
             Act::Ignore(account, on) => self.cmd(Command::Ignore { account, on }),
             Act::Block(account, on) => {
                 if on {
-                    self.confirm = Some(Confirm { message: "Block this person? Their messages are hidden from you, your realm refuses their direct messages and tells them they are blocked, and your messages in shared servers are sealed so they cannot read them.".into(), command: Command::Block { account, on } });
+                    self.overlays.confirm = Some(Confirm { message: "Block this person? Their messages are hidden from you, your realm refuses their direct messages and tells them they are blocked, and your messages in shared servers are sealed so they cannot read them.".into(), command: Command::Block { account, on } });
                 } else {
                     self.cmd(Command::Block { account, on });
                 }
             }
             Act::OpenChannel { guild, channel } => self.act(Action::Go(Destination::Channel { server: guild, channel })),
             Act::VoiceAudio(account) => {
-                let at = self.menu_origin;
-                self.voice_card = Some(super::soundpanel::VoiceCard { account, at, shown: String::new() });
+                let at = self.overlays.menu_origin;
+                self.sound.voice_card = Some(super::soundpanel::VoiceCard { account, at, shown: String::new() });
             }
             Act::ChannelPermissions { guild, channel } => self.open_permissions(&guild, &channel),
             Act::VoiceQuality { guild, channel, kbps, lossless } => {
-                let at = self.menu_origin;
-                self.channel_card = Some(super::soundpanel::ChannelCard { guild, channel, at, draft: kbps, lossless });
+                let at = self.overlays.menu_origin;
+                self.sound.channel_card = Some(super::soundpanel::ChannelCard { guild, channel, at, draft: kbps, lossless });
             }
             Act::ChannelExpiry { guild, channel } => {
                 let now = self.snapshot.guild(&guild).and_then(|g| g.layout.iter().find(|l| l.id == channel)).map_or(0, |l| l.expire_secs);
-                let text = if now == 0 { String::new() } else { cryptiom_client_model::humantime::format_duration(std::time::Duration::from_secs(u64::from(now))) };
-                self.fields.entry("form.expiry".to_owned()).or_default().set_text(&text);
+                let text = if now == 0 { String::new() } else { client_model::humantime::format_duration(std::time::Duration::from_secs(u64::from(now))) };
+                self.inputs.fields.entry("form.expiry".to_owned()).or_default().set_text(&text);
                 self.form = Some(Form::Expiry { guild, channel });
             }
             Act::OpenVoiceScreen { guild, channel } => self.open_voice_screen(guild, channel),
@@ -297,11 +297,11 @@ impl ClientView {
                 self.cmd(Command::JoinCall { guild, channel });
             }
             Act::MarkRead { channel, count } => {
-                self.seen.insert(channel, count);
+                self.history.seen.insert(channel, count);
             }
             Act::ToggleCategory(id) => {
-                if !self.collapsed.remove(&id) {
-                    self.collapsed.insert(id);
+                if !self.panels.collapsed.remove(&id) {
+                    self.panels.collapsed.insert(id);
                 }
             }
             Act::NewEntry { guild, kind, parent } => self.form = Some(Form::NewChannel(guild, kind, parent)),
@@ -312,16 +312,16 @@ impl ClientView {
             }
             Act::NewThread { guild, channel } => {
                 self.set_field("form.thread.name", "");
-                self.new_thread_members.clear();
-                self.new_thread_private = false;
+                self.threads.new_members.clear();
+                self.composer.new_thread_private = false;
                 self.form = Some(Form::NewThread { guild, channel });
             }
             Act::UploadFile => {
-                if self.upload_dialog.is_none() {
+                if self.composer.upload_dialog.is_none() {
                     let dialog = sturdy::desktop::FileDialog { kind: sturdy::desktop::FileDialogKind::OpenFile, title: "Upload a file".into(), accept_label: "Upload".into(), cancel_label: "Cancel".into(), default_location: std::env::var("HOME").unwrap_or_default(), filters: Vec::new(), allow_multiple: true };
                     match dialog.open() {
-                        Ok(pending) => self.upload_dialog = Some(pending),
-                        Err(e) => self.notify(cryptiom_notify::Severity::Error, format!("Could not open the file chooser: {e}")),
+                        Ok(pending) => self.composer.upload_dialog = Some(pending),
+                        Err(e) => self.notify(notify::Severity::Error, format!("Could not open the file chooser: {e}")),
                     }
                 }
             }
@@ -336,24 +336,24 @@ impl ClientView {
                     "webhooks" => self.open_server_settings(&guild, ServerPage::Integrations),
                     "settings" => self.open_server_settings(&guild, ServerPage::Profile),
                     _ => {
-                        self.event_edit = None;
+                        self.forms.event_edit = None;
                         self.form = Some(Form::Events(guild));
                     }
                 }
             }
             Act::SetNotify { guild, level } => self.cmd(Command::SetPingLevel { guild, level }),
             Act::ToggleReplyPing(guild) => {
-                if self.reply_ping_off.contains(&guild) {
-                    self.reply_ping_off.retain(|g| *g != guild);
+                if self.composer.reply_ping_off.contains(&guild) {
+                    self.composer.reply_ping_off.retain(|g| *g != guild);
                 } else {
-                    self.reply_ping_off.push(guild);
+                    self.composer.reply_ping_off.push(guild);
                 }
                 self.save_settings();
             }
             Act::Switch(id) => self.cmd(Command::SwitchAccount { id }),
-            Act::OpenLink(url) => self.link_pending = Some(url),
-            Act::Report { guild, channel, id, who, preview } => self.report_draft = Some(manage::ReportDraft { guild, channel, message: id, who, preview, reason: 0 }),
-            Act::Confirm { message, command } => self.confirm = Some(Confirm { message, command }),
+            Act::OpenLink(url) => self.text.link_pending = Some(url),
+            Act::Report { guild, channel, id, who, preview } => self.overlays.report_draft = Some(manage::ReportDraft { guild, channel, message: id, who, preview, reason: 0 }),
+            Act::Confirm { message, command } => self.overlays.confirm = Some(Confirm { message, command }),
             Act::SetRole { guild, member, role, assign } => self.cmd(Command::SetRole { guild, member, role, assign }),
             Act::VoiceModerate { guild, channel, member, what, to } => self.cmd(Command::VoiceModerate { guild, channel, member, what: what.to_owned(), to }),
             Act::OpenThread { guild, channel, id } => self.open_thread(&guild, &channel, &id),
@@ -362,26 +362,26 @@ impl ClientView {
                 self.begin_reply(&guild, id, who);
             }
             Act::Edit { id, text } => {
-                self.editing = Some(id);
-                self.replying = None;
+                self.composer.editing = Some(id);
+                self.composer.replying = None;
                 // Its mentions come back as the names they have now, which are turned into the same mentions when it is saved.
                 let guild = self.selected.as_ref().map(|(g, _)| g.clone()).unwrap_or_default();
                 let text = self.decode_mentions_in(&guild, &text);
-                if let Some(f) = self.fields.get_mut("composer.text") {
+                if let Some(f) = self.inputs.fields.get_mut("composer.text") {
                     f.set_text(&text);
                 }
             }
             Act::Delete { guild, channel, id } => self.cmd(Command::DeleteMessage { guild, channel, message: id }),
             Act::ReactTo { guild, channel, id } => {
                 let anchor = self.message_row(&guild, &channel, &id).map_or_else(|| "composer.emoji".to_owned(), |i| format!("msg.{i}"));
-                self.react_target = Some(emoji::ReactTarget { guild, channel, message: id, anchor });
+                self.composer.react_target = Some(emoji::ReactTarget { guild, channel, message: id, anchor });
             }
         }
     }
 
     /// A yes/no before something that cannot be undone (blocking, deleting a channel).
     pub(super) fn confirm_body(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(confirm) = &self.confirm else { return };
+        let Some(confirm) = &self.overlays.confirm else { return };
         let (message, command) = (confirm.message.clone(), confirm.command.clone());
         let mut done = false;
         {
@@ -392,7 +392,7 @@ impl ClientView {
                 self.cmd(command);
                 done = true;
             }
-            if self.confirm_duress {
+            if self.security.confirm_duress {
                 // The way out of a step that deletes everything is the one that stands out.
                 let hot = ui.hovered("confirm.no");
                 {
@@ -407,28 +407,28 @@ impl ClientView {
             }
         }
         if done {
-            self.confirm = None;
-            self.confirm_duress = false;
+            self.overlays.confirm = None;
+            self.security.confirm_duress = false;
         }
     }
 
     // ---- a person's card, opened by a left click ----------------------------------------------------------------
 
     pub(super) fn open_person(&mut self, account: &str, at: Vec2) {
-        self.person_card = Some(PersonCard { account: account.to_owned(), at });
+        self.overlays.person_card = Some(PersonCard { account: account.to_owned(), at });
     }
 
     /// The card of whoever was clicked, beside the click, with what you may do about them.
     pub(super) fn person_card(&mut self, ui: &mut Ui<'_>, t: &Theme) {
-        let Some(card) = &self.person_card else { return };
+        let Some(card) = &self.overlays.person_card else { return };
         let (account, at) = (card.account.clone(), card.at);
         // The click that opened it is outside it too: the card is new on that frame.
         if ui.clicked_outside("personcard") && !ui.hovered("personcard") && !ui.is_new("personcard") {
-            self.person_card = None;
+            self.overlays.person_card = None;
             return;
         }
         let guild = match &self.shell.here {
-            Destination::Server(id) | Destination::Channel { server: id, .. } => self.snapshot.guild(id).cloned(),
+            Destination::Server(id) | Destination::Channel { server: id, .. } => self.snapshot.guild_arc(id),
             _ => None,
         };
         let member = guild.as_ref().and_then(|g| g.members.iter().find(|m| m.account == account)).cloned().or_else(|| self.find_member(&account).cloned());
@@ -454,13 +454,13 @@ impl ClientView {
         self.card_body(ui, t, &who, move |me, ui| {
             if is_me {
                 if button(ui, t, "personcard.edit", "Edit profile", true) {
-                    me.profile_guild = profile_guild.clone();
-                    me.card_loaded = false;
-                    me.person_card = None;
+                    me.profile.profile_guild = profile_guild.clone();
+                    me.profile.card_loaded = false;
+                    me.overlays.person_card = None;
                     me.act(Action::Go(Destination::Profile));
                 }
                 if let (Some(g), Some(who)) = (guild.as_ref(), member.as_ref())
-                    && g.can(cryptiom_client_model::app::perm::CHANGE_NICKNAME)
+                    && g.can(client_model::app::perm::CHANGE_NICKNAME)
                 {
                     me.nickname_editor(ui, t, g, &who.account);
                 }
@@ -470,7 +470,7 @@ impl ClientView {
                 let _row = ui.element(&ElementDesc::new().id("personcard.row".into()).width(Sizing::Grow).height(Sizing::Fit).direction(Direction::LeftToRight).child_gap(6));
                 if button(ui, t, "personcard.message", "Message", true) {
                     me.cmd(Command::StartDmWith { account: account.clone() });
-                    me.person_card = None;
+                    me.overlays.person_card = None;
                 }
                 if button(ui, t, "personcard.ignore", if ignored { "Unignore" } else { "Ignore" }, ignored) {
                     me.cmd(Command::Ignore { account: account.clone(), on: !ignored });
@@ -479,12 +479,12 @@ impl ClientView {
                     if blocked {
                         me.cmd(Command::Block { account: account.clone(), on: false });
                     } else {
-                        me.confirm = Some(Confirm { message: "Block this person? Their messages are hidden from you, your realm refuses their direct messages and tells them they are blocked, and your messages in shared servers are sealed so they cannot read them.".into(), command: Command::Block { account: account.clone(), on: true } });
+                        me.overlays.confirm = Some(Confirm { message: "Block this person? Their messages are hidden from you, your realm refuses their direct messages and tells them they are blocked, and your messages in shared servers are sealed so they cannot read them.".into(), command: Command::Block { account: account.clone(), on: true } });
                     }
                 }
             }
             if let Some(g) = guild.as_ref()
-                && g.can(cryptiom_client_model::app::perm::MANAGE_NICKNAMES)
+                && g.can(client_model::app::perm::MANAGE_NICKNAMES)
             {
                 me.nickname_editor(ui, t, g, &account);
             }
@@ -496,7 +496,7 @@ impl ClientView {
 }
 
 /// What a channel-list row offers, for the right-click menu.
-pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &LayoutSnap, unread_count: usize, collapsed: bool, in_call: bool) -> Vec<Entry> {
+pub(super) fn channel_entries(g: &client_model::app::GuildSnap, l: &LayoutSnap, unread_count: usize, collapsed: bool, in_call: bool) -> Vec<Entry> {
     let mut out = vec![];
     match l.kind {
         LayoutKind::Text => {
@@ -527,7 +527,7 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
         out.push(Entry::new("Permissions", Some(Icon::LockKey), Act::ChannelPermissions { guild: g.id.clone(), channel: l.id.clone() }).after_line());
         // A channel that no longer matches the category it is in can be made to match again.
         if let Some(category) = l.parent.as_ref().and_then(|p| g.layout.iter().find(|x| x.id == *p))
-            && !cryptiom_client_model::app::same_overwrites(&l.overwrites, &category.overwrites)
+            && !client_model::app::same_overwrites(&l.overwrites, &category.overwrites)
         {
             out.push(Entry::new("Sync permissions with category", Some(Icon::Refresh), Act::Confirm { message: format!("Give \"{}\" the same permissions as its category \"{}\"? What it has now is replaced.", l.name, category.name), command: Command::SyncChannelPermissions { guild: g.id.clone(), channel: l.id.clone() } }));
         }
@@ -541,13 +541,13 @@ pub(super) fn channel_entries(g: &cryptiom_client_model::app::GuildSnap, l: &Lay
 }
 
 /// What the server name offers.
-pub(super) fn server_entries(g: &cryptiom_client_model::app::GuildSnap, replies_ping: bool) -> Vec<Entry> {
+pub(super) fn server_entries(g: &client_model::app::GuildSnap, replies_ping: bool) -> Vec<Entry> {
     let mut out = vec![Entry::new("Invite people", Some(Icon::UserPlus), Act::Invite(g.id.clone()))];
     // What the server holds and how it is run, as in Discord's server menu. Each shows a count where there is one.
     let count = |n: usize| if n == 0 { String::new() } else { format!(" ({n})") };
     let manage = |label: String, icon: Icon, what: &'static str| Entry::new(label, Some(icon), Act::Manage { guild: g.id.clone(), what });
     // The settings page lists only what this person may use, so the entry is there only if there is something on it.
-    use cryptiom_client_model::app::perm;
+    use client_model::app::perm;
     let some_settings = [perm::MANAGE_GUILD, perm::CREATE_EXPRESSIONS, perm::MANAGE_EXPRESSIONS, perm::MANAGE_ROLES, perm::CREATE_INVITE, perm::ADMIT_MEMBERS, perm::BAN, perm::MANAGE_WEBHOOKS].iter().any(|b| g.can(*b));
     if some_settings {
         out.push(manage(format!("Server Settings{}", count(g.applications.len())), Icon::Settings, "settings").after_line());
@@ -559,7 +559,7 @@ pub(super) fn server_entries(g: &cryptiom_client_model::app::GuildSnap, replies_
         out.push(Entry::new("Create category", Some(Icon::Folder), Act::NewEntry { guild: g.id.clone(), kind: LayoutKind::Category, parent: None }));
     }
     // How much this server may ping you, for servers you are not looking at.
-    for (i, level) in cryptiom_client_model::app::NotifyLevel::ALL.into_iter().enumerate() {
+    for (i, level) in client_model::app::NotifyLevel::ALL.into_iter().enumerate() {
         let mark = if g.notify == level { "\u{2713} " } else { "    " };
         let entry = Entry::new(format!("{mark}Notify: {}", level.label()), Some(Icon::Bell), Act::SetNotify { guild: g.id.clone(), level });
         out.push(if i == 0 { entry.after_line() } else { entry });

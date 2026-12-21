@@ -15,80 +15,87 @@ license = "GPL-3.0-only"
 
 # Internal crates: members depend on each other through these entries.
 [workspace.dependencies]
-cryptiom-account-keys = { path = "shared/crates/account-keys" }
-cryptiom-account-vault = { path = "shared/crates/account-vault" }
-cryptiom-adapter-distributed-eventing = { path = "backend/adapters/distributed-eventing" }
-cryptiom-adapter-fs-storage = { path = "backend/adapters/fs-storage" }
-cryptiom-adapter-local-eventing = { path = "backend/adapters/local-eventing" }
-cryptiom-adapter-object-storage = { path = "backend/adapters/object-storage" }
-cryptiom-adapter-postgres = { path = "backend/adapters/postgres" }
-cryptiom-adapter-sqlite = { path = "backend/adapters/sqlite" }
-cryptiom-all-in-one = { path = "backend/applications/all-in-one" }
-cryptiom-attachments = { path = "shared/crates/attachments" }
-cryptiom-auth-native = { path = "shared/crates/auth-native" }
-cryptiom-auth-passkey = { path = "backend/crates/auth-passkey" }
-cryptiom-auth-password = { path = "backend/crates/auth-password" }
-cryptiom-auth-recovery = { path = "shared/crates/auth-recovery" }
-cryptiom-auth-totp = { path = "backend/crates/auth-totp" }
+account-keys = { path = "shared/crates/account-keys" }
+account-vault = { path = "shared/crates/account-vault" }
+adapter-distributed-eventing = { path = "backend/adapters/distributed-eventing" }
+adapter-fs-storage = { path = "backend/adapters/fs-storage" }
+adapter-local-eventing = { path = "backend/adapters/local-eventing" }
+adapter-object-storage = { path = "backend/adapters/object-storage" }
+adapter-postgres = { path = "backend/adapters/postgres" }
+adapter-sqlite = { path = "backend/adapters/sqlite" }
+all-in-one = { path = "backend/applications/all-in-one" }
+shared-attachments = { path = "shared/crates/attachments" }
+auth-native = { path = "shared/crates/auth-native" }
+auth-passkey = { path = "backend/crates/auth-passkey" }
+auth-password = { path = "backend/crates/auth-password" }
+auth-recovery = { path = "shared/crates/auth-recovery" }
+auth-totp = { path = "backend/crates/auth-totp" }
 # Voice isolation. Neither is copied into this repository: they are fetched and built with everything else. DeepFilterNet (MIT or Apache-2.0) comes from its own git
 # repository at a fixed commit, with its DeepFilterNet3 model, which that repository holds; RNNoise is `nnnoiseless` (BSD-3-Clause, a port of Xiph.Org's RNNoise).
 deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
 nnnoiseless = { version = "0.5", default-features = false }
 ndarray = "0.15"
-cryptiom-isolation = { path = "frontend/isolation" }
-cryptiom-notify = { path = "frontend/notify" }
-cryptiom-console = { path = "frontend/console" }
-cryptiom-constants = { path = "shared/crates/constants" }
-cryptiom-configuration = { path = "backend/crates/configuration" }
-cryptiom-client = { path = "frontend/client" }
-cryptiom-client-model = { path = "frontend/model" }
-cryptiom-eula = { path = "shared/crates/eula" }
-cryptiom-detect = { path = "frontend/detect" }
-cryptiom-client-passkey = { path = "frontend/passkey" }
-cryptiom-client-qr = { path = "frontend/qr" }
-cryptiom-core = { path = "shared/crates/core" }
-cryptiom-crypto-suite = { path = "shared/crates/crypto-suite" }
-cryptiom-delivery = { path = "backend/crates/delivery" }
-cryptiom-eventing = { path = "backend/crates/eventing" }
-cryptiom-gateway = { path = "backend/crates/gateway" }
-cryptiom-group-keys = { path = "shared/crates/group-keys" }
-cryptiom-guild-server = { path = "backend/applications/guild-server" }
-cryptiom-guild-service = { path = "backend/crates/guild-service" }
-cryptiom-guild-state = { path = "shared/crates/guild-state" }
-cryptiom-history = { path = "shared/crates/history" }
-cryptiom-identity-core = { path = "backend/crates/identity-core" }
-cryptiom-identity-server = { path = "backend/applications/identity-server" }
-cryptiom-identity-service = { path = "backend/crates/identity-service" }
-cryptiom-icons = { path = "shared/crates/icons" }
-cryptiom-engine-cache = { path = "shared/crates/engine-cache" }
-cryptiom-invites = { path = "shared/crates/invites" }
-cryptiom-messaging = { path = "shared/crates/messaging" }
-cryptiom-moderation = { path = "shared/crates/moderation" }
-cryptiom-observability = { path = "backend/crates/observability" }
-cryptiom-rate-limit = { path = "backend/crates/rate-limit" }
-cryptiom-server-pki = { path = "backend/crates/server-pki" }
-cryptiom-server-runtime = { path = "backend/crates/server-runtime" }
-cryptiom-server-trust = { path = "shared/crates/server-trust" }
-cryptiom-testsuite = { path = "backend/crates/testsuite" }
-cryptiom-sessions = { path = "shared/crates/sessions" }
-cryptiom-pings = { path = "shared/crates/pings" }
-cryptiom-pinned-tls = { path = "shared/crates/pinned-tls" }
-cryptiom-storage = { path = "backend/crates/storage" }
-cryptiom-sql = { path = "backend/crates/sql" }
-cryptiom-shared = { path = "shared/crates/shared" }
-cryptiom-ui = { path = "frontend/ui" }
-cryptiom-voice = { path = "shared/crates/voice" }
-cryptiom-dm = { path = "shared/crates/dm" }
-cryptiom-voice-relay = { path = "backend/applications/voice-relay" }
-cryptiom-wire = { path = "shared/crates/wire" }
-cryptiom-worker = { path = "backend/applications/worker" }
+frontend-isolation = { path = "frontend/isolation" }
+notify = { path = "frontend/notify" }
+frontend-console = { path = "frontend/console" }
+constants = { path = "shared/crates/constants" }
+configuration = { path = "backend/crates/configuration" }
+frontend-client = { path = "frontend/client" }
+client-media = { path = "frontend/client-media" }
+client-base = { path = "frontend/client-base" }
+client-model = { path = "frontend/model" }
+frontend-text = { path = "frontend/text" }
+frontend-time = { path = "frontend/time" }
+frontend-theme = { path = "frontend/theme" }
+frontend-emoji = { path = "frontend/emoji" }
+eula = { path = "shared/crates/eula" }
+detect = { path = "frontend/detect" }
+client-passkey = { path = "frontend/passkey" }
+client-qr = { path = "frontend/qr" }
+shared-core = { path = "shared/crates/core" }
+crypto-suite = { path = "shared/crates/crypto-suite" }
+delivery = { path = "backend/crates/delivery" }
+eventing = { path = "backend/crates/eventing" }
+gateway = { path = "backend/crates/gateway" }
+group-keys = { path = "shared/crates/group-keys" }
+guild-server = { path = "backend/applications/guild-server" }
+guild-service = { path = "backend/crates/guild-service" }
+guild-state = { path = "shared/crates/guild-state" }
+history = { path = "shared/crates/history" }
+identity-core = { path = "backend/crates/identity-core" }
+identity-server = { path = "backend/applications/identity-server" }
+identity-service = { path = "backend/crates/identity-service" }
+icons = { path = "shared/crates/icons" }
+engine-cache = { path = "shared/crates/engine-cache" }
+shared-invites = { path = "shared/crates/invites" }
+messaging = { path = "shared/crates/messaging" }
+shared-moderation = { path = "shared/crates/moderation" }
+observability = { path = "backend/crates/observability" }
+rate-limit = { path = "backend/crates/rate-limit" }
+server-pki = { path = "backend/crates/server-pki" }
+server-runtime = { path = "backend/crates/server-runtime" }
+server-trust = { path = "shared/crates/server-trust" }
+testsuite = { path = "backend/crates/testsuite" }
+sessions = { path = "shared/crates/sessions" }
+shared-pings = { path = "shared/crates/pings" }
+pinned-tls = { path = "shared/crates/pinned-tls" }
+storage = { path = "backend/crates/storage" }
+sql = { path = "backend/crates/sql" }
+shared = { path = "shared/crates/shared" }
+ui = { path = "frontend/ui" }
+ui-base = { path = "frontend/ui-base" }
+shared-voice = { path = "shared/crates/voice" }
+shared-dm = { path = "shared/crates/dm" }
+voice-relay = { path = "backend/applications/voice-relay" }
+wire = { path = "shared/crates/wire" }
+worker = { path = "backend/applications/worker" }
 
 # UI / engine: SturdyEngine 5, pinned to an exact commit (latest HEAD of the default branch when added).
 # The engine already provides math (glam), async tasks, time, networking, files and ECS, so none of
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "613164273265d72d4f662460596c14db160b86ef" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "c669183cb42dea53d722bef549dd9594247082b7" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -102,7 +109,7 @@ thiserror = "2"
 # The on-device image check (frontend/detect): decode a picture, run the detection model, download the model once.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # Held to 0.21.4: DeepFilterNet (voice isolation) is written against it, and the later 0.21 releases use a newer `ndarray` and rename things it uses. The detection model
-# (cryptiom-detect) runs on it as well. The other tract crates follow, as tract-onnx asks for exactly its own version of them.
+# (detect) runs on it as well. The other tract crates follow, as tract-onnx asks for exactly its own version of them.
 tract-onnx = "=0.21.4"
 ureq = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -147,9 +154,9 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["build", 
 # headers and pkg-config on the machine that builds (`vulkan-headers`, `vulkan-icd-loader`, `pkgconf` on Arch; `libvulkan-dev` and `pkg-config` on Debian); running it needs the Vulkan
 # loader the engine already needs.
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["build-vulkan", "build-lib-dav1d"] }
-cryptiom-video = { path = "frontend/video" }
-cryptiom-webcam = { path = "frontend/webcam" }
-cryptiom-audio = { path = "frontend/audio" }
+frontend-video = { path = "frontend/video" }
+webcam = { path = "frontend/webcam" }
+frontend-audio = { path = "frontend/audio" }
 # Mozilla's CTAP/WebAuthn client library (what Firefox uses for security keys). Pure-Rust crypto so it needs neither NSS nor OpenSSL.
 authenticator = { version = "0.5", default-features = false, features = ["crypto_rust"] }
 # Only so `authenticator` compiles on Windows: 0.5.0 hands a std `c_void` handle to a winapi function, and winapi's `std` feature makes its `c_void` the

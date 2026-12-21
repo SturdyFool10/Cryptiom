@@ -1,15 +1,15 @@
 //! When epochs advance and how long secrets are kept (RFC 0001 sections 10.4 and 10.6).
 
-use cryptiom_core::UtcMicros;
-use cryptiom_guild_state::HistoryPolicy;
+use shared_core::UtcMicros;
+use guild_state::HistoryPolicy;
 
-pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_DEFAULT_SECS;
-pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MIN_SECS;
-pub use cryptiom_constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MAX_SECS;
-pub use cryptiom_constants::shared::group_keys::policy::MLS_UPDATE_INTERVAL_SECS;
-pub use cryptiom_constants::shared::group_keys::policy::CES_ROTATION_SECS;
-pub use cryptiom_constants::shared::group_keys::policy::CES_MAX_MESSAGES;
-pub use cryptiom_constants::shared::group_keys::policy::FROM_JOIN_GRACE_SECS;
+pub use constants::shared::group_keys::policy::ADD_BATCH_WINDOW_DEFAULT_SECS;
+pub use constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MIN_SECS;
+pub use constants::shared::group_keys::policy::ADD_BATCH_WINDOW_MAX_SECS;
+pub use constants::shared::group_keys::policy::MLS_UPDATE_INTERVAL_SECS;
+pub use constants::shared::group_keys::policy::CES_ROTATION_SECS;
+pub use constants::shared::group_keys::policy::CES_MAX_MESSAGES;
+pub use constants::shared::group_keys::policy::FROM_JOIN_GRACE_SECS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {
