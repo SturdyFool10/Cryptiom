@@ -95,7 +95,7 @@ worker = { path = "backend/applications/worker" }
 # those are listed here.
 # NOTE: leave sturdy's `tracy` feature off. At this pin it fails to compile on Linux (IoUringBackend.cpp includes
 # <linux/io_uring.h> before <tracy/Tracy.hpp>, and the kernel headers' BLOCK_SIZE macro breaks Tracy's headers).
-sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "c669183cb42dea53d722bef549dd9594247082b7" }
+sturdy = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "dbef2ce533241ffe94e87c9fb8292bfe7f319160" }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }

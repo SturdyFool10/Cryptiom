@@ -6,6 +6,7 @@
 // Every build ends by printing where the program was put ("==> Built: ...").
 // Windows: scripts\windows-task.cmd builds with scripts\build-windows.cmd (MSVC, MSYS2; see that file for what it needs) into target\, then runs
 // the same deploy/*.sh script as Linux through MSYS2's bash.
+// "Clean: Cryptiom build cache" removes the whole build folder; for just the old SturdyEngine caches, `cargo clean-engine`.
 [
   {
     "label": "Run: client (Linux)",
@@ -26,6 +27,19 @@
     "reveal": "always",
     "use_new_terminal": true,
     "allow_concurrent_runs": false
+  },
+  {
+    "label": "Clean: Cryptiom build cache (Linux)",
+    "command": "rm -rf $HOME/.cache/cryptiom-ui && echo \"==> Cleared: $HOME/.cache/cryptiom-ui (the next build makes it all again, the engine and FFmpeg included)\"",
+    "reveal": "always",
+    "use_new_terminal": true
+  },
+  {
+    "label": "Clean: Cryptiom build cache (Windows)",
+    "command": "scripts\\windows-task.cmd",
+    "args": ["clean"],
+    "reveal": "always",
+    "use_new_terminal": true
   },
   {
     "label": "Run: all-in-one server (Windows)",

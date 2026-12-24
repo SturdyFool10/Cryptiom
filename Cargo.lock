@@ -2402,7 +2402,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6112,7 +6112,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6612,7 +6612,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6671,7 +6671,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7520,7 +7520,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=dbef2ce533241ffe94e87c9fb8292bfe7f319160#dbef2ce533241ffe94e87c9fb8292bfe7f319160"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -7535,7 +7535,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=dbef2ce533241ffe94e87c9fb8292bfe7f319160#dbef2ce533241ffe94e87c9fb8292bfe7f319160"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7545,12 +7545,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=dbef2ce533241ffe94e87c9fb8292bfe7f319160#dbef2ce533241ffe94e87c9fb8292bfe7f319160"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=dbef2ce533241ffe94e87c9fb8292bfe7f319160#dbef2ce533241ffe94e87c9fb8292bfe7f319160"
 dependencies = [
  "sturdy-net",
 ]
@@ -7558,7 +7558,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=c669183cb42dea53d722bef549dd9594247082b7#c669183cb42dea53d722bef549dd9594247082b7"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=dbef2ce533241ffe94e87c9fb8292bfe7f319160#dbef2ce533241ffe94e87c9fb8292bfe7f319160"
 dependencies = [
  "cxx",
  "cxx-gen",
@@ -7828,7 +7828,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9120,7 +9120,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
